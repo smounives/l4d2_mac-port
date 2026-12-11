@@ -14,6 +14,7 @@
 
 #include "terror/terrorfunctorutils.h"
 #include "in_buttons.h"
+#include "terrorgamerules.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -116,6 +117,15 @@ void Hunter::Precache( void )
 	PrecacheScriptSound( "HunterZombie.Warn" );
 	PrecacheScriptSound( "HunterZombie.Alert" );
 	PrecacheScriptSound( "HunterZombie.Pain" );
+
+	if ( KeyValues *pMap = CTerrorGameRules::GetMissionCurrentMap() )
+	{
+		const char *szVariant = pMap->GetString( "HunterArmsVariant", "" );
+		if ( szVariant && szVariant[0] )
+		{
+			PrecacheModel( szVariant );
+		}
+	}
 }
 
 

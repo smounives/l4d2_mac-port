@@ -39,7 +39,7 @@ $Configuration
 		
 		$SystemLibraries			"iconv" [$OSXALL]
 		$SystemFrameworks			"CoreServices" [$OSXALL]	
-		$GCC_ExtraLinkerFlags		"-all_load" [$OSXALL]
+		$GCC_ExtraLinkerFlags		"-all_load" [$OSX32]
 		
 	}
 
@@ -92,7 +92,7 @@ $Project "vstdlib"
 	{
 		$File	"xbox\___FirstModule.cpp"	[$X360]
 		$File	"concommandhash.h"
-		$File	"coroutine.cpp"				[!$X360 && !$OSXALL]
+		$File	"coroutine.cpp"				[!$X360 && !$OSX32]
 		$File	"cvar.cpp"
 		$File	"jobthread.cpp"
 		$File	"keyvaluessystem.cpp"
@@ -114,8 +114,8 @@ $Project "vstdlib"
 		$File	"$SRCDIR\public\vstdlib\vstdlib.h"
 	}
 
-	$Folder "Link Libraries" [$OSXALL]
+	$Folder "Link Libraries" [$OSX32]
 	{
-		$DynamicFile   "$SRCDIR\lib\$PLATFORM\coroutine_osx$_STATICLIB_EXT" [$OSXALL]
+		$DynamicFile   "$SRCDIR\lib\$PLATFORM\coroutine_osx$_STATICLIB_EXT" [$OSX32]
 	}
 }

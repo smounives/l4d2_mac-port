@@ -407,6 +407,7 @@ public:
 	virtual int				GetModelIndex( void ) const;
  	virtual string_t		GetModelName( void ) const;
 
+	virtual const char *	ScriptGetModelName( void ) const;
 	virtual string_t		GetAIAddOn( void ) const;
 
 public:
@@ -1912,6 +1913,9 @@ public:
 	void							Remove( ); // UTIL_Remove( this );
 
 	void							ScriptPrecacheModel( const char *name );
+	void							ScriptTakeDamage( float flDamage, int bitsDamageType, HSCRIPT hAttacker );
+	void							ScriptTakeDamageEx( HSCRIPT hInflictor, HSCRIPT hAttacker, HSCRIPT hWeapon, Vector vecDamageForce, Vector vecDamagePosition, float flDamage, int bitsDamageType );
+	const Vector &					ScriptGetWorldSpaceCenter( void ) const { return WorldSpaceCenter(); }
 
 	void							SetNetworkQuantizeOriginAngAngles( bool bQuantize );
 

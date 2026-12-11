@@ -792,7 +792,7 @@ bool CTerrorMeleeWeapon::TestMeleeSwingCollision( const Vector &vecSwing )
 		ForEachTerrorPlayer( tongueTest );
 		if ( ( tongueTest.m_tongue ) && ( tongueTest.m_flTongueDist < TongueBulletRadius.GetFloat() ) )
 		{
-			tongueTest.m_tongue->OnTongueShot( pAttacker, 100.0f, tongueTest.m_tonguePos, vecSwingDir );
+			tongueTest.m_tongue->OnTongueShot( pAttacker, 100.0f, DMG_SLASH, tongueTest.m_tonguePos, vecSwingDir );
 		}
 	}
 #endif

@@ -86,7 +86,7 @@ public:
 
 protected:
 	void	UpdateCampaignScores( void );
-	bool	GetMissionVersusBossSpawning(float &flMinFlow, float &flMaxFlow, float &flTankChance, float &flWitchChance); // retrieves the boss spawning values for the current map 
+	bool	GetMissionVersusBossSpawning(float &flMinFlow, float &flMaxFlow, float &flTankChance, float &flWitchChance, bool &bAllowBossMix); // retrieves the boss spawning values for the current map 
 
 	// Versus mode
 	bool	m_bVersusActive;

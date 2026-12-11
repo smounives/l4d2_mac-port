@@ -73,6 +73,8 @@ public:
 	static bool IsMissionFinalMap();
 	static bool IsOriginalCampaign();
 	static bool IsL4D1Campaign( int *pNum = NULL );
+	static bool FastIsL4D1Campaign( void );
+	static int GetNumChaptersForMissionAndMode( void );
 	static bool IsRiverCampaign();
 	static bool	IsWeaponPrecacheAllowed( const char *pWeaponName );
 	static int GetSurvivorSet( void );
@@ -224,6 +226,7 @@ public:
 
 #ifdef GAME_DLL
 	void	SetChallengeModeActive( bool bActive );
+	void	SetWaterSlowdownEnabled( bool bEnabled ) { m_bWaterSlowdownEnabled = bEnabled; }
 #endif
 
 	bool	IsChallengeModeActive( void ) const;
@@ -241,6 +244,11 @@ public:
 	DECLARE_CLIENTCLASS_NOBASE(); // This makes datatables able to access our private vars.
 
 public:
+	virtual ~CTerrorGameRules();
+
+	void SaveConvar( const ConVarRef &cvar );
+	void RevertSavedConvars( void );
+
 	int		GetServerRank( void ) { return m_iServerRank; }
 	int		GetServerPlayerCount( void ) { return m_iServerPlayerCount; }
 	int		GetServerSteamGroup( void ) { return m_iServerSteamGroupID; }
@@ -248,10 +256,17 @@ public:
 	bool	AreTeamsFlipped( void ) const;
 	int		GetTotalCompletionScore( void ) const;
 
+	virtual void LevelShutdownPostEntity( void );
+	void	OnDemoPlaybackStart( void );
+
 #else // GAME_DLL
 	DECLARE_SERVERCLASS_NOBASE(); // This makes datatables able to access our private vars.
 
 	virtual ~CTerrorGameRules();
+
+	void SaveConvar( const ConVarRef &cvar );
+	void RevertSavedConvars( void );
+	virtual void LevelShutdownPostEntity( void );
 
 	virtual const char *GetGameDescription( void ); // this is the game name that gets seen in the server browser
 	virtual void CreateStandardEntities( void );
@@ -345,6 +360,7 @@ private:
 #endif
 
 private:
+	CUtlVector< string_t > m_SavedConvars;
 	int	GetScavengeScoreInternal( int iTeam, int iRound );
 
 	// Team scores for Versus mode
@@ -387,6 +403,7 @@ private:
 	CNetworkVar( bool, m_bIsVersusVoteRestarting );
 
 	CNetworkVar( bool, m_bChallengeModeActive );
+	CNetworkVar( bool, m_bWaterSlowdownEnabled );
 
 	CNetworkVar( unsigned int, m_iSacrificeEscapees );
 

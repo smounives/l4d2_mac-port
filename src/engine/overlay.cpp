@@ -16,6 +16,7 @@
 #include "render.h"
 #include "r_decal.h"
 #include "fmtstr.h"
+#include "sysexternal.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -1250,6 +1251,8 @@ bool COverlayMgr::LoadOverlays( )
 		}
 
 		pOverlayOut->m_nId = iOverlay;
+		if ( pOverlayIn->nTexInfo < 0 || pOverlayIn->nTexInfo >= lh.GetMap()->numtexinfo )
+			Sys_Error( "Couldn't load corrupted map %s", lh.GetMapPathName() );
 		pOverlayOut->m_nTexInfo = pOverlayIn->nTexInfo;
 		pOverlayOut->m_nRenderOrder = pOverlayIn->GetRenderOrder();
 		if ( pOverlayOut->m_nRenderOrder >= OVERLAY_NUM_RENDER_ORDERS )
@@ -1316,6 +1319,8 @@ bool COverlayMgr::LoadOverlays( )
 		moverlay_t *pOverlayOut = &m_aOverlays.Element( nOverlayCount + iWaterOverlay );
 
 		pOverlayOut->m_nId = nOverlayCount + iWaterOverlay;
+		if ( pWaterOverlayIn->nTexInfo < 0 || pWaterOverlayIn->nTexInfo >= lh2.GetMap()->numtexinfo )
+			Sys_Error( "Couldn't load corrupted map %s", lh2.GetMapPathName() );
 		pOverlayOut->m_nTexInfo = pWaterOverlayIn->nTexInfo;
 		pOverlayOut->m_nRenderOrder = pWaterOverlayIn->GetRenderOrder();
 		if ( pOverlayOut->m_nRenderOrder >= OVERLAY_NUM_RENDER_ORDERS )

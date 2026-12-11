@@ -11,11 +11,7 @@
 
 char selectBuf[PATH_MAX];
 
-#ifdef OSX
-int FileSelect(struct dirent *ent)
-#else
 int FileSelect(const struct dirent *ent)
-#endif
 {
 	const char *mask=selectBuf;
 	const char *name=ent->d_name;
@@ -188,11 +184,7 @@ bool FindClose(HANDLE handle)
 
 
 static char fileName[MAX_PATH];
-#ifdef OSX
-int CheckName(struct dirent *dir)
-#else
 int CheckName(const struct dirent *dir)
-#endif
 {
 	return !strcasecmp( dir->d_name, fileName );
 }

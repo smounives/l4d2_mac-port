@@ -231,7 +231,7 @@ void CBaseClient::SetSignonState( int nState )
 	bool bNewIsConnected = IsConnected();
 	if ( ( bOldIsConnected != bNewIsConnected ) && ( !IsFakeClient() || IsSplitScreenUser() ) )
 	{
-		sv.UpdateHibernationState();
+		sv.UpdateHibernationStateDeferred();
 	}
 }
 
@@ -840,7 +840,15 @@ void CBaseClient::ConnectionStart(INetChannel *chan)
 
 	REGISTER_CLC_MSG( ClientInfo );
 	REGISTER_CLC_MSG( Move );
-	REGISTER_CLC_MSG( VoiceData );
+	{
+		REGISTER_CLC_MSG( VoiceData );
+		CNetMessageRatelimitPolicy policy;
+		policy.m_bRateLimited = true;
+		policy.m_dblWindowSeconds = 0.001;
+		policy.m_nMaxMessagesPerWindow = 10;
+		policy.m_nMaxBytesPerWindow = 2048;
+		pVoiceData->SetRateLimitPolicy( policy );
+	}
 	REGISTER_CLC_MSG( BaselineAck );
 	REGISTER_CLC_MSG( ListenEvents );
 	

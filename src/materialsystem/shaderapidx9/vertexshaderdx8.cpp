@@ -156,12 +156,21 @@ static FILE *GetDebugFileHandle( void )
 #ifdef DX_TO_GL_ABSTRACTION
 	// mat_autoload_glshaders instructs the engine to load a cached shader table at startup
 	// it will try for glshaders.cfg first, then fall back to glbaseshaders.cfg if not found
+#ifdef OSX
+ConVar mat_autoload_glshaders( "mat_autoload_glshaders", "0" );
+
+	// mat_autosave_glshaders instructs the engine to save out the shader table at key points
+	// to the filename glshaders.cfg
+	//
+ConVar mat_autosave_glshaders( "mat_autosave_glshaders", "0" );
+#else
 ConVar mat_autoload_glshaders( "mat_autoload_glshaders", "1" );
 
 	// mat_autosave_glshaders instructs the engine to save out the shader table at key points
 	// to the filename glshaders.cfg
 	//
 ConVar mat_autosave_glshaders( "mat_autosave_glshaders", "1" );
+#endif
 #endif
 
 //-----------------------------------------------------------------------------
@@ -1024,7 +1033,7 @@ void CShaderManager::DestroyVertexShader( VertexShaderHandle_t hShader )
 	if ( hShader == VERTEX_SHADER_HANDLE_INVALID )
 		return;
 
-	VertexShaderIndex_t i = (VertexShaderIndex_t)hShader;
+	VertexShaderIndex_t i = (VertexShaderIndex_t)(intp)hShader;
 	IDirect3DVertexShader9 *pVertexShader = m_RawVertexShaderDict[ i ];
 
 	UnregisterVS( pVertexShader );
@@ -1060,7 +1069,7 @@ void CShaderManager::DestroyPixelShader( PixelShaderHandle_t hShader )
 	if ( hShader == PIXEL_SHADER_HANDLE_INVALID )
 		return;
 
-	PixelShaderIndex_t i = (PixelShaderIndex_t)hShader;
+	PixelShaderIndex_t i = (PixelShaderIndex_t)(intp)hShader;
 	IDirect3DPixelShader9 *pPixelShader = m_RawPixelShaderDict[ i ];
 
 	UnregisterPS( pPixelShader );
@@ -3700,7 +3709,7 @@ void CShaderManager::SetVertexShaderState( HardwareShader_t shader, DataCacheHan
 
 void CShaderManager::BindVertexShader( VertexShaderHandle_t hVertexShader )
 {
-	HardwareShader_t hHardwareShader = m_RawVertexShaderDict[ (VertexShaderIndex_t)hVertexShader] ;
+	HardwareShader_t hHardwareShader = m_RawVertexShaderDict[ (VertexShaderIndex_t)(intp)hVertexShader] ;
 	SetVertexShaderState( hHardwareShader );
 }
 
@@ -3821,7 +3830,7 @@ void CShaderManager::SetPixelShaderState( HardwareShader_t shader, DataCacheHand
 
 void CShaderManager::BindPixelShader( PixelShaderHandle_t hPixelShader )
 {
-	HardwareShader_t hHardwareShader = m_RawPixelShaderDict[ (PixelShaderIndex_t)hPixelShader ];
+	HardwareShader_t hHardwareShader = m_RawPixelShaderDict[ (PixelShaderIndex_t)(intp)hPixelShader ];
 	SetPixelShaderState( hHardwareShader );
 }
 

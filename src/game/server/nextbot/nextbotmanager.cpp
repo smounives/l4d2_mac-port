@@ -813,6 +813,12 @@ void NextBotManager::RushVictim( CTerrorPlayer *pVictim, float fRange )
 	ForEachBot( attackIT );
 }
 
+void NextBotManager::RushVictimExact( CBaseCombatCharacter *pVictim, float fRange )
+{
+	NextBotAttackTheIT attackIT( pVictim, fRange );
+	ForEachBot( attackIT );
+}
+
 //---------------------------------------------------------------------------------------------
 CON_COMMAND_F( nb_rush, "Causes all infected to rush the survivors.", FCVAR_CHEAT )
 {

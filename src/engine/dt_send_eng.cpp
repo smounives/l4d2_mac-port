@@ -17,6 +17,17 @@
 #include "dt_stack.h"
 #include "common.h"
 #include "packed_entity.h"
+#include "eiface.h"
+#include "cdll_int.h"
+#include "server_class.h"
+#include "client_class.h"
+#include "dt_recv.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+extern IServerGameDLL *serverGameDLL;
+extern IBaseClientDLL *g_ClientDLL;
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include <tier0/memdbgon.h>
@@ -1113,6 +1124,128 @@ bool SendTable_Init( SendTable **pTables, int nTables )
 	g_SendTables.CopyArray( pTables, nTables );
 
 	g_SendTableCRC = SendTable_ComputeCRC( );
+
+	if ( const char *dumpPath = getenv( "L4D2_DUMP_DT" ) )
+	{
+		if ( dumpPath[0] )
+		{
+			auto dumpJsonStr = []( FILE *fp, const char *s ) {
+				fputc( '"', fp );
+				for ( const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; ++p )
+				{
+					if ( *p == '"' || *p == '\\' ) { fputc( '\\', fp ); fputc( *p, fp ); }
+					else if ( *p == '\n' ) fputs( "\\n", fp );
+					else if ( *p == '\r' ) fputs( "\\r", fp );
+					else if ( *p == '\t' ) fputs( "\\t", fp );
+					else if ( *p < 0x20 ) fprintf( fp, "\\u%04x", *p );
+					else fputc( *p, fp );
+				}
+				fputc( '"', fp );
+			};
+			CUtlVector<SendTable *> seenST;
+			CUtlVector<RecvTable *> seenRT;
+			struct Collector {
+				static void CollectST( SendTable *st, CUtlVector<SendTable *> &seen )
+				{
+					if ( !st || seen.Find( st ) != seen.InvalidIndex() ) return;
+					seen.AddToTail( st );
+					for ( int i = 0; i < st->GetNumProps(); ++i )
+					{
+						SendProp *sp = st->GetProp( i );
+						if ( sp->GetType() == DPT_DataTable )
+							CollectST( sp->GetDataTable(), seen );
+					}
+				}
+				static void CollectRT( RecvTable *rt, CUtlVector<RecvTable *> &seen )
+				{
+					if ( !rt || seen.Find( rt ) != seen.InvalidIndex() ) return;
+					seen.AddToTail( rt );
+					for ( int i = 0; i < rt->GetNumProps(); ++i )
+					{
+						RecvProp *rp = rt->GetProp( i );
+						if ( rp->GetType() == DPT_DataTable )
+							CollectRT( rp->GetDataTable(), seen );
+					}
+				}
+			};
+			if ( FILE *fp = fopen( dumpPath, "w" ) )
+			{
+				fprintf( fp, "{\n  \"sendtable_crc\": \"0x%08x\",\n", (unsigned int)g_SendTableCRC );
+				fprintf( fp, "  \"g_sendtables_order\": [\n" );
+				for ( int i = 0; i < g_SendTables.Count(); ++i )
+				{
+					fputs( "    ", fp );
+					dumpJsonStr( fp, g_SendTables[i]->GetName() );
+					fputs( i + 1 < g_SendTables.Count() ? ",\n" : "\n", fp );
+					Collector::CollectST( g_SendTables[i], seenST );
+				}
+				fprintf( fp, "  ],\n  \"server_classes\": [\n" );
+				ServerClass *scHead = serverGameDLL ? serverGameDLL->GetAllServerClasses() : NULL;
+				for ( ServerClass *sc = scHead; sc; sc = sc->m_pNext )
+				{
+					Collector::CollectST( sc->m_pTable, seenST );
+					fputs( "    {\"name\": ", fp ); dumpJsonStr( fp, sc->m_pNetworkName );
+					fputs( ", \"table\": ", fp ); dumpJsonStr( fp, sc->m_pTable ? sc->m_pTable->GetName() : "" );
+					fprintf( fp, ", \"id\": %d}%s\n", sc->m_ClassID, sc->m_pNext ? "," : "" );
+				}
+				fprintf( fp, "  ],\n  \"send_tables\": {\n" );
+				for ( int ti = 0; ti < seenST.Count(); ++ti )
+				{
+					SendTable *st = seenST[ti];
+					fputs( "    ", fp ); dumpJsonStr( fp, st->GetName() ); fputs( ": [\n", fp );
+					for ( int pi = 0; pi < st->GetNumProps(); ++pi )
+					{
+						SendProp *sp = st->GetProp( pi );
+						uint32 lowHex = 0, highHex = 0;
+						float lowVal = sp->m_fLowValue, highVal = sp->m_fHighValue;
+						memcpy( &lowHex, &lowVal, sizeof( lowHex ) );
+						memcpy( &highHex, &highVal, sizeof( highHex ) );
+						const char *dtName = ( sp->GetType() == DPT_DataTable && sp->GetDataTable() ) ? sp->GetDataTable()->GetName() : "";
+						const char *exclName = ( sp->IsExcludeProp() && sp->GetExcludeDTName() ) ? sp->GetExcludeDTName() : "";
+						fputs( "      {\"name\": ", fp ); dumpJsonStr( fp, sp->GetName() );
+						fprintf( fp, ", \"type\": %d, \"flags\": %d, \"bits\": %d, \"low_hex\": \"0x%08x\", \"high_hex\": \"0x%08x\", \"elements\": %d, \"datatable\": ",
+							(int)sp->GetType(), sp->GetFlags(), sp->m_nBits, (unsigned int)lowHex, (unsigned int)highHex, sp->GetNumElements() );
+						dumpJsonStr( fp, dtName );
+						fputs( ", \"exclude_dt\": ", fp );
+						dumpJsonStr( fp, exclName );
+						fprintf( fp, "}%s\n", pi + 1 < st->GetNumProps() ? "," : "" );
+					}
+					fprintf( fp, "    ]%s\n", ti + 1 < seenST.Count() ? "," : "" );
+				}
+				fprintf( fp, "  },\n  \"client_classes\": [\n" );
+				ClientClass *ccHead = g_ClientDLL ? g_ClientDLL->GetAllClasses() : NULL;
+				for ( ClientClass *cc = ccHead; cc; cc = cc->m_pNext )
+				{
+					Collector::CollectRT( cc->m_pRecvTable, seenRT );
+					fputs( "    {\"name\": ", fp ); dumpJsonStr( fp, cc->m_pNetworkName );
+					fputs( ", \"table\": ", fp ); dumpJsonStr( fp, cc->m_pRecvTable ? cc->m_pRecvTable->GetName() : "" );
+					fprintf( fp, ", \"id\": %d}%s\n", cc->m_ClassID, cc->m_pNext ? "," : "" );
+				}
+				fprintf( fp, "  ],\n  \"recv_tables\": {\n" );
+				for ( int ti = 0; ti < seenRT.Count(); ++ti )
+				{
+					RecvTable *rt = seenRT[ti];
+					fputs( "    ", fp ); dumpJsonStr( fp, rt->GetName() ); fputs( ": [\n", fp );
+					for ( int pi = 0; pi < rt->GetNumProps(); ++pi )
+					{
+						RecvProp *rp = rt->GetProp( pi );
+						const char *dtName = ( rp->GetType() == DPT_DataTable && rp->GetDataTable() ) ? rp->GetDataTable()->GetName() : "";
+						fputs( "      {\"name\": ", fp ); dumpJsonStr( fp, rp->GetName() );
+						fprintf( fp, ", \"type\": %d, \"flags\": %d, \"elements\": %d, \"datatable\": ",
+							(int)rp->GetType(), rp->GetFlags(), rp->GetNumElements() );
+						dumpJsonStr( fp, dtName );
+						fprintf( fp, "}%s\n", pi + 1 < rt->GetNumProps() ? "," : "" );
+					}
+					fprintf( fp, "    ]%s\n", ti + 1 < seenRT.Count() ? "," : "" );
+				}
+				fprintf( fp, "  }\n}\n" );
+				fclose( fp );
+				fprintf( stderr, "[dt_dump_native] wrote %s (crc=0x%08x, send_tables=%d, recv_tables=%d)\n",
+					dumpPath, (unsigned int)g_SendTableCRC, seenST.Count(), seenRT.Count() );
+			}
+			_exit( 0 );
+		}
+	}
 
 	if ( CommandLine()->FindParm("-dti" ) )
 	{

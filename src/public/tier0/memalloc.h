@@ -474,7 +474,14 @@ struct MemAllocFileLine_t
 #elif defined( POSIX )
 
 #if defined( OSX )
-inline void *memalign(size_t alignment, size_t size) {void *pTmp=NULL; posix_memalign(&pTmp, alignment, size); return pTmp;}
+inline void *memalign(size_t alignment, size_t size)
+{
+	if ( alignment < sizeof( void * ) )
+		alignment = sizeof( void * );
+	void *pTmp = NULL;
+	posix_memalign( &pTmp, alignment, size );
+	return pTmp;
+}
 #endif
 
 inline void *_aligned_malloc( size_t nSize, size_t align )															{ return memalign( align, nSize ); }

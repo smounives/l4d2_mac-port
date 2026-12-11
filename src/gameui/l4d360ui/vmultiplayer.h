@@ -68,12 +68,18 @@ private:
 	DropDownMenu		*m_drpGameInstructor;
 	DropDownMenu		*m_drpAllowFreeLook;
 	DropDownMenu		*m_drpSpraypaint;
+	DropDownMenu		*m_drpAllowPlayerSprays;
 	DropDownMenu		*m_drpGore;
+
+	SliderControl		*m_sldFOV;
+	L4D360HybridButton	*m_btnFOVCurrentValue;
 
 	vgui::ImagePanel	*m_pSprayLogo;
 
 	L4D360HybridButton	*m_btnBrowseSpraypaint;
 	L4D360HybridButton	*m_btnCancel;
+
+	float				m_flCurrentFOV;
 
 	vgui::FileOpenDialog *m_hImportSprayDialog;
 	vgui::FileOpenDialog *m_hSelectSprayDialog;

@@ -23,6 +23,21 @@ enum NormalDecodeMode_t
 // Forward declaration
 #ifdef _WIN32
 typedef enum _D3DFORMAT D3DFORMAT;
+#elif defined( DX_TO_GL_ABSTRACTION )
+#include "tier0/platform.h"
+#if !defined( DXABSTRACT_TYPES_H )
+#ifdef OSX
+#ifndef GL_SILENCE_DEPRECATION
+#define GL_SILENCE_DEPRECATION
+#endif
+#include <OpenGL/gl.h>
+#include <OpenGL/glext.h>
+#else
+#include <GL/gl.h>
+#include <GL/glext.h>
+#endif
+#include "togl/linuxwin/dxabstract_types.h"
+#endif
 #endif
 
 //-----------------------------------------------------------------------------
@@ -303,7 +318,7 @@ namespace ImageLoader
 	// convert back and forth from D3D format to ImageFormat, regardless of
 	// whether it's supported or not
 	//-----------------------------------------------------------------------------
-	#ifdef _WIN32
+	#if defined( _WIN32 ) || defined( DX_TO_GL_ABSTRACTION )
 	ImageFormat D3DFormatToImageFormat( D3DFORMAT format );
 	D3DFORMAT ImageFormatToD3DFormat( ImageFormat format );
 	#endif

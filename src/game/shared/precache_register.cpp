@@ -226,7 +226,8 @@ void CPrecacheHandler::CacheResource( PrecacheResourceType_t nType, const char *
 				// FIXME: NOTE! This is not 64-bit safe.
 				// Hopefully we can remove PARTICLE_MATERIAL soon though.
 				// It can go away once we retire the old-style particle system
-				int nIndex = (int)( ParticleMgr()->GetPMaterial( pName ) );
+				ParticleMgr()->GetPMaterial( pName );
+					int nIndex = 0;
 #else
 				int nIndex = 0;
 #endif

@@ -17,9 +17,10 @@
 
 
 static ConVar	sv_max_queries_sec( "sv_max_queries_sec", "3.0", 0, "Maximum queries per second to respond to from a single IP address." );
-static ConVar	sv_max_queries_window( "sv_max_queries_window", "30", 0, "Window over which to average queries per second averages." );
+static ConVar	sv_max_queries_window( "sv_max_queries_window", "15", 0, "Window over which to average queries per second averages." );
 static ConVar	sv_max_queries_sec_global( "sv_max_queries_sec_global", "60", 0, "Maximum queries per second to respond to from anywhere." );
 static ConVar	sv_logblocks("sv_logblocks", "0", 0, "If true when log when a query is blocked (can cause very large log files)");
+static ConVar	sv_logblocks_summary("sv_logblocks_summary", "1", 0, "If true, log once when a query was blocked over the previous window");
 
 class CIPRateLimit
 {
@@ -39,6 +40,7 @@ private:
 		ip_t ip;
 		long lastTime;
 		int count;
+		bool bBlocked;
 	};
 
 	static bool LessIP( const struct CIPRateLimit::iprate_s &lhs, const struct CIPRateLimit::iprate_s &rhs );
@@ -46,6 +48,7 @@ private:
 	CUtlRBTree< struct iprate_s, ip_t > m_IPTree;
 	int m_iGlobalCount;
 	long m_lLastTime;
+	bool m_bGlobalBlocked;
 };
 
 static CIPRateLimit rateChecker;
@@ -70,6 +73,7 @@ CIPRateLimit::CIPRateLimit(): m_IPTree( 0, START_TREE_SIZE, LessIP)
 {
 	m_iGlobalCount = 0;
 	m_lLastTime = -1;
+	m_bGlobalBlocked = false;
 }
 
 //-----------------------------------------------------------------------------
@@ -128,14 +132,27 @@ bool CIPRateLimit::CheckIP( netadr_t adr )
 
 		if( (curTime - m_IPTree[ entry ].lastTime) > sv_max_queries_window.GetFloat() )
 		{
+			if ( m_IPTree[ entry ].bBlocked && sv_logblocks_summary.GetBool() )
+			{
+				g_Log.Printf( "Traffic from %s was blocked for exceeding rate limits with %d in %.f sec\n", adr.ToString( true ), m_IPTree[ entry ].count - 1, sv_max_queries_window.GetFloat() );
+			}
 			m_IPTree[ entry ].lastTime = curTime;
 			m_IPTree[ entry ].count = 1;
+			m_IPTree[ entry ].bBlocked = false;
 		}
 		else
 		{
 			float query_rate = static_cast<float>( m_IPTree[ entry ].count) / sv_max_queries_window.GetFloat(); // add one so the bottom is never zero
 			if( query_rate > sv_max_queries_sec.GetFloat() ) 
 			{
+				if ( !m_IPTree[ entry ].bBlocked )
+				{
+					m_IPTree[ entry ].bBlocked = true;
+					if ( sv_logblocks_summary.GetBool() && !sv_logblocks.GetBool() )
+					{
+						g_Log.Printf( "Traffic from %s was blocked for exceeding rate limits\n", adr.ToString() );
+					}
+				}
 				return false;
 			}
 		}
@@ -147,6 +164,7 @@ bool CIPRateLimit::CheckIP( netadr_t adr )
 		newEntry.count = 1;
 		newEntry.lastTime = curTime;
 		newEntry.ip = clientIP;
+		newEntry.bBlocked = false;
 		m_IPTree.Insert( newEntry );
 	}
 
@@ -155,14 +173,20 @@ bool CIPRateLimit::CheckIP( netadr_t adr )
 
 	if( (curTime - m_lLastTime) > sv_max_queries_window.GetFloat() )
 	{
+		if ( m_bGlobalBlocked && sv_logblocks_summary.GetBool() )
+		{
+			g_Log.Printf( "Global traffic from %s was blocked for exceeding rate limits with %d in %.f sec\n", adr.ToString( true ), m_iGlobalCount - 1, sv_max_queries_window.GetFloat() );
+		}
 		m_lLastTime = curTime;
 		m_iGlobalCount = 1;
+		m_bGlobalBlocked = false;
 	}
 	else
 	{
 		float query_rate = static_cast<float>( m_iGlobalCount ) / sv_max_queries_window.GetFloat(); // add one so the bottom is never zero
 		if( query_rate > sv_max_queries_sec_global.GetFloat() ) 
 		{
+			m_bGlobalBlocked = true;
 			return false;
 		}
 	}

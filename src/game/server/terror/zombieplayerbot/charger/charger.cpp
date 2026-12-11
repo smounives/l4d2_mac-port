@@ -19,6 +19,7 @@
 #include "abilities/baseability.h"
 #include "terror/weapons/terrorweapon.h"
 #include "collisionutils.h"
+#include "terrorgamerules.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -202,6 +203,15 @@ void Charger::Precache( void )
 	PrecacheScriptSound("ChargerZombie.VocalizePummel");
 
 	PrecacheScriptSound( "ChargerZombie.ImpactHard" );// Hit something hard like a car 
+
+	if ( KeyValues *pMap = CTerrorGameRules::GetMissionCurrentMap() )
+	{
+		const char *szVariant = pMap->GetString( "ChargerArmsVariant", "" );
+		if ( szVariant && szVariant[0] )
+		{
+			PrecacheModel( szVariant );
+		}
+	}
 }
 //--------------------------------------------------------------------------------------------------------
 const char *Charger::GetFootstepSound( const char *baseSound, bool rightFoot, float speed, bool jumping ) const

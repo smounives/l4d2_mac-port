@@ -109,28 +109,28 @@ void CClientState::ConnectionCrashed( const char * reason )
 }
 
 
-void CClientState::FileRequested(const char *fileName, unsigned int transferID )
+void CClientState::FileRequested( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile /* = false */ )
 {
 	ConMsg( "File '%s' requested from server %s.\n", fileName, m_NetChannel->GetAddress() );
 
 	if ( !cl_allowupload.GetBool() )
 	{
 		ConMsg( "File uploading disabled.\n" );
-		m_NetChannel->DenyFile( fileName, transferID );
+		m_NetChannel->DenyFile( fileName, transferID, bIsReplayDemoFile );
 		return;
 	}
 
 	// TODO check if file valid for uploading
-	m_NetChannel->SendFile( fileName, transferID );
+	m_NetChannel->SendFile( fileName, transferID, bIsReplayDemoFile );
 }
 
-void CClientState::FileReceived( const char * fileName, unsigned int transferID )
+void CClientState::FileReceived( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile /* = false */ )
 {
-	// check if the client donwload manager requested this file
+	// check if the client download manager requested this file
 	CL_FileReceived( fileName, transferID );
 }
 
-void CClientState::FileDenied(const char *fileName, unsigned int transferID )
+void CClientState::FileDenied( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile /* = false */ )
 {
 	// check if the file download manager requested that file
 	CL_FileDenied( fileName, transferID );
@@ -427,9 +427,8 @@ ConVar voice_debugfeedback( "voice_debugfeedback", "0" );
 bool CClientState::ProcessVoiceData( SVC_VoiceData *msg )
 {
 	char chReceived[4096];
-	int nBytes = Bits2Bytes( msg->m_nLength );
-	nBytes = MIN( nBytes, sizeof( chReceived ) );
-	msg->m_DataIn.ReadBits( chReceived, msg->m_nLength );
+	int nBitsRead = msg->m_DataIn.ReadBitsClamped( chReceived, msg->m_nLength );
+	int nBytes = Bits2Bytes( nBitsRead );
 
 #if defined ( _X360 )
 	DWORD dwLength = msg->m_nLength;

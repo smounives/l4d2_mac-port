@@ -3447,7 +3447,7 @@ void MathLib_Init( float gamma, float texGamma, float brightness, int overbright
 
 	// FIXME: Hook SSE into VectorAligned + Vector4DAligned
 
-#if !defined( _X360 )
+#if !defined( _X360 ) && !defined( __aarch64__ ) && !defined( __arm64__ )
 	// Grab the processor information:
 	const CPUInformation& pi = *GetCPUInformation();
 

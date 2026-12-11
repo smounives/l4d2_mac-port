@@ -245,6 +245,41 @@ static bool MatchSession_ResolveServerInfo_Helper_DsResult( KeyValues *pSettings
 	return true;
 }
 
+#ifndef _X360
+static bool IsValidServerAddress( char const *pszAddress )
+{
+	if ( !pszAddress )
+		return false;
+	for ( char const *p = pszAddress; *p; ++p )
+	{
+		char c = *p;
+		if ( ( c >= 'a' && c <= 'z' ) ||
+			 ( c >= 'A' && c <= 'Z' ) ||
+			 ( c >= '0' && c <= '9' ) ||
+			 c == '.' || c == ':' || c == '-' || c == '_' || c == '[' || c == ']' )
+			continue;
+		return false;
+	}
+	return true;
+}
+
+bool MatchSessionServerInfo_t::BuildConnectCmdFromDSResult()
+{
+	if ( !IsValidServerAddress( m_dsResult.m_szPublicConnectionString ) ||
+		 !IsValidServerAddress( m_dsResult.m_szPrivateConnectionString ) )
+	{
+		DevWarning( "MatchSessionServerInfo_t::BuildConnectCmdFromDSResult: rejecting invalid server address\n" );
+		return false;
+	}
+
+	Q_snprintf( m_szConnectCmd, sizeof( m_szConnectCmd ),
+		"connect %s %s\n",
+		m_dsResult.m_szPublicConnectionString,
+		m_dsResult.m_szPrivateConnectionString );
+	return true;
+}
+#endif
+
 static bool MatchSession_ResolveServerInfo_Helper_ConnectString( KeyValues *pSettings, CSysSessionBase *pSysSession, MatchSessionServerInfo_t &info, uint uiResolveFlags )
 {
 	//
@@ -335,10 +370,8 @@ static bool MatchSession_ResolveServerInfo_Helper_ConnectString( KeyValues *pSet
 		szConnectionString,
 		XBX_GetNumGameUsers() );
 #else
-	Q_snprintf( info.m_szConnectCmd, sizeof( info.m_szConnectCmd ),
-		"connect %s %s\n",
-		info.m_dsResult.m_szPublicConnectionString,
-		info.m_dsResult.m_szPrivateConnectionString );
+	if ( !info.BuildConnectCmdFromDSResult() )
+		return false;
 #endif
 
 	info.m_xuidJingle = pSettings->GetUint64( "Server/xuid", 0ull );

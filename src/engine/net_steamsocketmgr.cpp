@@ -168,7 +168,7 @@ public:
 	virtual uint64 GetSteamIDForRemote( const netadr_t &remote );
 
 	// client connection state
-	STEAM_CALLBACK( CSteamSocketMgr, OnSocketStatusCallback, SocketStatusCallback_t, m_CallbackSocketStatus );
+	STEAM_CALLBACK_MANUAL( CSteamSocketMgr, OnSocketStatusCallback, SocketStatusCallback_t, m_CallbackSocketStatus );
 
 	CSteamSocket *CreateConnection( ESocketIndex_t nsType, const CSteamID &rSteamID, SNetSocket_t *pHandleNetSocket, const byte *data, size_t len );
 	void DestroyConnection( ESocketIndex_t nsType, const CSteamID &rSteamID );
@@ -184,16 +184,13 @@ private:
 
 	static bool NetAdrLess( const netadr_t &lhs, const netadr_t &rhs )
 	{
-		if ( lhs.GetType() < rhs.GetType() )
-			return true;
+		if ( lhs.GetType() != rhs.GetType() )
+			return lhs.GetType() < rhs.GetType();
 
-		if ( lhs.GetIP() < rhs.GetIP() )
-			return true;
+		if ( lhs.GetIP() != rhs.GetIP() )
+			return lhs.GetIP() < rhs.GetIP();
 
-		if ( lhs.GetPort() < rhs.GetPort() )
-			return true;
-
-		return false;
+		return lhs.GetPort() < rhs.GetPort();
 	}
 
 	CSteamSocket *FindSocketForAddress( const sockaddr &adr );
@@ -224,8 +221,7 @@ CSteamSocketMgr::CSteamSocketMgr() :
 	m_mapSNetSocketToSteamSocket( 0, 0, DefLessFunc( SNetSocket_t ) ),
 	m_mapESocketToListener( 0, 0, DefLessFunc( ESocketIndex_t ) ),
 	m_mapESocketToPseudoPort( 0, 0, DefLessFunc( ESocketIndex_t ) ),
-	m_mapSOCKETToESocket( 0, 0, DefLessFunc( int ) ),
-	m_CallbackSocketStatus( this, &CSteamSocketMgr::OnSocketStatusCallback )
+	m_mapSOCKETToESocket( 0, 0, DefLessFunc( int ) )
 {
 }
 
@@ -236,6 +232,7 @@ CSteamSocketMgr::~CSteamSocketMgr()
 void CSteamSocketMgr::Init()
 {
 	m_bInitialized = true;
+	m_CallbackSocketStatus.Register( this, &CSteamSocketMgr::OnSocketStatusCallback );
 
 	// Check max packet size (current impl ignores SNetSocket_t) (not sure why it needs to be a parameter in that case)
 	if ( Steam3Client().SteamNetworking() )
@@ -252,7 +249,10 @@ void CSteamSocketMgr::Init()
 void CSteamSocketMgr::Shutdown()
 {
 	if ( !IsValid() )
+	{
+		m_CallbackSocketStatus.Unregister();
 		return;
+	}
 
 	// Destroy remote sockets
 	FOR_EACH_VEC( m_RemoteSockets, i )
@@ -287,6 +287,7 @@ void CSteamSocketMgr::Shutdown()
 	m_mapESocketToListener.RemoveAll();
 	m_mapSOCKETToESocket.RemoveAll();
 	m_mapESocketToPseudoPort.RemoveAll();
+	m_CallbackSocketStatus.Unregister();
 	m_bInitialized = false;
 }
 

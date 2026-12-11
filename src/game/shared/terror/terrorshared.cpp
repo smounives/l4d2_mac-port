@@ -909,14 +909,18 @@ const char *UncommonGenderToString( const gender_t &gender )
 //--------------------------------------------------------------------------------------------------------
 
 static CUtlVector<sDamageCutoutInfo> gDamageCutoutInfoArray;
+static CUtlVector<sDamageCutoutInfo> gDamageCutoutInfoArray_l4d1;
 static CUtlVector<sDamageCutoutInfo> gDamageCutoutInfoArrayFemale;
+static CUtlVector<sDamageCutoutInfo> gDamageCutoutInfoArrayFemale_l4d1;
 static CUtlVector<sDamageCutoutInfo> gDamageCutoutInfoArrayCEDA;
 static CUtlVector<sDamageCutoutInfo> gDamageCutoutInfoArrayRiot;
 static CUtlVector<sDamageCutoutInfo> gDamageCutoutInfoArrayJimmy;
 static CUtlVector<sDamageCutoutInfo> gDamageCutoutInfoArrayHospitalPatient;
 
 static CUtlVector<int> gDamageCutoutHalfBodyWounds;
+static CUtlVector<int> gDamageCutoutHalfBodyWounds_l4d1;
 static CUtlVector<int> gDamageCutoutHalfBodyWoundsFemale;
+static CUtlVector<int> gDamageCutoutHalfBodyWoundsFemale_l4d1;
 static CUtlVector<int> gDamageCutoutHalfBodyWoundsCEDA;
 static CUtlVector<int> gDamageCutoutHalfBodyWoundsRiot;
 static CUtlVector<int> gDamageCutoutHalfBodyWoundsJimmy;
@@ -931,6 +935,8 @@ CUtlVector<sDamageCutoutInfo> &GetDamageCutoutInfoArray( gender_t gender )
 		case GENDER_RIOT_CONTROL:		return gDamageCutoutInfoArrayRiot;
 		case GENDER_JIMMY:				return gDamageCutoutInfoArrayJimmy;
 		case GENDER_HOSPITAL_PATIENT:	return gDamageCutoutInfoArrayHospitalPatient;
+		case GENDER_MALE_L4D1:			return gDamageCutoutInfoArray_l4d1;
+		case GENDER_FEMALE_L4D1:		return gDamageCutoutInfoArrayFemale_l4d1;
 		case GENDER_MALE:
 		default:						return gDamageCutoutInfoArray;
 	}
@@ -945,6 +951,8 @@ CUtlVector<int> &GetDamageCutoutHalfBodyWounds( gender_t gender )
 		case GENDER_RIOT_CONTROL:		return gDamageCutoutHalfBodyWoundsRiot;
 		case GENDER_JIMMY:				return gDamageCutoutHalfBodyWoundsJimmy;
 		case GENDER_HOSPITAL_PATIENT:	return gDamageCutoutHalfBodyWoundsHospitalPatient;
+		case GENDER_MALE_L4D1:			return gDamageCutoutHalfBodyWounds_l4d1;
+		case GENDER_FEMALE_L4D1:		return gDamageCutoutHalfBodyWoundsFemale_l4d1;
 		case GENDER_MALE:
 		default:						return gDamageCutoutHalfBodyWounds;
 	}
@@ -1328,7 +1336,9 @@ public:
 	virtual void LevelInitPreEntity()
 	{
 		ReadDamageCutoutDataFromFile(gDamageCutoutInfoArray, gDamageCutoutHalfBodyWounds, filesystem, "scripts/damagecutout", g_pGameRules->GetEncryptionKey() );
+		ReadDamageCutoutDataFromFile(gDamageCutoutInfoArray_l4d1, gDamageCutoutHalfBodyWounds_l4d1, filesystem, "scripts/damagecutout_l4d1", g_pGameRules->GetEncryptionKey() );
 		ReadDamageCutoutDataFromFile(gDamageCutoutInfoArrayFemale, gDamageCutoutHalfBodyWoundsFemale, filesystem, "scripts/damagecutout_female", g_pGameRules->GetEncryptionKey() );
+		ReadDamageCutoutDataFromFile(gDamageCutoutInfoArrayFemale_l4d1, gDamageCutoutHalfBodyWoundsFemale_l4d1, filesystem, "scripts/damagecutout_female_l4d1", g_pGameRules->GetEncryptionKey() );
 		ReadDamageCutoutDataFromFile(gDamageCutoutInfoArrayCEDA, gDamageCutoutHalfBodyWoundsCEDA, filesystem, "scripts/damagecutout_ceda", g_pGameRules->GetEncryptionKey() );
 		ReadDamageCutoutDataFromFile(gDamageCutoutInfoArrayRiot, gDamageCutoutHalfBodyWoundsRiot, filesystem, "scripts/damagecutout_laughriot", g_pGameRules->GetEncryptionKey() );
 
@@ -1337,36 +1347,26 @@ public:
 		CBaseEntity::PrecacheModel( "models/infected/cim_faceplate.mdl" );
 		CBaseEntity::PrecacheModel( "models/infected/cim_riot_faceplate.mdl" );
 
-		for ( int i = 0; i < gDamageCutoutInfoArray.Count(); i++ )
+		CUtlVector<sDamageCutoutInfo> *pDamageArrays[] =
 		{
-			CBaseEntity::PrecacheModel( gDamageCutoutInfoArray[i].m_pszModelname );
-			for ( int j = 0; j < gDamageCutoutInfoArray[i].m_nGibs; j++ )
-			{
-				CBaseEntity::PrecacheModel( gDamageCutoutInfoArray[i].m_GibModels[j] );
-			}
-		}
-		for ( int i = 0; i < gDamageCutoutInfoArrayFemale.Count(); i++ )
+			&gDamageCutoutInfoArray,
+			&gDamageCutoutInfoArray_l4d1,
+			&gDamageCutoutInfoArrayFemale,
+			&gDamageCutoutInfoArrayFemale_l4d1,
+			&gDamageCutoutInfoArrayCEDA,
+			&gDamageCutoutInfoArrayRiot,
+		};
+
+		for ( int a = 0; a < ARRAYSIZE( pDamageArrays ); a++ )
 		{
-			CBaseEntity::PrecacheModel( gDamageCutoutInfoArrayFemale[i].m_pszModelname );
-			for ( int j = 0; j < gDamageCutoutInfoArrayFemale[i].m_nGibs; j++ )
+			CUtlVector<sDamageCutoutInfo> &infoArray = *pDamageArrays[a];
+			for ( int i = 0; i < infoArray.Count(); i++ )
 			{
-				CBaseEntity::PrecacheModel( gDamageCutoutInfoArrayFemale[i].m_GibModels[j] );
-			}
-		}
-		for ( int i = 0; i < gDamageCutoutInfoArrayCEDA.Count(); i++ )
-		{
-			CBaseEntity::PrecacheModel( gDamageCutoutInfoArrayCEDA[i].m_pszModelname );
-			for ( int j = 0; j < gDamageCutoutInfoArrayCEDA[i].m_nGibs; j++ )
-			{
-				CBaseEntity::PrecacheModel( gDamageCutoutInfoArrayCEDA[i].m_GibModels[j] );
-			}
-		}
-		for ( int i = 0; i < gDamageCutoutInfoArrayRiot.Count(); i++ )
-		{
-			CBaseEntity::PrecacheModel( gDamageCutoutInfoArrayRiot[i].m_pszModelname );
-			for ( int j = 0; j < gDamageCutoutInfoArrayRiot[i].m_nGibs; j++ )
-			{
-				CBaseEntity::PrecacheModel( gDamageCutoutInfoArrayRiot[i].m_GibModels[j] );
+				CBaseEntity::PrecacheModel( infoArray[i].m_pszModelname );
+				for ( int j = 0; j < infoArray[i].m_nGibs; j++ )
+				{
+					CBaseEntity::PrecacheModel( infoArray[i].m_GibModels[j] );
+				}
 			}
 		}
 #endif

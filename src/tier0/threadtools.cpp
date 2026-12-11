@@ -110,16 +110,72 @@ static void FreeThreadID( void )
 // Simple thread functions. 
 // Because _beginthreadex uses stdcall, we need to convert to cdecl
 //-----------------------------------------------------------------------------
+#ifdef POSIX
+static uint32 AllocateSequentialThreadId()
+{
+	static volatile uint32 s_nNextThreadId = 0;
+	for ( ;; )
+	{
+		uint32 id = __atomic_add_fetch( &s_nNextThreadId, 1, __ATOMIC_RELAXED );
+		if ( id != 0 && id != (uint32)-1 )
+			return id;
+	}
+}
+
+#if !defined(NO_THREAD_LOCAL)
+static __thread uint32 s_tlThreadId = 0;
+static inline void SetCurrentThreadId( ThreadId_t id )
+{
+	s_tlThreadId = id;
+}
+static inline ThreadId_t GetOrAssignCurrentThreadId()
+{
+	if ( s_tlThreadId == 0 )
+		s_tlThreadId = AllocateSequentialThreadId();
+	return s_tlThreadId;
+}
+#else
+static pthread_key_t s_ThreadIdKey;
+static pthread_once_t s_ThreadIdKeyOnce = PTHREAD_ONCE_INIT;
+static void InitThreadIdKey()
+{
+	pthread_key_create( &s_ThreadIdKey, NULL );
+}
+static inline void SetCurrentThreadId( ThreadId_t id )
+{
+	pthread_once( &s_ThreadIdKeyOnce, InitThreadIdKey );
+	pthread_setspecific( s_ThreadIdKey, (void *)(uintptr_t)id );
+}
+static inline ThreadId_t GetOrAssignCurrentThreadId()
+{
+	pthread_once( &s_ThreadIdKeyOnce, InitThreadIdKey );
+	uintptr_t val = (uintptr_t)pthread_getspecific( s_ThreadIdKey );
+	if ( val == 0 )
+	{
+		val = (uintptr_t)AllocateSequentialThreadId();
+		pthread_setspecific( s_ThreadIdKey, (void *)val );
+	}
+	return (ThreadId_t)val;
+}
+#endif
+#endif
+
 struct ThreadProcInfo_t
 {
 	ThreadProcInfo_t( ThreadFunc_t pfnThread, void *pParam )
 	  : pfnThread( pfnThread),
 		pParam( pParam )
+#ifdef POSIX
+		, nThreadId( 0 )
+#endif
 	{
 	}
 	
 	ThreadFunc_t pfnThread;
 	void *		 pParam;
+#ifdef POSIX
+	ThreadId_t	 nThreadId;
+#endif
 };
 
 //---------------------------------------------------------
@@ -128,11 +184,13 @@ struct ThreadProcInfo_t
 static void* ThreadProcConvert( void *pParam )
 {
 	ThreadProcInfo_t info = *((ThreadProcInfo_t *)pParam);
+	if ( info.nThreadId )
+		SetCurrentThreadId( info.nThreadId );
 	AllocateThreadID();
 	delete ((ThreadProcInfo_t *)pParam);
 	unsigned nRet = (*info.pfnThread)(info.pParam);
 	FreeThreadID();
-	return ( void * ) nRet;
+	return ( void * )( uintptr_t )nRet;
 }
 #else
 static unsigned __stdcall ThreadProcConvert( void *pParam )
@@ -166,14 +224,18 @@ ThreadHandle_t CreateSimpleThread( ThreadFunc_t pfnThread, void *pParam, ThreadI
 	//   ... pthread_create( &tid, &attr, ... ) ...
 	//   rc = pthread_attr_destroy(&attr);
 	//   ... pthread_join will now fail
-	int ret = pthread_create( &tid, NULL, ThreadProcConvert, new ThreadProcInfo_t( pfnThread, pParam ) );
+	ThreadProcInfo_t *pInfo = new ThreadProcInfo_t( pfnThread, pParam );
+	ThreadId_t nThreadId = AllocateSequentialThreadId();
+	pInfo->nThreadId = nThreadId;
+	int ret = pthread_create( &tid, NULL, ThreadProcConvert, pInfo );
 	if ( ret )
 	{
+		delete pInfo;
 		// There are only PTHREAD_THREADS_MAX number of threads, and we're probably leaking handles if ret == EAGAIN here?
 		Error( "CreateSimpleThread: pthread_create failed. Someone not calling pthread_detach() or pthread_join. Ret:%d\n", ret );
 	}
 	if ( pID )
-		*pID = (ThreadId_t)tid;
+		*pID = nThreadId;
 	return ( ThreadHandle_t ) tid;
 #endif
 }
@@ -235,12 +297,12 @@ void ThreadSleep(unsigned nMilliseconds)
 //-----------------------------------------------------------------------------
 
 #ifndef ThreadGetCurrentId
-unsigned long ThreadGetCurrentId()
+ThreadId_t ThreadGetCurrentId()
 {
 #ifdef _WIN32
 	return GetCurrentThreadId();
 #elif defined(POSIX)
-	return (unsigned long)pthread_self();
+	return GetOrAssignCurrentThreadId();
 #endif
 }
 #endif
@@ -337,11 +399,11 @@ uint InitMainThread()
 #ifdef _WIN32
 	return ThreadGetCurrentId();
 #elif defined(POSIX)
-	return (uint)pthread_self();
+	return ThreadGetCurrentId();
 #endif
 }
 
-unsigned long g_ThreadMainThreadID = InitMainThread();
+ThreadId_t g_ThreadMainThreadID = InitMainThread();
 
 bool ThreadInMainThread()
 {
@@ -439,6 +501,11 @@ void ThreadSetDebugName( ThreadId_t id, const char *pszName )
 	strncpy( szThreadName, pszName, ARRAYSIZE( szThreadName ) );
 	szThreadName[ ARRAYSIZE( szThreadName ) - 1 ] = 0;
 	pthread_setname_np( id, szThreadName );
+#elif defined( OSX )
+	if ( id == ( ThreadId_t )-1 || id == ThreadGetCurrentId() )
+	{
+		pthread_setname_np( pszName );
+	}
 #endif
 }
 
@@ -954,26 +1021,15 @@ bool ThreadInterlockedAssignIf64(volatile int64 *pDest, int64 value, int64 compe
 
 #elif defined(GNUC)
 
-#ifdef OSX
-#include <libkern/OSAtomic.h>
-#endif
-
 int64 ThreadInterlockedCompareExchange64( int64 volatile *pDest, int64 value, int64 comperand )
 {
-#if defined(OSX)
-	int64 retVal = *pDest;
-	if ( OSAtomicCompareAndSwap64( comperand, value, pDest ) )
-		retVal = *pDest;
-	
-	return retVal;
-#else
-	return __sync_val_compare_and_swap( pDest, comperand, value  );
-#endif
+	__atomic_compare_exchange_n( pDest, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST );
+	return comperand;
 }
 
 bool ThreadInterlockedAssignIf64( int64 volatile * pDest, int64 value, int64 comperand ) 
 {
-	return __sync_bool_compare_and_swap( pDest, comperand, value );
+	return __atomic_compare_exchange_n( pDest, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST );
 }
 
 #else
@@ -1582,6 +1638,9 @@ CThread::CThread()
 	m_hThread( NULL ),
 #endif
 	m_threadId( 0 ),
+#ifdef POSIX
+	m_nThreadId( 0 ),
+#endif
 	m_result( 0 ),
 	m_flags( 0 )
 {
@@ -1624,7 +1683,7 @@ const char *CThread::GetName()
 #ifdef _WIN32
 		_snprintf( m_szName, sizeof(m_szName) - 1, "Thread(%p/%p)", this, m_hThread );
 #elif defined(POSIX)
-		_snprintf( m_szName, sizeof(m_szName) - 1, "Thread(%p/0x%x)", this, (uint)m_threadId );
+		_snprintf( m_szName, sizeof(m_szName) - 1, "Thread(%p/0x%x)", this, (uint)m_nThreadId );
 #endif
 		m_szName[sizeof(m_szName) - 1] = 0;
 	}
@@ -1697,6 +1756,7 @@ bool CThread::Start( unsigned nBytesStack )
 		m_threadId = 0;
 #elif defined(POSIX)
 		m_threadId = 0;
+		m_nThreadId = 0;
 #endif
 		return false;
 	}
@@ -1710,6 +1770,7 @@ bool CThread::Start( unsigned nBytesStack )
 		m_threadId = 0;
 #elif defined(POSIX)
 		m_threadId = 0;
+		m_nThreadId = 0;
 #endif
 		return false;
 	}
@@ -1778,13 +1839,17 @@ HANDLE CThread::GetThreadHandle()
 
 #endif
 
-#if defined( _WIN32 ) || defined( LINUX )
+#if defined( _WIN32 ) || defined( LINUX ) || defined( OSX )
 
 //---------------------------------------------------------
 
 uint CThread::GetThreadId()
 {
+#ifdef POSIX
+	return m_nThreadId;
+#else
 	return m_threadId;
+#endif
 }
 
 #endif
@@ -1817,6 +1882,8 @@ void CThread::Stop(int exitCode)
 #ifdef _WIN32
 			CloseHandle( m_hThread );
 			m_hThread = NULL;
+#else
+			m_nThreadId = 0;
 #endif
 			m_threadId = 0;
 		}
@@ -1907,6 +1974,7 @@ bool CThread::Terminate(int exitCode)
 #elif defined(POSIX)
 	pthread_kill( m_threadId, SIGKILL );
 	m_threadId = 0;
+	m_nThreadId = 0;
 #endif
 	return true;
 #else
@@ -2002,6 +2070,9 @@ unsigned __stdcall CThread::ThreadProc(LPVOID pv)
 	AllocateThreadID();
 
 	CThread *pThread = pInit->pThread;
+#ifdef POSIX
+	pThread->m_nThreadId = ThreadGetCurrentId();
+#endif
 	g_pCurThread = pThread;
 	
 	g_pCurThread->m_pStackBase = AlignValue( &pThread, 4096 );
@@ -2062,6 +2133,7 @@ unsigned __stdcall CThread::ThreadProc(LPVOID pv)
 	pThread->m_hThread = NULL; // IsAlive() will now return false.
 	CloseHandle( hThread );
 #elif defined(POSIX)
+	pThread->m_nThreadId = 0;
 	pThread->m_threadId = 0; // IsAlive() will now return false.
 #else
 #error

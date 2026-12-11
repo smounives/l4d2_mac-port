@@ -56,6 +56,10 @@ struct MatchSessionServerInfo_t
 	XUID m_xuidJingle;
 	uint64 m_uiReservationCookie;
 
+#ifndef _X360
+	bool BuildConnectCmdFromDSResult();
+#endif
+
 	enum ResolveFlags_t
 	{
 		RESOLVE_DSRESULT		= 0x01,

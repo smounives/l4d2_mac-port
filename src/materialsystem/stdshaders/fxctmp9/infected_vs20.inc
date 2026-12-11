@@ -94,6 +94,28 @@ public:
 #endif
 	}
 private:
+	int m_nBUMP;
+#ifdef _DEBUG
+	bool m_bBUMP;
+#endif
+public:
+	void SetBUMP( int i )
+	{
+		Assert( i >= 0 && i <= 0 );
+		m_nBUMP = i;
+#ifdef _DEBUG
+		m_bBUMP = true;
+#endif
+	}
+	void SetBUMP( bool i )
+	{
+		Assert( ( i ? 1 : 0 ) >= 0 && ( i ? 1 : 0 ) <= 0 );
+		m_nBUMP = i ? 1 : 0;
+#ifdef _DEBUG
+		m_bBUMP = true;
+#endif
+	}
+private:
 	int m_nDOPIXELFOG;
 #ifdef _DEBUG
 	bool m_bDOPIXELFOG;
@@ -103,6 +125,10 @@ public:
 	{
 		Assert( i >= 0 && i <= 0 );
 		m_nDOPIXELFOG = i;
+#ifdef _DEBUG
+		m_bBUMP = false;
+#endif // _DEBUG
+		m_nBUMP = 0;
 #ifdef _DEBUG
 		m_bDOPIXELFOG = true;
 #endif
@@ -171,13 +197,13 @@ public:
 		// Asserts to make sure that we aren't using any skipped combinations.
 		// Asserts to make sure that we are setting all of the combination vars.
 #ifdef _DEBUG
-		bool bAllStaticVarsDefined = m_bWOUNDED && m_bDEPTHONLY && m_bHALFLAMBERT && m_bUSE_STATIC_CONTROL_FLOW && m_bDOPIXELFOG && m_bHARDWAREFOGBLEND;
+		bool bAllStaticVarsDefined = m_bWOUNDED && m_bDEPTHONLY && m_bHALFLAMBERT && m_bUSE_STATIC_CONTROL_FLOW && m_bBUMP && m_bDOPIXELFOG && m_bHARDWAREFOGBLEND;
 		Assert( bAllStaticVarsDefined );
 #endif // _DEBUG
-		return ( 12 * m_nWOUNDED ) + ( 24 * m_nDEPTHONLY ) + ( 48 * m_nHALFLAMBERT ) + ( 96 * m_nUSE_STATIC_CONTROL_FLOW ) + ( 192 * m_nDOPIXELFOG ) + ( 192 * m_nHARDWAREFOGBLEND ) + 0;
+		return ( 12 * m_nWOUNDED ) + ( 24 * m_nDEPTHONLY ) + ( 48 * m_nHALFLAMBERT ) + ( 96 * m_nUSE_STATIC_CONTROL_FLOW ) + ( 192 * m_nBUMP ) + ( 192 * m_nDOPIXELFOG ) + ( 192 * m_nHARDWAREFOGBLEND ) + 0;
 	}
 };
-#define shaderStaticTest_infected_vs20 vsh_forgot_to_set_static_WOUNDED + vsh_forgot_to_set_static_DEPTHONLY + vsh_forgot_to_set_static_HALFLAMBERT + vsh_forgot_to_set_static_USE_STATIC_CONTROL_FLOW + 0
+#define shaderStaticTest_infected_vs20 vsh_forgot_to_set_static_WOUNDED + vsh_forgot_to_set_static_DEPTHONLY + vsh_forgot_to_set_static_HALFLAMBERT + vsh_forgot_to_set_static_USE_STATIC_CONTROL_FLOW + vsh_forgot_to_set_static_BUMP + 0
 class infected_vs20_Dynamic_Index
 {
 private:
@@ -337,18 +363,19 @@ static const ShaderComboInformation_t s_DynamicComboArray_infected_vs20[5] =
 	{ "NUM_LIGHTS", 0, 2 },
 };
 
-static const ShaderComboInformation_t s_StaticComboArray_infected_vs20[6] = 
+static const ShaderComboInformation_t s_StaticComboArray_infected_vs20[7] = 
 {
 	{ "WOUNDED", 0, 1 },
 	{ "DEPTHONLY", 0, 1 },
 	{ "HALFLAMBERT", 0, 1 },
 	{ "USE_STATIC_CONTROL_FLOW", 0, 1 },
+	{ "BUMP", 0, 0 },
 	{ "DOPIXELFOG", 0, 0 },
 	{ "HARDWAREFOGBLEND", 0, 1 },
 };
 static const ShaderComboSemantics_t infected_vs20_combos =
 {
-	"infected_vs20", s_DynamicComboArray_infected_vs20, 5, s_StaticComboArray_infected_vs20, 6 
+	"infected_vs20", s_DynamicComboArray_infected_vs20, 5, s_StaticComboArray_infected_vs20, 7 
 };
 
 class ConstructMe_infected_vs20

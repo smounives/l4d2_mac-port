@@ -252,6 +252,10 @@ void CFrameSnapshotManager::AddExplicitDelete( int iSlot )
 //-----------------------------------------------------------------------------
 bool CFrameSnapshotManager::ShouldForceRepack( CFrameSnapshot* pSnapshot, int entity, PackedEntityHandle_t handle )
 {
+	// Stale handles can survive a level change; validate before indexing the list.
+	if ( !m_PackedEntities.IsValidIndex( handle ) )
+		return false;
+
 	if ( sv_creationtickcheck.GetBool() )
 	{
 		PackedEntity *pe = m_PackedEntities[ handle ];
@@ -274,7 +278,7 @@ bool CFrameSnapshotManager::UsePreviouslySentPacket( CFrameSnapshot* pSnapshot,
 											int entity, int entSerialNumber )
 {
 	PackedEntityHandle_t handle = m_pPackedData[entity]; 
-	if ( handle != INVALID_PACKED_ENTITY_HANDLE )
+	if ( handle != INVALID_PACKED_ENTITY_HANDLE && m_PackedEntities.IsValidIndex( handle ) )
 	{
 		// NOTE: We can't use the previously sent packet if there was a 
 		// serial number change....
@@ -304,7 +308,7 @@ bool CFrameSnapshotManager::UsePreviouslySentPacket( CFrameSnapshot* pSnapshot,
 PackedEntity* CFrameSnapshotManager::GetPreviouslySentPacket( int iEntity, int iSerialNumber )
 {
 	PackedEntityHandle_t handle = m_pPackedData[iEntity]; 
-	if ( handle != INVALID_PACKED_ENTITY_HANDLE )
+	if ( handle != INVALID_PACKED_ENTITY_HANDLE && m_PackedEntities.IsValidIndex( handle ) )
 	{
 		// NOTE: We can't use the previously sent packet if there was a 
 		// serial number change....

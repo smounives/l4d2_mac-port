@@ -46,14 +46,36 @@ const char * g_ppszTaskFailureText[] =
 	"Too frozen",									 // FAIL_FROZEN
 };
 
+static CUtlVector<const char *> s_CustomTaskFailures;
+static CThreadFastMutex s_CustomTaskFailureMutex;
+
+int MakeFailCode( const char *pszGeneralError )
+{
+	if ( !pszGeneralError )
+		return FAIL_NO_TARGET;
+	AUTO_LOCK( s_CustomTaskFailureMutex );
+	for ( int i = 0; i < s_CustomTaskFailures.Count(); ++i )
+	{
+		if ( !V_strcmp( s_CustomTaskFailures[i], pszGeneralError ) )
+			return -(i + 1);
+	}
+	int idx = s_CustomTaskFailures.AddToTail( strdup( pszGeneralError ) );
+	return -(idx + 1);
+}
+
 const char *TaskFailureToString( AI_TaskFailureCode_t code )
 {
-	const char *pszResult;
-	if ( code < 0 || code >= NUM_FAIL_CODES )
-		pszResult = (const char *)code;
-	else
-		pszResult = g_ppszTaskFailureText[code];
-	return pszResult;
+	if ( code < 0 )
+	{
+		AUTO_LOCK( s_CustomTaskFailureMutex );
+		int idx = (-code) - 1;
+		if ( idx >= 0 && idx < s_CustomTaskFailures.Count() )
+			return s_CustomTaskFailures[idx];
+		return "Unknown failure";
+	}
+	if ( code >= NUM_FAIL_CODES )
+		return "Unknown failure";
+	return g_ppszTaskFailureText[code];
 }
 
 #if !defined( TERROR )

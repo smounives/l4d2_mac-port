@@ -480,6 +480,7 @@ public:
 	bool WasHitByTank() const;
 
 	virtual void OnSpawnBreakProp( CBreakableProp *pSpawnedProp);
+	virtual void OnBreak( const Vector &vecVelocity, const AngularImpulse &angVel, CBaseEntity *pBreaker );
 
 private:
 	// Compute impulse to apply to the enabled entity.

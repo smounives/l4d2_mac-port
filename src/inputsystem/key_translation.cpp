@@ -143,6 +143,62 @@ static int s_pButtonCodeToVirtual[BUTTON_CODE_LAST];
 
 #endif
 
+#define SCONTROLLER_NAMES_BUTTONS( x ) \
+	"SC_A",\
+	"SC_B",\
+	"SC_X",\
+	"SC_Y",\
+	"SC_DPAD_UP",\
+	"SC_DPAD_RIGHT",\
+	"SC_DPAD_DOWN",\
+	"SC_DPAD_LEFT",\
+	"SC_LEFT_BUMPER",\
+	"SC_RIGHT_BUMPER",\
+	"SC_LEFT_TRIGGER",\
+	"SC_RIGHT_TRIGGER",\
+	"SC_LEFT_GRIP",\
+	"SC_RIGHT_GRIP",\
+	"SC_LEFT_PAD_TOUCH",\
+	"SC_RIGHT_PAD_TOUCH",\
+	"SC_LEFT_PAD_CLICK",\
+	"SC_RIGHT_PAD_CLICK",\
+	"SC_LPAD_UP",\
+	"SC_LPAD_RIGHT",\
+	"SC_LPAD_DOWN",\
+	"SC_LPAD_LEFT",\
+	"SC_RPAD_UP",\
+	"SC_RPAD_RIGHT",\
+	"SC_RPAD_DOWN",\
+	"SC_RPAD_LEFT",\
+	"SC_SELECT",\
+	"SC_START",\
+	"SC_STEAM",\
+	"SC_NULL"
+
+#define SCONTROLLER_NAMES_AXIS( x ) \
+	"SC_LPAD_AXIS_RIGHT",\
+	"SC_LPAD_AXIS_LEFT",\
+	"SC_LPAD_AXIS_DOWN",\
+	"SC_LPAD_AXIS_UP",\
+	"SC_AXIS_L_TRIGGER",\
+	"SC_AXIS_R_TRIGGER",\
+	"SC_RPAD_AXIS_RIGHT",\
+	"SC_RPAD_AXIS_LEFT",\
+	"SC_RPAD_AXIS_DOWN",\
+	"SC_RPAD_AXIS_UP",\
+	"SC_GYRO_AXIS_PITCH_POSITIVE",\
+	"SC_GYRO_AXIS_PITCH_NEGATIVE",\
+	"SC_GYRO_AXIS_ROLL_POSITIVE",\
+	"SC_GYRO_AXIS_ROLL_NEGATIVE",\
+	"SC_GYRO_AXIS_YAW_POSITIVE",\
+	"SC_GYRO_AXIS_YAW_NEGATIVE"
+
+static const char *s_pSControllerButtonCodeNames[ ] =
+{
+	SCONTROLLER_NAMES_BUTTONS( 0 ),
+	SCONTROLLER_NAMES_AXIS( 0 ),
+};
+
 static const char *s_pButtonCodeName[ ] =
 {
 	"",				// KEY_NONE
@@ -280,6 +336,24 @@ static const char *s_pButtonCodeName[ ] =
 	JOYSTICK_NAMES_AXIS( 1 ),
 	JOYSTICK_NAMES_AXIS( 2 ),
 	JOYSTICK_NAMES_AXIS( 3 ),
+
+	SCONTROLLER_NAMES_BUTTONS( 0 ),
+	SCONTROLLER_NAMES_BUTTONS( 1 ),
+	SCONTROLLER_NAMES_BUTTONS( 2 ),
+	SCONTROLLER_NAMES_BUTTONS( 3 ),
+	SCONTROLLER_NAMES_BUTTONS( 4 ),
+	SCONTROLLER_NAMES_BUTTONS( 5 ),
+	SCONTROLLER_NAMES_BUTTONS( 6 ),
+	SCONTROLLER_NAMES_BUTTONS( 7 ),
+
+	SCONTROLLER_NAMES_AXIS( 0 ),
+	SCONTROLLER_NAMES_AXIS( 1 ),
+	SCONTROLLER_NAMES_AXIS( 2 ),
+	SCONTROLLER_NAMES_AXIS( 3 ),
+	SCONTROLLER_NAMES_AXIS( 4 ),
+	SCONTROLLER_NAMES_AXIS( 5 ),
+	SCONTROLLER_NAMES_AXIS( 6 ),
+	SCONTROLLER_NAMES_AXIS( 7 ),
 };
 
 #define JOYSTICK_ANALOG( x )	\
@@ -626,6 +700,18 @@ ButtonCode_t ButtonCode_XKeyToButtonCode( int nPort, int keyCode )
 // Convert back + forth between ButtonCode/AnalogCode + strings
 const char *ButtonCode_ButtonCodeToString( ButtonCode_t code, bool bXController )
 {
+	if ( IsSteamControllerButtonCode( code ) )
+	{
+		int offset = ( code - STEAM_CONTROLLER_FIRST_BUTTON ) % STEAM_CONTROLLER_MAX_BUTTON_COUNT;
+		return s_pSControllerButtonCodeNames[ offset ];
+	}
+
+	if ( IsSteamControllerAxisCode( code ) )
+	{
+		int offset = ( code - STEAM_CONTROLLER_FIRST_AXIS_BUTTON ) % STEAM_CONTROLLER_AXIS_BUTTON_COUNT;
+		return s_pSControllerButtonCodeNames[ STEAM_CONTROLLER_MAX_BUTTON_COUNT + offset ];
+	}
+
 #if !defined ( _X360 )
 	if ( bXController )
 	{

@@ -227,6 +227,25 @@ public:
 	// Obstructions
 	void RegisterAvoidanceObstacle( INavAvoidanceObstacle *obstruction );
 	void UnregisterAvoidanceObstacle( INavAvoidanceObstacle *obstruction );
+	void ScriptRegisterAvoidanceObstacle( HSCRIPT hEntity );
+	void ScriptUnregisterAvoidanceObstacle( HSCRIPT hEntity );
+	HSCRIPT ScriptGetNavAreaByID( int areaID ) const;
+	HSCRIPT ScriptGetLadderByID( int ladderID ) const;
+	HSCRIPT ScriptGetNavArea( const Vector &origin, float flBeneath ) const;
+	HSCRIPT ScriptGetNearestNavArea( const Vector &origin, float maxDist, bool checkLOS, bool checkGround ) const;
+	int ScriptGetNavAreaCount( void ) const { return (int)GetNavAreaCount(); }
+	void GetNavAreasInRadius( const Vector &origin, float radius, HSCRIPT hTable );
+	HSCRIPT FindNavAreaAlongRay( const Vector &start, const Vector &end, HSCRIPT hIgnoreArea );
+	void GetAllAreas( HSCRIPT hTable );
+	void GetObstructingEntities( HSCRIPT hTable );
+	void GetAreasWithAttributes( int bits, HSCRIPT hTable );
+	bool ScriptNavAreaBuildPath( HSCRIPT hStart, HSCRIPT hEnd, const Vector &goalPos, float flMaxPathLength, int teamID, bool ignoreNavBlockers );
+	float ScriptNavAreaTravelDistance( HSCRIPT hStart, HSCRIPT hEnd, float flMaxPathLength );
+	int GetLadderCount( void ) const { return m_ladders.Count(); }
+	void GetAllLadders( HSCRIPT hTable );
+	HSCRIPT FindLadderAlongRay( const Vector &start, const Vector &end, HSCRIPT hIgnoreArea );
+	bool ScriptGetNavAreasFromBuildPath( HSCRIPT hStart, HSCRIPT hEnd, const Vector &goalPos, float flMaxPathLength, int teamID, bool ignoreNavBlockers, HSCRIPT hTable );
+	void ScriptGetNavAreasOverlappingEntityExtent( HSCRIPT hEntity, HSCRIPT hTable );
 	const CUtlVector< INavAvoidanceObstacle * > &GetObstructions( void ) const { return m_avoidanceObstacles; }
 
 	unsigned int GetNavAreaCount( void ) const	{ return m_areaCount; }	// return total number of nav areas

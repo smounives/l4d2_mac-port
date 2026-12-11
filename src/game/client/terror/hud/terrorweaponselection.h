@@ -64,6 +64,8 @@ protected:
 
 	void DrawTextureForSlotWithKeyBoundTo( ButtonCode_t code, int x, int y, int w, int h, int iActiveSlot );
 	void DrawTextureForSlot( int iSlot, int x, int y, int w, int h, int iActiveSlot );
+	void DrawSlotGlyph( int iSlot, int x, int y, int w, int h );
+	void UpdateOriginTextures( int nSlot );
 	void DrawBackgroundBox( int x, int y, int w, int h );
 	void DrawBackgroundBox_Selected( int x, int y, int w, int h );
 
@@ -237,6 +239,9 @@ private:
 	// You should not need to add weapon textures here, they should go in the weapon script file, under the TextureData -> "weapon" section
 
 	CHudTexture *m_pBackground;
+
+	int m_iSlotGlyphTextures[6];
+	int m_iSlotGlyphOrigins[6];
 };
 
 #endif // HUD_WEAPONSELECTION_H

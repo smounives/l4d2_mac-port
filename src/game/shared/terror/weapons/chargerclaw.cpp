@@ -29,13 +29,15 @@ PRECACHE_WEAPON_REGISTER( weapon_charger_claw );
 	END_DATADESC()
 #endif
 
+ConVar charger_pz_claw_dmg( "charger_pz_claw_dmg", "10", FCVAR_CHEAT | FCVAR_REPLICATED, "Amount of damage done by a PZ charger's regular melee attack" );
+
 #ifdef GAME_DLL
 //--------------------------------------------------------------------------------------------------
 float CChargerClaw::GetPlayerDamage( CTerrorPlayer *struck ) const
 {
 	if ( CTerrorGameRules::HasPlayerControlledZombies() )
 	{
-		return 10.0f;
+		return charger_pz_claw_dmg.GetFloat();
 	}
 	else
 	{

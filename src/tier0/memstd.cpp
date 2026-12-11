@@ -12,7 +12,12 @@
 #if !defined(STEAM) && !defined(NO_MALLOC_OVERRIDE)
 
 
+#ifdef OSX
+#include <malloc/malloc.h>
+#define malloc_usable_size( ptr ) malloc_size( ptr )
+#else
 #include <malloc.h>
+#endif
 
 #include <algorithm>
 
@@ -1738,11 +1743,6 @@ void *CStdMemAlloc::RegionAlloc( int region, size_t nSize, const char *pFileName
 
 #if defined (LINUX)
 #include <malloc.h>
-#elif defined (OSX)
-#define malloc_usable_size( ptr ) malloc_size( ptr )
-extern "C" {
-	extern size_t malloc_size( const void *ptr );
-}
 #endif
 
 //-----------------------------------------------------------------------------

@@ -1077,6 +1077,8 @@ void CBreakable::Die( void )
 				event->SetInt( "material", cFlag );
 				if( m_spawnflags & SF_BREAK_HULK_ONLY )
 					event->SetBool( "hulkonly", true );
+				if ( FStrEq( STRING( GetEntityName() ), "ee_door" ) )
+					event->SetInt( "achievement", ACHIEVEMENT_L4D_FIND_LIGHTHOUSE_HIDDEN_ROOM );
 				gameeventmanager->FireEvent( event );
 			}
 		}

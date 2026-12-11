@@ -149,6 +149,25 @@ bool CTerrorWeapon::HelpingHandPrimaryAttack( void )
 //--------------------------------------------------------------------------------------------------------
 bool CTerrorWeapon::HelpingHandSecondaryAttack( void )
 {
+#ifdef CLIENT_DLL
+	if ( IsHelpingHandExtended() )
+	{
+		C_TerrorPlayer *player = GetPlayerOwner();
+		if ( player )
+		{
+			C_BaseViewModel *vm = player->GetViewModel( m_nViewModelIndex );
+			if ( vm )
+			{
+				C_AnimationLayer *layer = vm->GetAnimOverlay( VIEWMODEL_FIRE_LAYER );
+				if ( layer )
+				{
+					layer->Reset();
+					layer->SetOrder( C_BaseAnimatingOverlay::MAX_OVERLAYS );
+				}
+			}
+		}
+	}
+#endif
 	SetHelpingHandState( HELPING_HAND_INACTIVE );
 	return false;
 }

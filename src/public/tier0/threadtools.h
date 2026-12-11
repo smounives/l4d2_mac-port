@@ -95,7 +95,11 @@ const unsigned TT_INFINITE = 0xffffffff;
 
 #endif // NO_THREAD_LOCAL
 
+#ifdef POSIX
+typedef uint32 ThreadId_t;
+#else
 typedef unsigned long ThreadId_t;
+#endif
 
 //-----------------------------------------------------------------------------
 //
@@ -114,7 +118,7 @@ TT_INTERFACE bool ReleaseThreadHandle( ThreadHandle_t );
 //-----------------------------------------------------------------------------
 
 TT_INTERFACE void ThreadSleep(unsigned duration = 0);
-TT_INTERFACE unsigned long ThreadGetCurrentId();
+TT_INTERFACE ThreadId_t ThreadGetCurrentId();
 TT_INTERFACE ThreadHandle_t ThreadGetCurrentHandle();
 TT_INTERFACE int ThreadGetPriority( ThreadHandle_t hThread = NULL );
 TT_INTERFACE bool ThreadSetPriority( ThreadHandle_t hThread, int priority );
@@ -134,7 +138,9 @@ extern "C" unsigned long __declspec(dllimport) __stdcall GetCurrentThreadId();
 
 inline void ThreadPause()
 {
-#if defined( __GNUC__ )
+#if defined( __aarch64__ ) || defined( __arm64__ )
+	__asm__ __volatile__("yield");
+#elif defined( __GNUC__ )
 	__asm __volatile("pause");
 #elif defined( _WIN32 ) && !defined( _X360 )
 	__asm pause;
@@ -204,50 +210,55 @@ inline int ThreadWaitForObject( HANDLE handle, bool bWaitAll = true, unsigned ti
 	#endif
 	#define ThreadMemoryBarrier() _ReadWriteBarrier()
 #elif defined(GNUC)
-	// Prevent compiler reordering across this barrier. This is
-	// sufficient for most purposes on x86/x64.
-	// http://preshing.com/20120625/memory-ordering-at-compile-time
-	#define ThreadMemoryBarrier() asm volatile("" ::: "memory")
+	#if defined(__aarch64__) || defined(__arm64__)
+		#define ThreadMemoryBarrier() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+	#else
+		// Prevent compiler reordering across this barrier. This is
+		// sufficient for most purposes on x86/x64.
+		// http://preshing.com/20120625/memory-ordering-at-compile-time
+		#define ThreadMemoryBarrier() asm volatile("" ::: "memory")
+	#endif
 #else
 	#error Every platform needs to define ThreadMemoryBarrier to at least prevent compiler reordering
 #endif
 
 #if POSIX
 #define USE_INTRINSIC_INTERLOCKED
-// linux implementation
 inline long ThreadInterlockedIncrement( long volatile *p )
 {
-	Assert( (size_t)p % 4 == 0 );
-	return __sync_fetch_and_add( p, 1 ) + 1;
+	Assert( (size_t)p % sizeof(long) == 0 );
+	return __atomic_add_fetch( p, 1, __ATOMIC_SEQ_CST );
 }
 
 inline long ThreadInterlockedDecrement( long volatile *p )
 {
-	Assert( (size_t)p % 4 == 0 ); 
-	return __sync_fetch_and_add( p, -1 ) - 1;
+	Assert( (size_t)p % sizeof(long) == 0 );
+	return __atomic_sub_fetch( p, 1, __ATOMIC_SEQ_CST );
 }
 
 inline long ThreadInterlockedExchange( long volatile *p, long value )
 {
-	return __sync_lock_test_and_set( p, value );
+	Assert( (size_t)p % sizeof(long) == 0 );
+	return __atomic_exchange_n( p, value, __ATOMIC_SEQ_CST );
 }
 
 inline long ThreadInterlockedExchangeAdd( long volatile *p, long value )
 {
-	Assert( (size_t)p % 4 == 0 ); 
-	return __sync_fetch_and_add( p, value );
+	Assert( (size_t)p % sizeof(long) == 0 );
+	return __atomic_fetch_add( p, value, __ATOMIC_SEQ_CST );
 }
 inline long ThreadInterlockedCompareExchange( long volatile *p, long value, long comperand )
 {
-	Assert( (size_t)p % 4 == 0 ); 
-	return __sync_val_compare_and_swap( p, comperand, value );
+	Assert( (size_t)p % sizeof(long) == 0 );
+	__atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST );
+	return comperand;
 }
 
 
 inline bool ThreadInterlockedAssignIf( long volatile *p, long value, long comperand )
 {
-	Assert( (size_t)p % 4 == 0 );
-	return __sync_bool_compare_and_swap( p, comperand, value );
+	Assert( (size_t)p % sizeof(long) == 0 );
+	return __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST );
 }
 
 #elif ( defined(_WIN32) && !defined(_X360) && ( _MSC_VER >= 1310 ) )
@@ -286,7 +297,12 @@ TT_INTERFACE bool ThreadInterlockedAssignIf( long volatile *, long value, long c
 #endif
 
 
-#if defined( USE_INTRINSIC_INTERLOCKED ) && !defined( _WIN64 )
+#if defined( USE_INTRINSIC_INTERLOCKED ) && defined( POSIX )
+#define TIPTR()
+inline void *ThreadInterlockedExchangePointer( void * volatile *p, void *value )							{ return __atomic_exchange_n( p, value, __ATOMIC_SEQ_CST ); }
+inline void *ThreadInterlockedCompareExchangePointer( void * volatile *p, void *value, void *comperand )	{ __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); return comperand; }
+inline bool ThreadInterlockedAssignPointerIf( void * volatile *p, void *value, void *comperand )			{ return __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); }
+#elif defined( USE_INTRINSIC_INTERLOCKED ) && !defined( _WIN64 )
 #define TIPTR()
 inline void *ThreadInterlockedExchangePointer( void * volatile *p, void *value )							{ return (void *)ThreadInterlockedExchange( reinterpret_cast<long volatile *>(p), reinterpret_cast<long>(value) ); }
 inline void *ThreadInterlockedCompareExchangePointer( void * volatile *p, void *value, void *comperand )	{ return (void *)ThreadInterlockedCompareExchange( reinterpret_cast<long volatile *>(p), reinterpret_cast<long>(value), reinterpret_cast<long>(comperand) ); }
@@ -313,6 +329,23 @@ TT_INTERFACE int64 ThreadInterlockedIncrement64( int64 volatile * ) NOINLINE;
 TT_INTERFACE int64 ThreadInterlockedDecrement64( int64 volatile * ) NOINLINE;
 TT_INTERFACE int64 ThreadInterlockedExchangeAdd64( int64 volatile *, int64 value ) NOINLINE;
 
+#if defined( POSIX )
+inline unsigned ThreadInterlockedExchangeSubtract( unsigned volatile *p, unsigned value )	{ Assert( (size_t)p % 4 == 0 ); return __atomic_fetch_sub( p, value, __ATOMIC_SEQ_CST ); }
+inline unsigned ThreadInterlockedIncrement( unsigned volatile *p )							{ Assert( (size_t)p % 4 == 0 ); return __atomic_add_fetch( p, 1u, __ATOMIC_SEQ_CST ); }
+inline unsigned ThreadInterlockedDecrement( unsigned volatile *p )							{ Assert( (size_t)p % 4 == 0 ); return __atomic_sub_fetch( p, 1u, __ATOMIC_SEQ_CST ); }
+inline unsigned ThreadInterlockedExchange( unsigned volatile *p, unsigned value )			{ Assert( (size_t)p % 4 == 0 ); return __atomic_exchange_n( p, value, __ATOMIC_SEQ_CST ); }
+inline unsigned ThreadInterlockedExchangeAdd( unsigned volatile *p, unsigned value )		{ Assert( (size_t)p % 4 == 0 ); return __atomic_fetch_add( p, value, __ATOMIC_SEQ_CST ); }
+inline unsigned ThreadInterlockedCompareExchange( unsigned volatile *p, unsigned value, unsigned comperand )	{ Assert( (size_t)p % 4 == 0 ); __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); return comperand; }
+inline bool ThreadInterlockedAssignIf( unsigned volatile *p, unsigned value, unsigned comperand )				{ Assert( (size_t)p % 4 == 0 ); return __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); }
+
+inline int ThreadInterlockedExchangeSubtract( int volatile *p, int value )					{ Assert( (size_t)p % 4 == 0 ); return __atomic_fetch_sub( p, value, __ATOMIC_SEQ_CST ); }
+inline int ThreadInterlockedIncrement( int volatile *p )									{ Assert( (size_t)p % 4 == 0 ); return __atomic_add_fetch( p, 1, __ATOMIC_SEQ_CST ); }
+inline int ThreadInterlockedDecrement( int volatile *p )									{ Assert( (size_t)p % 4 == 0 ); return __atomic_sub_fetch( p, 1, __ATOMIC_SEQ_CST ); }
+inline int ThreadInterlockedExchange( int volatile *p, int value )							{ Assert( (size_t)p % 4 == 0 ); return __atomic_exchange_n( p, value, __ATOMIC_SEQ_CST ); }
+inline int ThreadInterlockedExchangeAdd( int volatile *p, int value )						{ Assert( (size_t)p % 4 == 0 ); return __atomic_fetch_add( p, value, __ATOMIC_SEQ_CST ); }
+inline int ThreadInterlockedCompareExchange( int volatile *p, int value, int comperand )	{ Assert( (size_t)p % 4 == 0 ); __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); return comperand; }
+inline bool ThreadInterlockedAssignIf( int volatile *p, int value, int comperand )			{ Assert( (size_t)p % 4 == 0 ); return __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); }
+#else
 inline unsigned ThreadInterlockedExchangeSubtract( unsigned volatile *p, unsigned value )	{ return ThreadInterlockedExchangeAdd( (long volatile *)p, value ); }
 inline unsigned ThreadInterlockedIncrement( unsigned volatile *p )	{ return ThreadInterlockedIncrement( (long volatile *)p ); }
 inline unsigned ThreadInterlockedDecrement( unsigned volatile *p )	{ return ThreadInterlockedDecrement( (long volatile *)p ); }
@@ -328,6 +361,7 @@ inline int ThreadInterlockedExchange( int volatile *p, int value )	{ return Thre
 inline int ThreadInterlockedExchangeAdd( int volatile *p, int value )	{ return ThreadInterlockedExchangeAdd( (long volatile *)p, value ); }
 inline int ThreadInterlockedCompareExchange( int volatile *p, int value, int comperand )	{ return ThreadInterlockedCompareExchange( (long volatile *)p, value, comperand ); }
 inline bool ThreadInterlockedAssignIf( int volatile *p, int value, int comperand )	{ return ThreadInterlockedAssignIf( (long volatile *)p, value, comperand ); }
+#endif
 
 //-----------------------------------------------------------------------------
 // Access to VTune thread profiling
@@ -404,19 +438,19 @@ private:
 	public:
 		CThreadLocal()
 		{
-			COMPILE_TIME_ASSERT( sizeof(T) == sizeof(void *) );
+			COMPILE_TIME_ASSERT( sizeof(T) <= sizeof(void *) );
 		}
 
 		void operator=( T i ) { Set( i ); }
 
 		T Get() const
 		{
-			return reinterpret_cast<T>(CThreadLocalBase::Get());
+			return (T)(uintptr_t)(CThreadLocalBase::Get());
 		}
 
 		void Set(T val)
 		{
-			CThreadLocalBase::Set(reinterpret_cast<void *>(val));
+			CThreadLocalBase::Set(reinterpret_cast<void *>((uintptr_t)val));
 		}
 	};
 
@@ -446,42 +480,29 @@ private:
 	public:
 		CThreadLocalPtr() {}
 
-		operator const void *() const          					{ return (T *)Get(); }
-		operator void *()                      					{ return (T *)Get(); }
-
-		operator const T *() const							    { return (T *)Get(); }
-		operator const T *()          							{ return (T *)Get(); }
+		operator const T *() const							    { return (const T *)Get(); }
 		operator T *()											{ return (T *)Get(); }
 
-		int			operator=( int i )							{ AssertMsg( i == 0, "Only NULL allowed on integer assign" ); Set( NULL ); return 0; }
 		T *			operator=( T *p )							{ Set( p ); return p; }
 
 		bool        operator !() const							{ return (!Get()); }
-		bool        operator!=( int i ) const					{ AssertMsg( i == 0, "Only NULL allowed on integer compare" ); return (Get() != NULL); }
-		bool        operator==( int i ) const					{ AssertMsg( i == 0, "Only NULL allowed on integer compare" ); return (Get() == NULL); }
-		bool		operator==( const void *p ) const			{ return (Get() == p); }
-		bool		operator!=( const void *p ) const			{ return (Get() != p); }
-		bool		operator==( const T *p ) const				{ return operator==((void*)p); }
-		bool		operator!=( const T *p ) const				{ return operator!=((void*)p); }
 
 		T *  		operator->()								{ return (T *)Get(); }
 		T &  		operator *()								{ return *((T *)Get()); }
 
-		const T *   operator->() const							{ return (T *)Get(); }
-		const T &   operator *() const							{ return *((T *)Get()); }
+		const T *   operator->() const							{ return (const T *)Get(); }
+		const T &   operator *() const							{ return *((const T *)Get()); }
 
-		const T &	operator[]( int i ) const					{ return *((T *)Get() + i); }
+		const T &	operator[]( int i ) const					{ return *((const T *)Get() + i); }
 		T &			operator[]( int i )							{ return *((T *)Get() + i); }
 
 	private:
 		// Disallowed operations
-		CThreadLocalPtr( T *pFrom );
+		explicit CThreadLocalPtr( T *pFrom );
 		CThreadLocalPtr( const CThreadLocalPtr<T> &from );
 		T **operator &();
 		T * const *operator &() const;
 		void operator=( const CThreadLocalPtr<T> &from );
-		bool operator==( const CThreadLocalPtr<T> &p ) const;
-		bool operator!=( const CThreadLocalPtr<T> &p ) const;
 	};
 }
 
@@ -507,7 +528,7 @@ template <typename T>
 class CInterlockedIntT
 {
 public:
-	CInterlockedIntT() : m_value( 0 ) 				{ COMPILE_TIME_ASSERT( sizeof(T) == sizeof(long) ); }
+	CInterlockedIntT() : m_value( 0 ) 				{ COMPILE_TIME_ASSERT( sizeof(T) == sizeof(int32) || sizeof(T) == sizeof(int64) ); }
 	CInterlockedIntT( T value ) : m_value( value ) 	{}
 
 	T operator()( void ) const      { return m_value; }
@@ -517,6 +538,19 @@ public:
 	bool operator==( T rhs ) const	{ return ( m_value == rhs ); }
 	bool operator!=( T rhs ) const	{ return ( m_value != rhs ); }
 
+#ifdef POSIX
+	T operator++()					{ return (T)ThreadInterlockedIncrement( &m_value ); }
+	T operator++(int)				{ return operator++() - 1; }
+
+	T operator--()					{ return (T)ThreadInterlockedDecrement( &m_value ); }
+	T operator--(int)				{ return operator--() + 1; }
+
+	bool AssignIf( T conditionValue, T newValue )	{ return ThreadInterlockedAssignIf( &m_value, newValue, conditionValue ); }
+
+	T operator=( T newValue )		{ ThreadInterlockedExchange( &m_value, newValue ); return m_value; }
+
+	void operator+=( T add )		{ ThreadInterlockedExchangeAdd( &m_value, add ); }
+#else
 	T operator++()					{ return (T)ThreadInterlockedIncrement( (long *)&m_value ); }
 	T operator++(int)				{ return operator++() - 1; }
 
@@ -528,6 +562,7 @@ public:
 	T operator=( T newValue )		{ ThreadInterlockedExchange((long *)&m_value, newValue); return m_value; }
 
 	void operator+=( T add )		{ ThreadInterlockedExchangeAdd( (long *)&m_value, (long)add ); }
+#endif
 	void operator-=( T subtract )	{ operator+=( -subtract ); }
 	void operator*=( T multiplier )	{ 
 		T original, result; 
@@ -562,7 +597,7 @@ template <typename T>
 class CInterlockedPtr
 {
 public:
-	CInterlockedPtr() : m_value( 0 ) 				{ COMPILE_TIME_ASSERT( sizeof(T *) == sizeof(long) ); /* Will need to rework operator+= for 64 bit */ }
+	CInterlockedPtr() : m_value( 0 ) 				{ COMPILE_TIME_ASSERT( sizeof(T *) == sizeof(intp) ); }
 	CInterlockedPtr( T *value ) : m_value( value ) 	{}
 
 	operator T *() const			{ return m_value; }
@@ -571,6 +606,19 @@ public:
 	bool operator==( T *rhs ) const	{ return ( m_value == rhs ); }
 	bool operator!=( T *rhs ) const	{ return ( m_value != rhs ); }
 
+#ifdef POSIX
+	T *operator++()					{ return (T *)(__atomic_fetch_add( (intp volatile *)&m_value, (intp)sizeof(T), __ATOMIC_SEQ_CST )) + 1; }
+	T *operator++(int)				{ return (T *)__atomic_fetch_add( (intp volatile *)&m_value, (intp)sizeof(T), __ATOMIC_SEQ_CST ); }
+
+	T *operator--()					{ return (T *)(__atomic_fetch_add( (intp volatile *)&m_value, -(intp)sizeof(T), __ATOMIC_SEQ_CST )) - 1; }
+	T *operator--(int)				{ return (T *)__atomic_fetch_add( (intp volatile *)&m_value, -(intp)sizeof(T), __ATOMIC_SEQ_CST ); }
+
+	bool AssignIf( T *conditionValue, T *newValue )	{ return ThreadInterlockedAssignPointerToConstIf( (void const **) &m_value, (void const *) newValue, (void const *) conditionValue ); }
+
+	T *operator=( T *newValue )		{ ThreadInterlockedExchangePointerToConst( (void const **) &m_value, (void const *) newValue ); return newValue; }
+
+	void operator+=( int add )		{ __atomic_fetch_add( (intp volatile *)&m_value, (intp)add * (intp)sizeof(T), __ATOMIC_SEQ_CST ); }
+#else
 	T *operator++()					{ return ((T *)ThreadInterlockedExchangeAdd( (long *)&m_value, sizeof(T) )) + 1; }
 	T *operator++(int)				{ return (T *)ThreadInterlockedExchangeAdd( (long *)&m_value, sizeof(T) ); }
 
@@ -582,6 +630,7 @@ public:
 	T *operator=( T *newValue )		{ ThreadInterlockedExchangePointerToConst( (void const **) &m_value, (void const *) newValue ); return newValue; }
 
 	void operator+=( int add )		{ ThreadInterlockedExchangeAdd( (long *)&m_value, add * sizeof(T) ); }
+#endif
 	void operator-=( int subtract )	{ operator+=( -subtract ); }
 
 	T *operator+( int rhs ) const		{ return m_value + rhs; }
@@ -690,7 +739,7 @@ public:
 private:
 	FORCEINLINE bool TryLockInline( const uint32 threadId ) volatile
 	{
-		if ( threadId != m_ownerID && !ThreadInterlockedAssignIf( (volatile long *)&m_ownerID, (long)threadId, 0 ) )
+		if ( threadId != m_ownerID && !ThreadInterlockedAssignIf( &m_ownerID, threadId, 0u ) )
 			return false;
 
 		ThreadMemoryBarrier();
@@ -1145,7 +1194,7 @@ private:
 class ALIGN8 TT_CLASS CThreadSpinRWLock
 {
 public:
-	CThreadSpinRWLock()	{ COMPILE_TIME_ASSERT( sizeof( LockInfo_t ) == sizeof( int64 ) ); Assert( (int)this % 8 == 0 ); memset( this, 0, sizeof( *this ) ); }
+	CThreadSpinRWLock()	{ COMPILE_TIME_ASSERT( sizeof( LockInfo_t ) == sizeof( int64 ) ); Assert( (size_t)this % 8 == 0 ); memset( this, 0, sizeof( *this ) ); }
 
 	bool TryLockForWrite();
 	bool TryLockForRead();
@@ -1221,7 +1270,7 @@ public:
 	// Access the thread handle directly
 	HANDLE GetThreadHandle();
 	uint GetThreadId();
-#elif defined( LINUX )
+#elif defined( LINUX ) || defined( OSX )
 	uint GetThreadId();
 #endif
 
@@ -1289,7 +1338,7 @@ protected:
 #ifdef WIN32
 	const ThreadHandle_t GetThreadID() const { return (ThreadHandle_t)m_hThread; }
 #else
-	const ThreadId_t GetThreadID() const { return (ThreadId_t)m_threadId; }
+	const ThreadHandle_t GetThreadID() const { return (ThreadHandle_t)m_threadId; }
 #endif
 
 	// "Virtual static" facility
@@ -1325,6 +1374,7 @@ private:
 	ThreadId_t m_threadId;
 #elif defined(POSIX)
 	pthread_t m_threadId;
+	ThreadId_t m_nThreadId;
 	CInterlockedInt m_nSuspendCount;
 #endif
 	int		m_result;

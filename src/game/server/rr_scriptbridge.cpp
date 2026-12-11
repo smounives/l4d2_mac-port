@@ -402,6 +402,7 @@ bool CSpeechScriptBridge::Init()
 	const HSCRIPT hsc = GetScope();
 
 	bool bScriptSuc = VScriptServerRunScript( "response_testbed", hsc , true );
+	VScriptServerRunScriptForAllAddons( "response_testbed", hsc, false );
 	Msg("\tHSCRIPT %s\n", bScriptSuc ? "loaded successfully" : "failed to load");
 
 	AssertMsg( bScriptSuc, "response_testbed.nut failed to load" );

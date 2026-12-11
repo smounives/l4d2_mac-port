@@ -154,7 +154,7 @@ void CClientState::ConnectionCrashed( const char * reason ) {}
 bool CClientState::ProcessConnectionlessPacket( netpacket_t *packet ){ return false; }
 void CClientState::PacketStart(int incoming_sequence, int outgoing_acknowledged) {}
 void CClientState::PacketEnd( void ) {}
-void CClientState::FileRequested(const char *fileName, unsigned int transferID ) {}
+void CClientState::FileRequested( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile ) {}
 void CClientState::Disconnect( bool showmainmenu  ) {}
 void CClientState::FullConnect( netadr_t &adr ) {}
 bool CClientState::SetSignonState ( int state, int count, NET_SignonState* ) { return false;}
@@ -184,8 +184,8 @@ bool CClientState::ProcessPacketEntities( SVC_PacketEntities *msg ) { return tru
 bool CClientState::ProcessSounds( SVC_Sounds *msg )	 { return true; }
 bool CClientState::ProcessPrefetch( SVC_Prefetch *msg ) {return true;}
 float CClientState::GetTime() const { return 0.0f;}
-void CClientState::FileDenied(const char *fileName, unsigned int transferID){}
-void CClientState::FileReceived( const char * fileName, unsigned int transferID) {}
+void CClientState::FileDenied( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile ) {}
+void CClientState::FileReceived( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile ) {}
 void CClientState::RunFrame() {}
 void CClientState::ConsistencyCheck( bool bChanged ) {}
 bool CClientState::HookClientStringTable( char const *tableName ) { return false; }

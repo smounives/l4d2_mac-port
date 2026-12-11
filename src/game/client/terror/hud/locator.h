@@ -102,7 +102,14 @@ public:
 	void SetOnscreenIconTextureName( const char *pszTexture );
 	void SetOffscreenIconTextureName( const char *pszTexture );
 	void SetBinding( const char *pszBinding );
+	void SetSteamControllerBindingToOrigin( int *pOrigins, int nCount, const char *pszBinding );
 	const char *UseBindingImage( char *pchIconTextureName, size_t bufSize, float &fWidthScale );
+	int GetSCGlyphTexture( void ) const
+	{
+		if ( m_iBindingChoicesCount <= 0 )
+			return -1;
+		return m_nSCGlyphTexture[ m_iBindingTick % m_iBindingChoicesCount ];
+	}
 
 	const char *GetOnscreenIconTextureName()	{ return m_szOnscreenTexture.String(); }
 	const char *GetOffscreenIconTextureName()	{ return m_szOffscreenTexture.String(); }
@@ -130,6 +137,9 @@ private:
 	CGameInstructorSymbol  m_szOffscreenTexture;
 	CGameInstructorSymbol	m_szBinding;
 	bool		m_bWasControllerLast;
+	bool		m_bWasSteamControllerLast;
+	int			m_nSCGlyphTexture[ MAX_LOCATOR_BINDINGS_SHOWN ];
+	int			m_iLastSCOrigin[ MAX_LOCATOR_BINDINGS_SHOWN ];
 	const char	*m_pchDrawBindingName;
 	const char	*m_pchDrawBindingNameOffscreen;
 	int			m_iEffectsFlags;

@@ -50,6 +50,7 @@ public:
 	bool StoreProgressInSteam() { return m_bStoreProgressInSteam; }
 	virtual bool ShouldShowProgressNotification() { return true; }
 	virtual void OnPlayerStatsUpdate() {}
+	virtual void OnLeaderboardUpdate( KeyValues *pKV ) {}
 
 	virtual bool ShouldSaveWithGame();
 	bool ShouldSaveGlobal();
@@ -66,6 +67,7 @@ public:
 	virtual void CheckAssetAwards( int nSlotId ) {}
 	uint64 GetComponentBits() { return m_iComponentBits; }
 	virtual int GetNumComponents() { return m_iNumComponents; }
+	virtual const wchar_t *GetComponentDisplayLocalizedString( int iComponent );
 	virtual const char *GetComponentDisplayString( int iComponent );
 	void SetComponentBits( uint64 iComponentBits );
 	int GetNumComponentBitsSet( void );

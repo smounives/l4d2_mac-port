@@ -12,7 +12,11 @@
 #include "quakedef.h" // for max_ospath
 #include <stdlib.h>
 #include <assert.h>
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include "filesystem.h"
 #include "bitmap/tgawriter.h"
 #include <tier2/tier2.h>
@@ -657,8 +661,8 @@ struct SAddOnMetaData
 
 	// Data members
 
-	char	m_AddOnName[128];
-	char	m_ContentName[128];
+	char	m_AddOnName[MAX_PATH];
+	char	m_ContentName[MAX_PATH];
 	uint	m_iContentType;
 };
 

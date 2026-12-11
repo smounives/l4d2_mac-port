@@ -293,7 +293,7 @@ CQueuedLoader::CQueuedLoader() : BaseClass( false )
 	m_ExcludeResourceNames.SetLessContext( (void *)RESOURCEPRELOAD_UNKNOWN );
 	for ( int i = 0; i < RESOURCEPRELOAD_COUNT; i++ )
 	{
-		m_ResourceNames[i].SetLessContext( (void *)i );
+		m_ResourceNames[i].SetLessContext( (void *)(intp)i );
 	}
 
 	InstallLoader( RESOURCEPRELOAD_ANONYMOUS, &s_ResourcePreloadAnonymous );
@@ -656,7 +656,7 @@ FileNameHandle_t CQueuedLoader::FindFilename( const char *pFilename )
 //-----------------------------------------------------------------------------
 bool CQueuedLoader::CResourceNameLessFunc::Less( const FileNameHandle_t &hFilenameLHS, const FileNameHandle_t &hFilenameRHS, void *pCtx )
 {
-	switch ( (int)pCtx )
+	switch ( (int)(intp)pCtx )
 	{
 	case RESOURCEPRELOAD_MATERIAL:
 		{

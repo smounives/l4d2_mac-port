@@ -357,9 +357,10 @@ void PlayerBody::AimHeadTowards( const Vector &lookAtPos, LookAtPriorityType pri
 	{
 		if ( GetBot()->IsDebugging( NEXTBOT_LOOK_AT ) )
 		{
-			ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At rejected - bot is FL_FROZEN\n",
+			ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At (%s) rejected - bot is FL_FROZEN\n",
 				gpGlobals->curtime,
-				m_player->GetPlayerName() );
+				m_player->GetPlayerName(),
+				reason ? reason : "" );
 		}
 		return;
 	}
@@ -382,9 +383,10 @@ void PlayerBody::AimHeadTowards( const Vector &lookAtPos, LookAtPriorityType pri
 
 			if ( GetBot()->IsDebugging( NEXTBOT_LOOK_AT ) )
 			{
-				ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At rejected - previous aim not settled\n",
+				ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At (%s) rejected - previous aim not settled\n",
 								gpGlobals->curtime,
-								m_player->GetPlayerName() );
+								m_player->GetPlayerName(),
+								reason ? reason : "" );
 			}
 			return;
 		}
@@ -401,9 +403,10 @@ void PlayerBody::AimHeadTowards( const Vector &lookAtPos, LookAtPriorityType pri
 
 		if ( GetBot()->IsDebugging( NEXTBOT_LOOK_AT ) )
 		{
-			ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At rejected - higher priority aim in progress\n",
+			ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At (%s) rejected - higher priority aim in progress\n",
 							gpGlobals->curtime,
-							m_player->GetPlayerName() );
+							m_player->GetPlayerName(),
+							reason ? reason : "" );
 		}
 		return;
 	}
@@ -488,9 +491,10 @@ void PlayerBody::AimHeadTowards( CBaseEntity *subject, LookAtPriorityType priori
 
 			if ( GetBot()->IsDebugging( NEXTBOT_LOOK_AT ) )
 			{
-				ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At rejected - previous aim not settled\n",
+				ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At (%s) rejected - previous aim not settled\n",
 								gpGlobals->curtime,
-								m_player->GetPlayerName() );
+								m_player->GetPlayerName(),
+								reason ? reason : "" );
 			}
 			return;
 		}
@@ -507,9 +511,10 @@ void PlayerBody::AimHeadTowards( CBaseEntity *subject, LookAtPriorityType priori
 
 		if ( GetBot()->IsDebugging( NEXTBOT_LOOK_AT ) )
 		{
-			ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At rejected - higher priority aim in progress\n",
+			ConColorMsg( Color( 255, 0, 0, 255 ), "%3.2f: %s Look At (%s) rejected - higher priority aim in progress\n",
 							gpGlobals->curtime,
-							m_player->GetPlayerName() );
+							m_player->GetPlayerName(),
+							reason ? reason : "" );
 		}
 		return;
 	}

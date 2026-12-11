@@ -3385,7 +3385,7 @@ void Panel::RequestFocus(int direction)
 void Panel::OnRequestFocus(VPANEL subFocus, VPANEL defaultPanel)
 {
 	MEM_ALLOC_CREDIT();
-	CallParentFunction(new KeyValues("OnRequestFocus", "subFocus", subFocus, "defaultPanel", defaultPanel));
+	CallParentFunction(new KeyValues("OnRequestFocus", "subFocus", (int)ivgui()->PanelToHandle(subFocus), "defaultPanel", (int)ivgui()->PanelToHandle(defaultPanel)));
 }
 
 //-----------------------------------------------------------------------------
@@ -5404,6 +5404,19 @@ void Panel::OnMessage(const KeyValues *params, VPANEL ifromPanel)
 							typedef void (Panel::*MessageFunc_PtrConstCharPtr_t)(void *, const wchar_t *);
 							(this->*((MessageFunc_PtrConstCharPtr_t)pMap->func))( param1->GetPtr(), param2->GetWString() );
 						}
+						else if ( (DATATYPE_HANDLE == pMap->firstParamType) && (DATATYPE_HANDLE == pMap->secondParamType) )
+						{
+							typedef void (Panel::*MessageFunc_HandleHandle_t)(VPANEL, VPANEL);
+							VPANEL vp1 = ivgui()->HandleToPanel( (HPanel)(uint32)param1->GetInt() );
+							VPANEL vp2 = ivgui()->HandleToPanel( (HPanel)(uint32)param2->GetInt() );
+							(this->*((MessageFunc_HandleHandle_t)pMap->func))( vp1, vp2 );
+						}
+						else if ( (DATATYPE_HANDLE == pMap->firstParamType) && (DATATYPE_INT == pMap->secondParamType) )
+						{
+							typedef void (Panel::*MessageFunc_HandleInt_t)(VPANEL, int);
+							VPANEL vp = ivgui()->HandleToPanel( (HPanel)(uint32)param1->GetInt() );
+							(this->*((MessageFunc_HandleInt_t)pMap->func))( vp, param2->GetInt() );
+						}
 						else if ( (DATATYPE_HANDLE == pMap->firstParamType) && (DATATYPE_CONSTCHARPTR == pMap->secondParamType) )
 						{
 							typedef void (Panel::*MessageFunc_HandleConstCharPtr_t)(VPANEL, const char *);
@@ -5501,6 +5514,19 @@ void Panel::OnOldMessage(KeyValues *params, VPANEL ifromPanel)
 					{
 						typedef void (Panel::*MessageFunc_PtrConstCharPtr_t)(void *, const wchar_t *);
 						(this->*((MessageFunc_PtrConstCharPtr_t)pMessageMap[i].func))( params->GetPtr(pMessageMap[i].firstParamName), params->GetWString(pMessageMap[i].secondParamName) );
+					}
+					else if ( (DATATYPE_HANDLE == pMessageMap[i].firstParamType) && (DATATYPE_HANDLE == pMessageMap[i].secondParamType) )
+					{
+						typedef void (Panel::*MessageFunc_HandleHandle_t)(VPANEL, VPANEL);
+						VPANEL vp1 = ivgui()->HandleToPanel( (HPanel)(uint32)params->GetInt( pMessageMap[i].firstParamName ) );
+						VPANEL vp2 = ivgui()->HandleToPanel( (HPanel)(uint32)params->GetInt( pMessageMap[i].secondParamName ) );
+						(this->*((MessageFunc_HandleHandle_t)pMessageMap[i].func))( vp1, vp2 );
+					}
+					else if ( (DATATYPE_HANDLE == pMessageMap[i].firstParamType) && (DATATYPE_INT == pMessageMap[i].secondParamType) )
+					{
+						typedef void (Panel::*MessageFunc_HandleInt_t)(VPANEL, int);
+						VPANEL vp = ivgui()->HandleToPanel( (HPanel)(uint32)params->GetInt( pMessageMap[i].firstParamName ) );
+						(this->*((MessageFunc_HandleInt_t)pMessageMap[i].func))( vp, params->GetInt(pMessageMap[i].secondParamName) );
 					}
 					else if ( (DATATYPE_HANDLE == pMessageMap[i].firstParamType) && (DATATYPE_CONSTCHARPTR ==pMessageMap[i].secondParamType) )
 					{

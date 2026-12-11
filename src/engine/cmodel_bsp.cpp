@@ -386,11 +386,17 @@ void CollisionBSPData_LoadTextures( CCollisionBSPData *pBSPData )
 
 	CMapLoadHelper lhStringData( LUMP_TEXDATA_STRING_DATA );
 	const char *pStringData = ( const char * )lhStringData.LumpBase();
+	if ( lhStringData.LumpSize() > 0 && pStringData[ lhStringData.LumpSize() - 1 ] != '\0' )
+	{
+		Sys_Error( "Unable to load corrupt BSP %s", lh.GetLoadName() );
+	}
 
 	CMapLoadHelper lhStringTable( LUMP_TEXDATA_STRING_TABLE );
 	if( lhStringTable.LumpSize() % sizeof( int ) )
 		Sys_Error( "CMod_LoadTextures: funny lump size");
 	int *pStringTable = ( int * )lhStringTable.LumpBase();
+	int nStringTableCount = lhStringTable.LumpSize() / sizeof( int );
+	int nStringDataSize = lhStringData.LumpSize();
 
 	dtexdata_t	*in;
 	int			i, count;
@@ -424,10 +430,17 @@ void CollisionBSPData_LoadTextures( CCollisionBSPData *pBSPData )
 
 	for ( i=0 ; i<count ; i++, in++ )
 	{
-		Assert( in->nameStringTableID >= 0 );
-		Assert( pStringTable[in->nameStringTableID] >= 0 );
+		if ( in->nameStringTableID < 0 || in->nameStringTableID >= nStringTableCount )
+		{
+			Sys_Error( "Unable to load corrupted map %s.", lh.GetLoadName() );
+		}
+		int nStringOffset = pStringTable[ in->nameStringTableID ];
+		if ( nStringOffset < 0 || nStringOffset >= nStringDataSize )
+		{
+			Sys_Error( "Unable to load corrupted map %s", lh.GetLoadName() );
+		}
 
-		const char *pInName = &pStringData[pStringTable[in->nameStringTableID]];
+		const char *pInName = &pStringData[ nStringOffset ];
 		int index = pInName - pStringData;
 		
 		csurface_t *out = &pBSPData->map_surfaces[i];
@@ -1182,6 +1195,10 @@ void CollisionBSPData_LoadPhysics( CCollisionBSPData *pBSPData )
 
 		if ( physModel.dataSize > 0 )
 		{
+			if ( physModel.modelIndex < 0 || physModel.modelIndex >= pBSPData->numcmodels )
+			{
+				Error( "Cannot load corrupted map.\n" );
+			}
 			cmodel_t *pModel = &pBSPData->map_cmodels[ physModel.modelIndex ];
 			physcollision->VCollideLoad( &pModel->vcollisionData, physModel.solidCount, (const char *)ptr, physModel.dataSize + physModel.keydataSize );
 			ptr += physModel.dataSize;
@@ -1193,6 +1210,16 @@ void CollisionBSPData_LoadPhysics( CCollisionBSPData *pBSPData )
 			break;
 
 	} while ( physModel.dataSize > 0 );
+
+	if ( pBSPData->numcmodels <= 0 )
+	{
+		Error( "Cannot load corrupted map.\n" );
+	}
+
+	if ( pBSPData->map_cmodels[0].vcollisionData.solidCount == 0 )
+	{
+		Sys_Error( "No physics for world in map %s", pBSPData->mapPathName );
+	}
 }
 
 
@@ -1424,14 +1451,26 @@ void CollisionBSPData_LoadDispInfo( CCollisionBSPData *pBSPData, texinfo_t *pTex
 		// Load up the dispinfo and create the CCoreDispInfo from it.
 		ddispinfo_t dispInfo;
 		lhDispInfo.LoadLumpElement( i, sizeof(ddispinfo_t), &dispInfo );
+		if ( (unsigned int)dispInfo.power > 4 )
+		{
+			Sys_Error( "CollisionBSPData_LoadDispInfo: Bad displacement info - invalid displacement power" );
+		}
 
 		// Read in the vertices.
 		int nVerts = NUM_DISP_POWER_VERTS( dispInfo.power );
+		if ( nVerts > MAX_DISPVERTS )
+		{
+			Error( "DispInfo_LoadDisplacements: invalid vertex count (%d)", nVerts );
+		}
 		lhDispVerts.LoadLumpData( iCurVert * sizeof(CDispVert), nVerts*sizeof(CDispVert), tempVerts );
 		iCurVert += nVerts;
 		
 		// Read in the tris.
 		int nTris = NUM_DISP_POWER_TRIS( dispInfo.power );
+		if ( nTris > MAX_DISPTRIS )
+		{
+			Error( "DispInfo_LoadDisplacements: invalid tri count (%d)", nTris );
+		}
 		lhDispTris.LoadLumpData( iCurTri * sizeof( CDispTri ), nTris*sizeof( CDispTri), tempTris );
 		iCurTri += nTris;
 

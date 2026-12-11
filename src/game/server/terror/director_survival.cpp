@@ -441,8 +441,13 @@ void CDirectorSurvivalMode::RestartSurvivalRound( void )
 		return;
 	}
 
-	if ( GetOuter()->GetScenarioRestartReason() == SCENARIO_SURVIVAL_SHUTDOWN_SERVER ||
-		 GetOuter()->GetScenarioRestartReason() == SCENARIO_SURVIVAL_SHUTDOWN_VERSUS_MATCH )
+	if ( GetOuter()->GetScenarioRestartReason() == SCENARIO_SURVIVAL_SHUTDOWN_VERSUS_MATCH )
+	{
+		GetOuter()->StartRematchVote();
+		return;
+	}
+
+	if ( GetOuter()->GetScenarioRestartReason() == SCENARIO_SURVIVAL_SHUTDOWN_SERVER )
 	{
 		GetOuter()->StartScenarioRestartTimer( 5.f );
 		m_bSurvivalShuttingDown = true;

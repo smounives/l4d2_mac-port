@@ -10,20 +10,25 @@
 #ifdef DX_TO_GL_ABSTRACTION
 
 #undef HAVE_GL_ARB_SYNC
-
-#ifndef OSX
-	#define HAVE_GL_ARB_SYNC 1
-#endif
+#define HAVE_GL_ARB_SYNC 1
 
 #ifdef OSX
+	#ifndef GL_SILENCE_DEPRECATION
+		#define GL_SILENCE_DEPRECATION
+	#endif
 	#include <OpenGL/OpenGL.h>
 	#include <OpenGL/gl.h>
 	#include <OpenGL/glext.h>
 	#include <OpenGL/CGLTypes.h>
 	#include <OpenGL/CGLRenderers.h>
 	#include <OpenGL/CGLCurrent.h>
-	#include <OpenGL/CGLProfiler.h>
-	#include <ApplicationServices/ApplicationServices.h>
+	#if !defined(__aarch64__) && !defined(__arm64__) && !defined(TOGL_METAL)
+		#include <OpenGL/CGLProfiler.h>
+		#include <ApplicationServices/ApplicationServices.h>
+	#endif
+	#ifndef APIENTRY
+		#define APIENTRY
+	#endif
 #elif defined(DX_TO_GL_ABSTRACTION)
 	#include <GL/gl.h>
 	#include <GL/glext.h>
@@ -34,6 +39,11 @@
 #ifdef DX_TO_GL_ABSTRACTION
 	#ifdef WIN32
 	#define LIBGL_SONAME "opengl32.dll"
+	#elif defined(OSX)
+	#define LIBGL_SONAME "/System/Library/Frameworks/OpenGL.framework/Libraries/libGL.dylib"
+	#if !defined(__aarch64__) && !defined(__arm64__) && !defined(TOGL_METAL)
+	#define Debugger DebuggerBreak
+	#endif
 	#else
 	#define LIBGL_SONAME "libGL.so.1"
 	#define Debugger DebuggerBreak
@@ -52,8 +62,7 @@
 
 //===============================================================================
 // glue to call out to Obj-C land (these are in glmgrcocoa.mm)
-#ifdef OSX
-	#define LIBGL_SONAME "/System/Library/Frameworks/OpenGL.framework/Libraries/libGL.dylib"
+#if defined(OSX) && !defined(__aarch64__) && !defined(__arm64__) && !defined(TOGL_METAL)
 	bool			NewNSGLContext( unsigned long *attribs, PseudoNSGLContextPtr nsglShareCtx, PseudoNSGLContextPtr *nsglCtxOut, CGLContextObj *cglCtxOut );
 	CGLContextObj	GetCGLContextFromNSGL( PseudoNSGLContextPtr nsglCtx );
 	void			DelNSGLContext( PseudoNSGLContextPtr nsglCtx );

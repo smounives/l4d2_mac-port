@@ -10,7 +10,9 @@
 
 #if !defined(STEAM) && !defined(NO_MALLOC_OVERRIDE)
 
+#ifndef OSX
 #include <malloc.h>
+#endif
 #include <string.h>
 #include "tier0/dbg.h"
 #include "tier0/stacktools.h"
@@ -310,12 +312,14 @@ inline void *InternalRealloc( void *pMem, size_t nNewSize, const char *pFileName
 	DbgMemHeader_t *pNewAllocedMem = NULL;
 
 	pNewAllocedMem = (DbgMemHeader_t *)malloc_zone_realloc( malloc_default_zone(), pMem, nNewSize + sizeof(DbgMemHeader_t) );
+	if ( !pNewAllocedMem )
+		return NULL;
 	DbgMemHeader_t *pInternalMem = GetCrtDbgMemHeader( pNewAllocedMem );
 
-	pNewAllocedMem->m_pFileName = pFileName;
-	pNewAllocedMem->m_nLineNumber = nLine;
-	pNewAllocedMem->nLogicalSize = static_cast<unsigned int>( nNewSize );
-	*((int*)pNewAllocedMem->m_Reserved) = 0xf00df00d;
+	pInternalMem->m_pFileName = pFileName;
+	pInternalMem->m_nLineNumber = nLine;
+	pInternalMem->nLogicalSize = nNewSize;
+	*((int*)pInternalMem->m_Reserved) = 0xf00df00d;
 
 	return pNewAllocedMem;
 #else // LINUX || WIN32
@@ -338,16 +342,18 @@ inline void InternalFree( void *pMem )
 	if ( !pMem )
 		return;
 
-	DbgMemHeader_t *pInternalMem = (DbgMemHeader_t *)pMem - 1;
 #if !defined( _DEBUG ) || defined( POSIX )
 #ifdef OSX
 	malloc_zone_free( malloc_default_zone(), pMem );
 #elif LINUX
+	DbgMemHeader_t *pInternalMem = (DbgMemHeader_t *)pMem - 1;
 	free( pInternalMem );
 #else
+	DbgMemHeader_t *pInternalMem = (DbgMemHeader_t *)pMem - 1;
 	free( pInternalMem );	
 #endif
 #else
+	DbgMemHeader_t *pInternalMem = (DbgMemHeader_t *)pMem - 1;
 	_free_dbg( pInternalMem, _NORMAL_BLOCK );
 #endif
 }
@@ -1922,60 +1928,35 @@ static void override_free_hook(struct _malloc_zone_t *zone, void *ptr)
 //
 static inline void save_osx_hooks(void)
 { 
+#if !defined( __aarch64__ ) && !defined( __arm64__ ) && !defined( X64BITS )
 	malloc_zone_t *malloc_zone = malloc_default_zone();
 	
     osx_malloc_hook = (void *)malloc_zone->malloc;
     osx_realloc_hook = (void *)malloc_zone->realloc;
     osx_free_hook = (void *)malloc_zone->free;
-	
-	// These are func's we could optionally override right now on OSX but don't need to
-	// osx_size_hook = (void *)malloc_zone->size;
-	// osx_calloc_hook = (void *)malloc_zone->calloc;
-	// osx_valloc_hook = (void *)malloc_zone->valloc;
-	// osx_destroy_hook = (void *)malloc_zone->destroy;
+#endif
 } 
 
-//
-//  Restore the hooks to the osx versions. This is needed since, say,
-//   their realloc() might call malloc() or free() under the hood, etc, so
-//   it's safer to let them have complete control over the subsystem, which
-//   also makes our logging saner, too.
-// 
 static inline void set_osx_hooks(void)
 {
+#if !defined( __aarch64__ ) && !defined( __arm64__ ) && !defined( X64BITS )
 	malloc_zone_t *malloc_zone = malloc_default_zone();
 	malloc_zone->malloc = (void* (*)(_malloc_zone_t*, size_t))osx_malloc_hook;
     malloc_zone->realloc = (void* (*)(_malloc_zone_t*, void*, size_t))osx_realloc_hook;
     malloc_zone->free = (void (*)(_malloc_zone_t*, void*))osx_free_hook;
-	
-	// These are func's we could optionally override right now on OSX but don't need to
-	
-	//malloc_zone->size = (size_t (*)(_malloc_zone_t*, const void *))osx_size_hook;
-    //malloc_zone->calloc = (void* (*)(_malloc_zone_t*, size_t, size_t))osx_calloc_hook;
-    //malloc_zone->valloc = (void* (*)(_malloc_zone_t*, size_t))osx_valloc_hook;
-    //malloc_zone->destroy = (void (*)(_malloc_zone_t*))osx_destroy_hook;
+#endif
 } 
 
 
-/*
- * Put our hooks back in place. This should be done after the original
- *  osx version has been called and we've finished any logging (which
- *  may call osx functions, too). This sets us up for the next calls from
- *  the application.
- */
 static inline void set_override_hooks(void)
 {
+#if !defined( __aarch64__ ) && !defined( __arm64__ ) && !defined( X64BITS )
 	malloc_zone_t *malloc_zone = malloc_default_zone();
 	
 	malloc_zone->malloc = override_malloc_hook;
     malloc_zone->realloc = override_realloc_hook;
     malloc_zone->free = override_free_hook;
-	
-	// These are func's we could optionally override right now on OSX but don't need to
-	//malloc_zone->size = override_size_hook;
-    //malloc_zone->calloc = override_calloc_hook;
-	// malloc_zone->valloc = override_valloc_hook;
-    //malloc_zone->destroy = override_destroy_hook;
+#endif
 } 
 
 
@@ -1988,9 +1969,11 @@ static inline void set_override_hooks(void)
 
 void __attribute__ ((constructor)) mem_init(void)
 {
+#if !defined( __aarch64__ ) && !defined( __arm64__ ) && !defined( X64BITS )
     AUTO_LOCK( g_HookMutex );
 	save_osx_hooks();
     set_override_hooks();
+#endif
 }
 
 void *operator new( size_t nSize, int nBlockUse, const char *pFileName, int nLine )

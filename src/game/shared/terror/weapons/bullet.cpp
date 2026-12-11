@@ -854,7 +854,7 @@ static bool TraceBulletSegment( const BulletGroupTraceInfo_t &groupInfo, BulletT
 
 	// Determine damage + penetration information
 	surfacedata_t *surfaceData = physprops->GetSurfaceData( info.m_Trace.surface.surfaceProps );
-	int enterMaterial = surfaceData->game.material;
+	int enterMaterial = surfaceData ? surfaceData->game.material : CHAR_TEX_CONCRETE;
 
 	// only glass windows and grates allow penetration
 	bool bHitWindow = ( ( info.m_Trace.contents & CONTENTS_WINDOW ) && ( enterMaterial == CHAR_TEX_GLASS ) );
@@ -1304,7 +1304,7 @@ void ComputeInterveningImpacts( const BulletGroupTraceInfo_t &groupInfo, const B
 		{
 			float flTotalDistance = tongueTest.m_tonguePos.DistTo( groupInfo.m_vecShootPosition );
 			float damage = ComputeDamage( groupInfo.m_pShooter, groupInfo.m_pWeaponInfo, flTotalDistance, CHAR_TEX_FLESH );
-			tongueTest.m_tongue->OnTongueShot( groupInfo.m_pShooter, damage, tongueTest.m_tonguePos, info.m_vecShootDirection );
+			tongueTest.m_tongue->OnTongueShot( groupInfo.m_pShooter, damage, DMG_BULLET, tongueTest.m_tonguePos, info.m_vecShootDirection );
 		}
 	}
 

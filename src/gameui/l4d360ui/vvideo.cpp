@@ -1269,7 +1269,7 @@ void Video::PrepareResolutionList()
 	for ( int i = 0; i < count; i++, plist++ )
 	{
 		// don't show modes bigger than the desktop for windowed mode
-#if !defined( USE_SDL )
+#if !defined( USE_SDL ) || defined( OSX )
 		if ( m_bWindowed )
 #endif
 		{
@@ -1502,6 +1502,7 @@ void Video::ApplyChanges()
 			}
 		}
 
+#if !defined( OSX )
 		if ( !SDL_GetDisplayBounds( m_iFullscreenIndex, &rect ) )
 		{
 			// If we are going non-native fullscreen, tweak the resolution to have the same aspect ratio as the display.
@@ -1512,6 +1513,7 @@ void Video::ApplyChanges()
 				bConfigChanged = true;
 			}
 		}
+#endif
 	}
 #endif // USE_SDL
 

@@ -839,14 +839,17 @@ void DownloadManager::StartNewDownload()
 
 #ifndef DEDICATED
 		// Start the thread
-		DWORD threadID;
 #ifdef POSIX
-		VCRHook_CreateThread(NULL, 0, (void *)DownloadThread, m_activeRequest, 0, (unsigned long *)&threadID );
+		ThreadHandle_t hThread = CreateSimpleThread( (ThreadFunc_t)DownloadThread, m_activeRequest );
+		if ( hThread )
+		{
+			ThreadDetach( hThread );
+		}
 #else
+		DWORD threadID;
 		VCRHook_CreateThread(NULL, 0, DownloadThread, m_activeRequest, 0, (unsigned long *)&threadID );
-#endif
-
 		ThreadDetach( ( ThreadHandle_t )threadID );
+#endif
 #endif // DEDICATED
 	}
 	else

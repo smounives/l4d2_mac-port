@@ -20,9 +20,11 @@
 ConVar mm_dedicated_allow( "mm_dedicated_allow", "1", FCVAR_DEVELOPMENTONLY, "1 = allow searches for dedicated servers" );
 ConVar mm_dedicated_fake( "mm_dedicated_fake", "0", FCVAR_DEVELOPMENTONLY, "1 = pretend like search is going, but abort after some time" );
 ConVar mm_dedicated_force_servers( "mm_dedicated_force_servers", "", FCVAR_RELEASE,
-								   "Comma delimited list of ip:port of servers used to search for dedicated servers instead of searching for public servers.\n"
+								   "Comma delimited list of ip:port of servers used to search for public dedicated servers.\n"
 								   "Use syntax `publicip1:port|privateip1:port,publicip2:port|privateip2:port` if your server is behind NAT.\n"
 								   "If the server is behind NAT, you can specify `0.0.0.0|privateip:port` and if server port is in the list of `mm_server_search_lan_ports` its public address should be automatically detected." );
+ConVar mm_dedicated_force_official_servers( "mm_dedicated_force_official_servers", "", FCVAR_RELEASE,
+											"Comma delimited list of server IPs used to search for official dedicated servers.\nUse syntax `publicip1,publicip2`." );
 ConVar mm_dedicated_ip( "mm_dedicated_ip", "", FCVAR_DEVELOPMENTONLY, "IP address of dedicated servers to consider available" );
 ConVar mm_dedicated_timeout_request( "mm_dedicated_timeout_request", "20", FCVAR_DEVELOPMENTONLY );
 ConVar mm_dedicated_min_request_time( "mm_dedicated_min_request_time", "4", FCVAR_DEVELOPMENTONLY );  // don't spam the server quests faster than this
@@ -522,7 +524,7 @@ void CDsSearcher::ParseServerList( CSplitString const &serverList )
 
 		m_arrServerList.AddToTail( CDsSearcher::DsServer_t( 
 			adrsStrings[0], adrsStrings[1],
-			0 ) ); // you get no accurate ping to forced servers
+			0, true ) ); // you get no accurate ping to forced servers
 	}
 }
 
@@ -537,22 +539,28 @@ void CDsSearcher::Steam_SearchPass()
 		return;
 	}
 
-	if ( mm_dedicated_force_servers.GetString()[0] )
+	char const *szServerType = m_pSettings->GetString( "Options/server", NULL );
+	if ( szServerType )
 	{
-		// if convar is on to force dedicated server choices, pretend we got search results of just those servers
-		CSplitString serverList( mm_dedicated_force_servers.GetString(), "," );
-		ParseServerList( serverList );
-		Steam_OnDedicatedServerListFetched();
-		return;
-	}
-
-	if ( char const *szServerList = m_pSettings->GetString( "Options/serverlist", NULL ) )
-	{
-		// if convar is on to force dedicated server choices, pretend we got search results of just those servers
-		CSplitString serverList( szServerList, "," );
-		ParseServerList( serverList );
-		Steam_OnDedicatedServerListFetched();
-		return;
+		if ( !Q_stricmp( szServerType, "dedicated" ) && mm_dedicated_force_servers.GetString()[0] )
+		{
+			// if convar is on to force dedicated server choices, pretend we got search results of just those servers
+			CSplitString serverList( mm_dedicated_force_servers.GetString(), "," );
+			ParseServerList( serverList );
+			Steam_OnDedicatedServerListFetched();
+			return;
+		}
+		if ( Q_stricmp( szServerType, "group" ) )
+		{
+			if ( char const *szServerList = m_pSettings->GetString( "Options/serverlist", NULL ) )
+			{
+				// if convar is on to force dedicated server choices, pretend we got search results of just those servers
+				CSplitString serverList( szServerList, "," );
+				ParseServerList( serverList );
+				Steam_OnDedicatedServerListFetched();
+				return;
+			}
+		}
 	}
 
 	CUtlVector< MatchMakingKeyValuePair_t > filters;
@@ -563,11 +571,37 @@ void CDsSearcher::Steam_SearchPass()
 	filters.AddToTail( MatchMakingKeyValuePair_t( "noplayers", "1" ) );
 
 	// Official servers
-	if ( char const *szServerType = m_pSettings->GetString( "Options/server", NULL ) )
+	bool bOfficial = false;
+	if ( szServerType )
 	{
 		// pass 0, 2nd, 4th, etc. will try to locate official dedicated server if requested
 		if ( !Q_stricmp( szServerType, "official" ) ) //&& !( m_nSearchPass % 2 ) )
+		{
 			filters.AddToTail( MatchMakingKeyValuePair_t( "white", "1" ) );
+			filters.AddToTail( MatchMakingKeyValuePair_t( "appid", "550" ) );
+			bOfficial = true;
+		}
+	}
+
+	if ( mm_dedicated_force_official_servers.GetString()[0] )
+	{
+		CSplitString forcedOfficialList( mm_dedicated_force_official_servers.GetString(), "," );
+		if ( forcedOfficialList.Count() > 0 )
+		{
+			if ( forcedOfficialList.Count() > 1 )
+			{
+				filters.AddToTail( MatchMakingKeyValuePair_t( "or", CFmtStr( "%d", forcedOfficialList.Count() ) ) );
+			}
+			for ( int i = 0; i < forcedOfficialList.Count(); ++i )
+			{
+				filters.AddToTail( MatchMakingKeyValuePair_t( "addr", forcedOfficialList[i] ) );
+			}
+		}
+	}
+	else if ( bOfficial && steamapicontext && steamapicontext->SteamUser() )
+	{
+		filters.AddToTail( MatchMakingKeyValuePair_t( "collapse_addr_hash",
+			CFmtStr( "%u", steamapicontext->SteamUser()->GetSteamID().GetAccountID() ) ) );
 	}
 	
 	// We currently allow secure clients to connect to both server types, but insecure clients can only connect to insecure servers.
@@ -661,7 +695,17 @@ void CDsSearcher::CServerListListener::ServerResponded( HServerListRequest hReq,
 
 	// Don't reserve servers with too high ping
 	if ( pServer->m_nPing > mm_dedicated_search_maxping.GetInt() )
+	{
+		char const *pszServerName = pServer->GetName();
+		if ( !pszServerName || !pszServerName[0] )
+			pszServerName = pServer->m_NetAdr.GetConnectionAddressString();
+		DevMsg( "    rejected dedicated server '%s' (%s) due to ping '%d' greater than '%d'\n",
+			pServer->m_NetAdr.GetConnectionAddressString(),
+			pszServerName,
+			pServer->m_nPing,
+			mm_dedicated_search_maxping.GetInt() );
 		return;
+	}
 
 	// Register the result
 	if ( m_pOuter )
@@ -680,11 +724,21 @@ void CDsSearcher::CServerListListener::ServerResponded( HServerListRequest hReq,
 		m_pOuter->m_arrServerList.AddToTail( CDsSearcher::DsServer_t(
 			pServer->m_NetAdr.GetConnectionAddressString(),
 			szPrivateAddress,
-			pServer->m_nPing ) );
+			pServer->m_nPing,
+			false ) );
+
+		char const *pszServerName = pServer->GetName();
+		if ( !pszServerName || !pszServerName[0] )
+			pszServerName = pServer->m_NetAdr.GetConnectionAddressString();
+		DevMsg( "    registered dedicated server '%s' (%s) with ping %d\n",
+			pServer->m_NetAdr.GetConnectionAddressString(),
+			pszServerName,
+			pServer->m_nPing );
 
 		if ( m_pOuter->m_arrServerList.Count() > mm_dedicated_search_maxresults.GetInt() ||
 			 Plat_FloatTime() > m_pOuter->m_flTimeout )
 		{
+			DevMsg( "    cancel query after %d results\n", m_pOuter->m_arrServerList.Count() );
 			steamapicontext->SteamMatchmakingServers()->CancelQuery( hReq );
 		}
 	}
@@ -766,6 +820,7 @@ void CDsSearcher::ReserveNextServer()
 
 	Q_strncpy( m_Result.m_szPublicConnectionString, dss.m_szConnectionString, ARRAYSIZE( m_Result.m_szPublicConnectionString ) );
 	Q_strncpy( m_Result.m_szPrivateConnectionString, dss.m_szPrivateConnectionString, ARRAYSIZE( m_Result.m_szPrivateConnectionString ) );
+	m_Result.m_bForced = dss.m_bForced;
 
 	netadr_t addrPublic, addrPrivate;
 	

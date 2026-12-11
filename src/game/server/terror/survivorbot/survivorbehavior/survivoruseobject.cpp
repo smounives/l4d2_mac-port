@@ -10,6 +10,7 @@
 #include "survivorbot/survivorlegs/survivorlegsapproach.h"
 #include "survivorbot/survivorlegs/survivorlegswait.h"
 #include "terrorfunctorutils.h"
+#include "itemweaponspawn.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -164,6 +165,11 @@ SurvivorActionResult SurvivorUseObject::Update( SurvivorBot *me, float interval 
 	if ( objectOwner != NULL && objectOwner->IsPlayer() )
 	{
 		return Done( "The object we wanted to use is owned by someone" );
+	}
+
+	if ( !( object->ObjectCaps() & FCAP_IMPULSE_USE ) && dynamic_cast< CWeaponSpawn * >( object ) != NULL )
+	{
+		return Done( "The object we wanted to use is no longer usable" );
 	}
 
 	if ( ShouldGiveUp( me ) )

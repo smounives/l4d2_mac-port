@@ -38,7 +38,7 @@ void CBitWrite::StartWriting( void *pData, int nBytes, int iStartBit, int nBits 
 	// Make sure it's dword aligned and padded.
 	DEBUG_LINK_CHECK;
 	Assert( (nBytes % 4) == 0 );
-	Assert(((unsigned long)pData & 3) == 0);
+	Assert(((uintp)pData & 3) == 0);
 	Assert( iStartBit == 0 );
 	m_pData = (uint32 *) pData;
 	m_pDataOut = m_pData;
@@ -116,8 +116,8 @@ void CBitWrite::WriteLongLong(int64 val)
 	// Insert the two DWORDS according to network endian
 	const short endianIndex = 0x0100;
 	byte *idx = (byte*)&endianIndex;
-	WriteUBitLong(pLongs[*idx++], sizeof(long) << 3);
-	WriteUBitLong(pLongs[*idx], sizeof(long) << 3);
+	WriteUBitLong(pLongs[*idx++], sizeof(uint) << 3);
+	WriteUBitLong(pLongs[*idx], sizeof(uint) << 3);
 }
 
 bool CBitWrite::WriteBits(const void *pInData, int nBits)
@@ -429,7 +429,7 @@ void CBitRead::StartReading( const void *pData, int nBytes, int iStartBit, int n
 {
 	DEBUG_LINK_CHECK;
 // Make sure it's dword aligned and padded.
-	Assert(((unsigned long)pData & 3) == 0);
+	Assert(((uintp)pData & 3) == 0);
 	m_pData = (uint32 *) pData;
 	m_pDataIn = m_pData;
 	m_nDataBytes = nBytes;
@@ -545,8 +545,8 @@ int64 CBitRead::ReadLongLong( void )
 	// Read the two DWORDs according to network endian
 	const short endianIndex = 0x0100;
 	byte *idx = (byte*)&endianIndex;
-	pLongs[*idx++] = ReadUBitLong(sizeof(long) << 3);
-	pLongs[*idx] = ReadUBitLong(sizeof(long) << 3);
+	pLongs[*idx++] = ReadUBitLong(sizeof(uint) << 3);
+	pLongs[*idx] = ReadUBitLong(sizeof(uint) << 3);
 	return retval;
 }
 
@@ -557,7 +557,7 @@ void CBitRead::ReadBits(void *pOutData, int nBits)
 
 	
 	// align output to dword boundary
-	while( ((unsigned long)pOut & 3) != 0 && nBitsLeft >= 8 )
+	while( ((uintptr_t)pOut & 3) != 0 && nBitsLeft >= 8 )
 	{
 		*pOut = (unsigned char)ReadUBitLong(8);
 		++pOut;
@@ -570,8 +570,8 @@ void CBitRead::ReadBits(void *pOutData, int nBits)
 		// read dwords
 		while ( nBitsLeft >= 32 )
 		{
-			*((unsigned long*)pOut) = ReadUBitLong(32);
-			pOut += sizeof(unsigned long);
+			*((uint32*)pOut) = ReadUBitLong(32);
+			pOut += sizeof(uint32);
 			nBitsLeft -= 32;
 		}
 	}
@@ -590,6 +590,21 @@ void CBitRead::ReadBits(void *pOutData, int nBits)
 		*pOut = ReadUBitLong(nBitsLeft);
 	}
 
+}
+
+int CBitRead::ReadBitsClamped_ptr( void *pOutData, size_t outSizeBytes, size_t nBits )
+{
+	size_t outSizeBits = outSizeBytes * 8;
+	size_t bitsToRead = nBits;
+	size_t bitsToSkip = 0;
+	if ( outSizeBits < nBits )
+	{
+		bitsToRead = outSizeBits;
+		bitsToSkip = nBits - outSizeBits;
+	}
+	ReadBits( pOutData, (int)bitsToRead );
+	Seek( GetNumBitsRead() + (int)bitsToSkip );
+	return (int)bitsToRead;
 }
 
 bool CBitRead::ReadBytes(void *pOut, int nBytes)
@@ -886,8 +901,8 @@ float TestBitBufferWriter( void *buffer, int bufsize, int seed, int numtests, bo
 		{
 		case kBBTF_ULONG:
 			{
-				int bits = RandomInt( 0, ( sizeof( unsigned long ) << 3 ) - 1 );
-				unsigned long n = (unsigned long)RandomInt( 0, 0x7fff );
+				int bits = RandomInt( 0, ( sizeof( uint32 ) << 3 ) - 1 );
+				uint32 n = (uint32)RandomInt( 0, 0x7fff );
 				if ( bits )
 				{
 					n &= (1 << bits) - 1;
@@ -917,8 +932,8 @@ float TestBitBufferWriter( void *buffer, int bufsize, int seed, int numtests, bo
 
 		case kBBTF_SLONG:
 			{
-				int bits = RandomInt( 2, sizeof( long ) << 3 );
-				long n = (long)RandomInt( 0, 0x7fff ) & ( ( 1 << ( bits - 1 ) ) - 1 );
+				int bits = RandomInt( 2, sizeof( int32 ) << 3 );
+				int32 n = (int32)RandomInt( 0, 0x7fff ) & ( ( 1 << ( bits - 1 ) ) - 1 );
 				if ( RandomInt( 0, 1 ) < 1 )
 				{
 					n = -n;
@@ -1027,8 +1042,8 @@ float TestBitBufferReader( void *buffer, int bufsize, int seed, int numtests, bo
 		{
 		case kBBTF_ULONG:
 			{
-				int bits = RandomInt( 0, ( sizeof( unsigned long ) << 3 ) - 1 );
-				unsigned long n = (unsigned long)RandomInt( 0, 0x7fff );
+				int bits = RandomInt( 0, ( sizeof( uint32 ) << 3 ) - 1 );
+				uint32 n = (uint32)RandomInt( 0, 0x7fff );
 				if ( bits )
 				{
 					n &= (1 << bits) - 1;
@@ -1038,7 +1053,7 @@ float TestBitBufferReader( void *buffer, int bufsize, int seed, int numtests, bo
 					bits = 32;
 				}
 
-				unsigned long v = reader.ReadUBitLong( bits );
+				uint32 v = reader.ReadUBitLong( bits );
 
 				if (log) printf("\t%3d: read ULONG: %u, %d bits, GOT: %u\n", i, n, bits, v );
 				if ( v != n )
@@ -1079,14 +1094,14 @@ float TestBitBufferReader( void *buffer, int bufsize, int seed, int numtests, bo
 
 		case kBBTF_SLONG:
 			{
-				int bits = RandomInt( 2, sizeof( long ) << 3 );
-				long n = (long)RandomInt( 0, 0x7fff ) & ( ( 1 << ( bits - 1 ) ) - 1 );
+				int bits = RandomInt( 2, sizeof( int32 ) << 3 );
+				int32 n = (int32)RandomInt( 0, 0x7fff ) & ( ( 1 << ( bits - 1 ) ) - 1 );
 				if ( RandomInt( 0, 1 ) < 1 )
 				{
 					n = -n;
 				}
 
-				long v = reader.ReadSBitLong( bits );
+				int32 v = reader.ReadSBitLong( bits );
 				if (log) printf("\t%3d: read SLONG: %d, %d bits, GOT: %d\n", i, n, bits, v );
 				if ( v != n )
 				{

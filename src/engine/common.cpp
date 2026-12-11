@@ -16,7 +16,11 @@
 #include <characterset.h>
 #include <bitbuf.h>
 #include "common.h"
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include "traceinit.h"
 #include <filesystem.h>
 #include "filesystem_engine.h"
@@ -1042,7 +1046,7 @@ void COM_InitAudioPaths()
 				continue;
 			}
 
-			if ( Q_stricmp( pLocation, "hl2" ) == 0 || Q_stricmp( pLocation, "update" ) == 0 )
+			if ( Q_stricmp( pLocation, "hl2" ) == 0 )
 				continue;
 
 			char path[MAX_PATH];

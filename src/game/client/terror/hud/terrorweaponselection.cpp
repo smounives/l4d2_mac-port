@@ -28,9 +28,26 @@
 #include "terrorshared.h"
 
 #include "terrorweaponselection.h"
+#include "VGuiMatSurface/IMatSystemSurface.h"
+#include "inputsystem/iinputsystem.h"
+#include "../common/steamdeck.h"
+#include "../common/steam_input_shim.h"
+#include "../common/steam_glyph_loader.h"
 
 // NOTE: This has to be the last file included!
 #include "tier0/memdbgon.h"
+
+ConVar sc_draw_inv_slot_glyphs( "sc_draw_inv_slot_glyphs", "0", FCVAR_ARCHIVE, "Whether or not to draw Steam Input glyphs for weapon slots." );
+
+static const char *g_szSlotsOrigins[6] =
+{
+	"slot1",
+	"slot2",
+	"slot3",
+	"slot4",
+	"slot5",
+	"flashlight",
+};
 
 
 extern ConVar gameui_ingame_menu_active;
@@ -83,11 +100,28 @@ CHudWeaponSelection::CHudWeaponSelection( const char *pElementName ) : CBaseHudW
 
 	m_wszBindingCaption[ 0 ] = 0;
 	g_pKeyBindingListenerMgr->AddListenerForBinding( this, LAST_INVENTORY_KEYBINDING );
+
+	for ( int i = 0; i < ARRAYSIZE( m_iSlotGlyphTextures ); ++i )
+	{
+		m_iSlotGlyphTextures[i] = -1;
+		m_iSlotGlyphOrigins[i] = 0;
+	}
 }
 
 CHudWeaponSelection::~CHudWeaponSelection()
 {
 	g_pKeyBindingListenerMgr->RemoveListener( this );
+	if ( vgui::surface() )
+	{
+		for ( int i = 0; i < ARRAYSIZE( m_iSlotGlyphTextures ); ++i )
+		{
+			if ( m_iSlotGlyphTextures[i] > 0 )
+			{
+				vgui::surface()->DestroyTextureID( m_iSlotGlyphTextures[i] );
+				m_iSlotGlyphTextures[i] = -1;
+			}
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -400,6 +434,8 @@ void CHudWeaponSelection::Paint( void )
 	xpos = panelWidth - m_iPrimaryWeaponBoxWide - m_flRightSideIndent;
 	ypos = m_iPrimaryWeaponsYPos;
 
+	UpdateOriginTextures( GET_ACTIVE_SPLITSCREEN_SLOT() );
+
 	int iActiveSlot = 0;
 	CUtlVector< WeaponData > weapons;
 	BuildLocalPlayerWeaponList( weapons );
@@ -543,7 +579,9 @@ void CHudWeaponSelection::Paint( void )
 					pAmmoTexture->DrawSelf( xpos + m_iAmmoIconXPos, iIconY, m_iAmmoIconSize, m_iAmmoIconSize, slotColor );
 				}								   
 			}
-		}									   
+		}
+
+		DrawSlotGlyph( WEAPON_SLOT_PRIMARY, panelWidth - m_iPrimaryWeaponBoxWide - m_flRightSideIndent, ypos, m_iPrimaryWeaponBoxWide, m_iPrimaryWeaponBoxTall );
 	}
 
 	ypos += flPrimaryBoxTall + XRES(2);
@@ -631,7 +669,9 @@ void CHudWeaponSelection::Paint( void )
 			xpos -= XRES(2);
 			surface()->DrawSetTextPos( xpos - wide, ypos + ( flPistolBoxTall - tall ) / 2 );
 			surface()->DrawUnicodeString( wcAmmo );
-		}	
+		}
+
+		DrawSlotGlyph( WEAPON_SLOT_SECONDARY, panelWidth - m_iPistolBoxWide - m_flRightSideIndent, ypos, m_iPistolBoxWide, m_iPistolBoxTall );
 
 		ypos += flPistolBoxTall + XRES(2);
 	}
@@ -678,6 +718,8 @@ void CHudWeaponSelection::Paint( void )
 
 		// right
 		DrawTextureForSlotWithKeyBoundTo( KEY_XBUTTON_RIGHT, iDPadX+m_flIconSize+iSpacer, iDPadY, m_flIconSize, m_flIconSize, iActiveSlot );
+
+		DrawSlotGlyph( 5, iDPadX, iDPadY - m_flIconSize - iSpacer, m_flIconSize, m_flIconSize );
 	}
 	else
 	{
@@ -773,6 +815,97 @@ void CHudWeaponSelection::DrawTextureForSlot( int iSlot, int x, int y, int w, in
 	if ( pTex )
 	{
 		pTex->DrawSelf( x, y, w, h, slotColor );
+	}
+
+	DrawSlotGlyph( iSlot, x, y, w, h );
+}
+
+void CHudWeaponSelection::DrawSlotGlyph( int iSlot, int x, int y, int w, int h )
+{
+	if ( !g_pInputSystem->IsSteamControllerActive() )
+		return;
+	if ( !sc_draw_inv_slot_glyphs.GetBool() && !IsSteamDeck() )
+		return;
+	if ( iSlot < 0 || iSlot >= ARRAYSIZE( m_iSlotGlyphTextures ) )
+		return;
+	if ( m_iSlotGlyphTextures[iSlot] <= 0 || m_iSlotGlyphOrigins[iSlot] == 0 )
+		return;
+
+	int iGlyphSize = (int)( ( (double)ScreenWidth() / 640.0 ) * 13.0 );
+	int iXOffset = (int)( ( (double)ScreenWidth() / 640.0 ) * 3.0 );
+
+	surface()->DrawSetColor( 255, 255, 255, 255 );
+	surface()->DrawSetTexture( m_iSlotGlyphTextures[iSlot] );
+
+	int x1 = x - iXOffset;
+	int yMid = y + ( h / 2 );
+	surface()->DrawTexturedRect( x1 - iGlyphSize, yMid - ( iGlyphSize / 2 ), x1, yMid + ( iGlyphSize / 2 ) );
+}
+
+void CHudWeaponSelection::UpdateOriginTextures( int nSlot )
+{
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( !pSteamInput || nSlot == -1 )
+		return;
+
+	InputHandle_t hController = g_pInputSystem->GetActiveSteamInputHandle();
+	if ( hController == 0 )
+	{
+		InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+		int nConnected = pSteamInput->GetConnectedControllers( handles );
+		if ( nSlot < 0 || nSlot >= nConnected || handles[nSlot] == 0 )
+			return;
+		hController = handles[nSlot];
+	}
+
+	InputActionSetHandle_t hSet = g_pInputSystem->GetActionSetHandle( GAME_ACTION_SET_GAMECONTROLS );
+	for ( int i = 0; i < ARRAYSIZE( g_szSlotsOrigins ); ++i )
+	{
+		InputDigitalActionHandle_t hAction = pSteamInput->GetDigitalActionHandle( g_szSlotsOrigins[i] );
+		if ( hAction == 0 )
+			continue;
+
+		int origins[STEAM_INPUT_MAX_ORIGINS] = { 0 };
+		int nOrigins = pSteamInput->GetDigitalActionOrigins( hController, hSet, hAction, origins );
+		if ( nOrigins <= 0 || origins[0] == 0 )
+			continue;
+
+		if ( m_iSlotGlyphOrigins[i] == origins[0] )
+			continue;
+
+		m_iSlotGlyphOrigins[i] = origins[0];
+		if ( m_iSlotGlyphTextures[i] > 0 )
+		{
+			surface()->DestroyTextureID( m_iSlotGlyphTextures[i] );
+			m_iSlotGlyphTextures[i] = -1;
+		}
+
+		int iDesiredSize = (int)( (float)ScreenWidth() * 0.04f * 0.85f );
+		int eSize = 0;
+		int iTargetResize = 32;
+		if ( iDesiredSize >= 33 )
+		{
+			if ( iDesiredSize < 129 )
+			{
+				iTargetResize = 128;
+				eSize = 1;
+			}
+			else
+			{
+				iTargetResize = 256;
+				eSize = 2;
+			}
+		}
+
+		const char *pszPngPath = pSteamInput->GetGlyphPNGForActionOrigin( origins[0], eSize, 1 );
+		CUtlMemory<unsigned char> rgba;
+		int imgW = 0, imgH = 0;
+		int nResize = ( iDesiredSize < iTargetResize ) ? iDesiredSize : 0;
+		if ( pszPngPath && LoadPNGAsRGBA( pszPngPath, nResize, rgba, imgW, imgH ) && g_pMatSystemSurface )
+		{
+			m_iSlotGlyphTextures[i] = surface()->CreateNewTextureID( true );
+			g_pMatSystemSurface->DrawSetTextureRGBAEx2( m_iSlotGlyphTextures[i], rgba.Base(), imgW, imgH, IMAGE_FORMAT_RGBA8888, true );
+		}
 	}
 }
 

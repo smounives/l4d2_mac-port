@@ -93,10 +93,10 @@ void SetBitBufErrorHandler( BitBufErrorHandler fn )
 
 // Precalculated bit masks for WriteUBitLong. Using these tables instead of 
 // doing the calculations gives a 33% speedup in WriteUBitLong.
-unsigned long g_BitWriteMasks[32][33];
+uint32 g_BitWriteMasks[32][33];
 
 // (1 << i) - 1
-unsigned long g_ExtraMasks[32];
+uint32 g_ExtraMasks[32];
 
 class CBitWriteMasksInit
 {
@@ -157,7 +157,7 @@ void bf_write::StartWriting( void *pData, int nBytes, int iStartBit, int nBits )
 	// Make sure it's dword aligned and padded.
 	DEBUG_LINK_CHECK;
 	Assert( (nBytes % 4) == 0 );
-	Assert(((unsigned long)pData & 3) == 0);
+	Assert(((uintp)pData & 3) == 0);
 
 	// The writing code will overrun the end of the buffer if it isn't dword aligned, so truncate to force alignment
 	nBytes &= ~3;
@@ -303,7 +303,7 @@ bool bf_write::WriteBits(const void *pInData, int nBits)
 	}
 
 	// Align input to dword boundary
-	while (((unsigned long)pIn & 3) != 0 && nBitsLeft >= 8)
+	while (((uintptr_t)pIn & 3) != 0 && nBitsLeft >= 8)
 	{
 		WriteUBitLong( *pIn, 8, false );
 		++pIn;
@@ -325,20 +325,20 @@ bool bf_write::WriteBits(const void *pInData, int nBits)
 		}
 		else 
 		{
-			const unsigned long iBitsRight = (m_iCurBit & 31);
+			const uint32 iBitsRight = (m_iCurBit & 31);
 			Assert( iBitsRight > 0 ); // should not be aligned, otherwise it would have been handled before
-			const unsigned long iBitsLeft = 32 - iBitsRight; 	
+			const uint32 iBitsLeft = 32 - iBitsRight; 	
 			const int iBitsChanging = 32 + iBitsLeft; // how many bits are changed during one step (not necessary written meaningful)
 			unsigned int iDWord = m_iCurBit >> 5;
 
-			unsigned long outWord = LoadLittleDWord( (uint32 *)m_pData, iDWord );
+			uint32 outWord = LoadLittleDWord( (uint32 *)m_pData, iDWord );
 			outWord &= g_BitWriteMasks[iBitsRight][32]; // clear rest of beginning DWORD 
 
 			// copy in DWORD blocks
 			while(nBitsLeft >= iBitsChanging )
 			{
-				unsigned long curData = LittleDWord( *(unsigned long*)pIn );
-				pIn += sizeof(unsigned long);
+				uint32 curData = LittleDWord( *(uint32*)pIn );
+				pIn += sizeof(uint32);
 
 				outWord |= curData << iBitsRight;
 				StoreLittleDWord( (uint32 *)m_pData, iDWord, outWord );
@@ -356,8 +356,8 @@ bool bf_write::WriteBits(const void *pInData, int nBits)
 			// write remaining DWORD 
 			if( nBitsLeft >= 32 )
 			{
-				WriteUBitLong( LittleDWord(*((unsigned long*)pIn)), 32, false );
-				pIn += sizeof(unsigned long);
+				WriteUBitLong( LittleDWord(*((uint32*)pIn)), 32, false );
+				pIn += sizeof(uint32);
 				nBitsLeft -= 32;
 			}
 		}
@@ -537,12 +537,12 @@ void bf_write::WriteBitCoord(const float f)
 
 void bf_write::WriteBitFloat(float val)
 {
-	long intVal;
+	int32 intVal;
 
-	Assert(sizeof(long) == sizeof(float));
+	Assert(sizeof(int32) == sizeof(float));
 	Assert(sizeof(float) == 4);
 
-	intVal = *((long*)&val);
+	intVal = *((int32*)&val);
 	WriteUBitLong( intVal, 32 );
 }
 
@@ -631,9 +631,9 @@ void bf_write::WriteWord( unsigned int val )
 	WriteUBitLong(val, sizeof(unsigned short) << 3);
 }
 
-void bf_write::WriteLong(long val)
+void bf_write::WriteLong(int32 val)
 {
-	WriteSBitLong(val, sizeof(long) << 3);
+	WriteSBitLong(val, sizeof(int32) << 3);
 }
 
 void bf_write::WriteLongLong(int64 val)
@@ -643,8 +643,8 @@ void bf_write::WriteLongLong(int64 val)
 	// Insert the two DWORDS according to network endian
 	const short endianIndex = 0x0100;
 	byte *idx = (byte*)&endianIndex;
-	WriteUBitLong(pLongs[*idx++], sizeof(long) << 3);
-	WriteUBitLong(pLongs[*idx], sizeof(long) << 3);
+	WriteUBitLong(pLongs[*idx++], sizeof(uint) << 3);
+	WriteUBitLong(pLongs[*idx], sizeof(uint) << 3);
 }
 
 void bf_write::WriteFloat(float val)
@@ -729,7 +729,7 @@ old_bf_read::old_bf_read( const char *pDebugName, const void *pData, int nBytes,
 void old_bf_read::StartReading( const void *pData, int nBytes, int iStartBit, int nBits )
 {
 	// Make sure we're dword aligned.
-	Assert(((unsigned long)pData & 3) == 0);
+	Assert(((uintp)pData & 3) == 0);
 
 	m_pData = (unsigned char*)pData;
 	m_nDataBytes = nBytes;
@@ -796,7 +796,7 @@ void old_bf_read::ReadBits(void *pOutData, int nBits)
 
 	
 	// align output to dword boundary
-	while( ((unsigned long)pOut & 3) != 0 && nBitsLeft >= 8 )
+	while( ((uintptr_t)pOut & 3) != 0 && nBitsLeft >= 8 )
 	{
 		*pOut = (unsigned char)ReadUBitLong(8);
 		++pOut;
@@ -809,8 +809,8 @@ void old_bf_read::ReadBits(void *pOutData, int nBits)
 		// read dwords
 		while ( nBitsLeft >= 32 )
 		{
-			*((unsigned long*)pOut) = ReadUBitLong(32);
-			pOut += sizeof(unsigned long);
+			*((uint32*)pOut) = ReadUBitLong(32);
+			pOut += sizeof(uint32);
 			nBitsLeft -= 32;
 		}
 	}
@@ -1209,9 +1209,9 @@ int old_bf_read::ReadWord()
 	return ReadUBitLong(sizeof(unsigned short) << 3);
 }
 
-long old_bf_read::ReadLong()
+int32 old_bf_read::ReadLong()
 {
-	return ReadSBitLong(sizeof(long) << 3);
+	return ReadSBitLong(sizeof(int32) << 3);
 }
 
 int64 old_bf_read::ReadLongLong()
@@ -1222,8 +1222,8 @@ int64 old_bf_read::ReadLongLong()
 	// Read the two DWORDs according to network endian
 	const short endianIndex = 0x0100;
 	byte *idx = (byte*)&endianIndex;
-	pLongs[*idx++] = ReadUBitLong(sizeof(long) << 3);
-	pLongs[*idx] = ReadUBitLong(sizeof(long) << 3);
+	pLongs[*idx++] = ReadUBitLong(sizeof(uint) << 3);
+	pLongs[*idx] = ReadUBitLong(sizeof(uint) << 3);
 
 	return retval;
 }

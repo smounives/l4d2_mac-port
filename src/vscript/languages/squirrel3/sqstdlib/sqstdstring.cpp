@@ -234,7 +234,8 @@ static SQInteger _string_split(HSQUIRRELVM v)
 
 #define SETUP_REX(v) \
 	SQRex *self = NULL; \
-	sq_getinstanceup(v,1,(SQUserPointer *)&self,0); 
+	if ( SQ_FAILED(sq_getinstanceup(v,1,(SQUserPointer *)&self,0)) || !self ) \
+		return sq_throwerror(v,_SC("invalid regexp object"));
 
 static SQInteger _rexobj_releasehook(SQUserPointer p, SQInteger size)
 {

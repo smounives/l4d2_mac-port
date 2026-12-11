@@ -11,6 +11,12 @@
 #include "vgui/isurface.h"
 #include "vgui/ilocalize.h"
 #include "vgui_controls/progressbar.h"
+#include "inputsystem/iinputsystem.h"
+#include "vguimatsurface/imatsystemsurface.h"
+#include "../common/steam_input_shim.h"
+#include "../common/steam_glyph_loader.h"
+#include "filesystem.h"
+#include "engineinterface.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -31,11 +37,11 @@ buttonLayout_t g_ButtonLayouts[FF_MAX] =
 	{ 0,100,50,	0,225,50,	0,0,0,		1,240,50,	0,0,0,	FB_ABUTTON|FB_BBUTTON|FB_YBUTTON },				// FF_ABY_ONLY
 	{ 0,225,50,	0,100,50,	0,0,0,		1,240,50,	0,0,0,	FB_ABUTTON|FB_BBUTTON|FB_YBUTTON },				// FF_A_GAMERCARD_BY
 	{ 0,225,50,	0,100,50,	1,240,50,	0,0,0,		0,0,0,	FB_ABUTTON|FB_BBUTTON|FB_XBUTTON },				// FF_A_GAMERCARD_BX
-	{ 0,225,50,	0,100,50,	1,240,38,	1,240,58,	0,0,0,	FB_ABUTTON|FB_BBUTTON|FB_XBUTTON|FB_YBUTTON },	// FF_A_GAMERCARD_BY__X_HIGH
+	{ 0,225,50,	0,100,50,	1,240,30,	1,240,50,	0,0,0,	FB_ABUTTON|FB_BBUTTON|FB_XBUTTON|FB_YBUTTON },	// FF_A_GAMERCARD_BY__X_HIGH
 	{ 0,0,0,	0,100,50,	0,0,0,		0,0,0,		0,0,0,	FB_BBUTTON },									// FF_B_ONLY
 	{ 0,100,60,	0,0,0,		0,0,0,		1,240,60,	0,0,0,	FB_ABUTTON|FB_YBUTTON },						// FF_CONTROLLER_STICKS,
 	{ 0,0,0,	0,100,50,	0,0,0,		0,225,50,	0,0,0,	FB_BBUTTON|FB_YBUTTON },						// FF_ACHIEVEMENTS,
-	{ 0,0,0,	0,0,0,		0,0,0,		0,0,0,		0,0,0,	0 },											// FF_CUSTOM1,
+	{ 0,100,50,	0,225,50,	1,240,30,	1,240,50,	0,0,0,	FB_ABUTTON|FB_BBUTTON|FB_XBUTTON|FB_YBUTTON },	// FF_CUSTOM_1,
 	{ 0,0,0,	0,0,0,		0,0,0,		0,0,0,		0,0,0,	0 },											// FF_CUSTOM2,
 	{ 0,0,0,	0,0,0,		0,0,0,		0,0,0,		0,0,0,	0 },											// FF_CUSTOM3,
 };
@@ -68,10 +74,27 @@ BaseClass( parent, panelName, false, false, false, false )
 	m_bInitialized = false;
 
 	m_fFadeHelpTextStart = 0.0f;
+
+	for ( int i = 0; i < ARRAYSIZE( m_SCButtonOrigins ); ++i )
+	{
+		m_SCButtonOrigins[i] = -1;
+		m_SCButtonTextureIds[i] = -1;
+	}
 }
 
 CL4DFooterPanel::~CL4DFooterPanel()
 {
+	if ( vgui::surface() )
+	{
+		for ( int i = 0; i < ARRAYSIZE( m_SCButtonTextureIds ); ++i )
+		{
+			if ( m_SCButtonTextureIds[i] > 0 )
+			{
+				vgui::surface()->DestroyTextureID( m_SCButtonTextureIds[i] );
+				m_SCButtonTextureIds[i] = -1;
+			}
+		}
+	}
 }
 
 void CL4DFooterPanel::ApplySchemeSettings( vgui::IScheme *pScheme )
@@ -149,7 +172,7 @@ void CL4DFooterPanel::UpdateHelp()
 	}
 }
 
-void CL4DFooterPanel::DrawButtonAndText( int iAlignment, int x, int y, const char *pButton, const wchar_t *pwText )
+void CL4DFooterPanel::DrawButtonAndText( int iAlignment, int x, int y, const char *pButton, const wchar_t *pwText, int nButtonIndex )
 {
 	if ( !m_bInitialized )
 	{
@@ -163,17 +186,21 @@ void CL4DFooterPanel::DrawButtonAndText( int iAlignment, int x, int y, const cha
 		return;
 	}
 
-	int buttonLen;
-	wchar_t szButtonConverted[32];
-	wchar_t *pButtonString = g_pVGuiLocalize->Find( pButton );
-	if ( !pButtonString )
+	int buttonLen = 0;
+	wchar_t szButtonConverted[32] = { 0 };
+	wchar_t *pButtonString = NULL;
+	if ( pButton )
 	{
-		buttonLen = g_pVGuiLocalize->ConvertANSIToUnicode( pButton, szButtonConverted, sizeof( szButtonConverted ) );
-		pButtonString = szButtonConverted;
-	}
-	else
-	{
-		buttonLen = V_wcslen( pButtonString );
+		pButtonString = g_pVGuiLocalize->Find( pButton );
+		if ( !pButtonString )
+		{
+			buttonLen = g_pVGuiLocalize->ConvertANSIToUnicode( pButton, szButtonConverted, sizeof( szButtonConverted ) );
+			pButtonString = szButtonConverted;
+		}
+		else
+		{
+			buttonLen = V_wcslen( pButtonString );
+		}
 	}
 
 	int screenWide, screenTall;
@@ -200,8 +227,11 @@ void CL4DFooterPanel::DrawButtonAndText( int iAlignment, int x, int y, const cha
 		break;
 	}
 
-	int buttonWide, buttonTall;
-	vgui::surface()->GetTextSize( m_hButtonFont, pButtonString, buttonWide, buttonTall );
+	int buttonWide = 0, buttonTall = 0;
+	if ( pButtonString )
+	{
+		vgui::surface()->GetTextSize( m_hButtonFont, pButtonString, buttonWide, buttonTall );
+	}
 
 	wchar_t const *pLabelString = pwText;
 	int labelLen = V_wcslen( pLabelString );
@@ -216,13 +246,85 @@ void CL4DFooterPanel::DrawButtonAndText( int iAlignment, int x, int y, const cha
 		x = iTitleSafeRightEdge - textWide;
 	}
 
-	vgui::surface()->DrawSetTextFont( m_hButtonFont );
-	vgui::surface()->DrawSetTextPos( x - buttonWide - 5, y - (buttonTall/2) );
-	vgui::surface()->DrawSetTextColor( 255, 255, 255, 255 );
-	vgui::surface()->DrawPrintText( pButtonString, buttonLen );
+	if ( pButtonString )
+	{
+		if ( g_pInputSystem && g_pInputSystem->IsSteamControllerActive() && nButtonIndex >= 0 && nButtonIndex < ARRAYSIZE( m_SCButtonOrigins ) )
+		{
+			static const ButtonCode_t s_FooterSCButtons[6] =
+			{
+				STEAM_CONTROLLER_A,
+				STEAM_CONTROLLER_B,
+				STEAM_CONTROLLER_X,
+				STEAM_CONTROLLER_Y,
+				STEAM_CONTROLLER_LEFT_BUMPER,
+				STEAM_CONTROLLER_SELECT,
+			};
+			int nOrigin = g_pInputSystem->GetActionOriginForSlotAndCode( -1, s_FooterSCButtons[nButtonIndex] );
+			if ( m_SCButtonOrigins[nButtonIndex] == -1 || m_SCButtonOrigins[nButtonIndex] != nOrigin )
+			{
+				if ( m_SCButtonTextureIds[nButtonIndex] > 0 )
+				{
+					vgui::surface()->DestroyTextureID( m_SCButtonTextureIds[nButtonIndex] );
+					m_SCButtonTextureIds[nButtonIndex] = -1;
+				}
+				m_SCButtonOrigins[nButtonIndex] = nOrigin;
+
+				int nPow2 = buttonTall > 0 ? buttonTall : 32;
+				if ( ( nPow2 & ( nPow2 - 1 ) ) != 0 )
+				{
+					int v = nPow2 - 1;
+					v |= v >> 1; v |= v >> 2; v |= v >> 4; v |= v >> 8; v |= v >> 16;
+					nPow2 = v + 1;
+				}
+				int eSize = 0;
+				if ( nPow2 > 32 )
+				{
+					eSize = ( nPow2 > 128 ) ? 2 : 1;
+				}
+
+				ISteamInput006 *pSteamInput = GetSteamInputInterface();
+				const char *pszGlyphPath = pSteamInput ? pSteamInput->GetGlyphPNGForActionOrigin( nOrigin, eSize, 0 ) : NULL;
+				if ( !pszGlyphPath || !pszGlyphPath[0] )
+				{
+					Warning( "Steam API did not return glyph image for origin %d\n", nOrigin );
+				}
+				else
+				{
+					CUtlMemory<unsigned char> rgba;
+					int imgW = 0, imgH = 0;
+					if ( !LoadPNGAsRGBA( pszGlyphPath, buttonTall, rgba, imgW, imgH ) || !g_pMatSystemSurface )
+					{
+						Warning( "Unable to load glyph image %s\n", pszGlyphPath );
+					}
+					else
+					{
+						int texId = vgui::surface()->CreateNewTextureID( true );
+						m_SCButtonTextureIds[nButtonIndex] = texId;
+						g_pMatSystemSurface->DrawSetTextureRGBAEx2( texId, rgba.Base(), imgW, imgH, IMAGE_FORMAT_RGBA8888, true );
+					}
+				}
+			}
+
+			if ( m_SCButtonTextureIds[nButtonIndex] > 0 )
+			{
+				vgui::surface()->DrawSetTexture( m_SCButtonTextureIds[nButtonIndex] );
+				vgui::surface()->DrawSetColor( 255, 255, 255, 255 );
+				vgui::surface()->DrawTexturedRect( x - buttonWide - 5, y - (buttonTall/2), x - 5, y + (buttonTall/2) );
+				vgui::surface()->DrawSetTexture( 0 );
+			}
+		}
+		else
+		{
+			vgui::surface()->DrawSetTextFont( m_hButtonFont );
+			vgui::surface()->DrawSetTextPos( x - buttonWide - 5, y - (buttonTall/2) );
+			vgui::surface()->DrawSetTextColor( 255, 255, 255, 255 );
+			vgui::surface()->DrawPrintText( pButtonString, buttonLen );
+		}
+	}
 
 	vgui::surface()->DrawSetTextFont( m_hButtonTextFont );
 	vgui::surface()->DrawSetTextPos( x, y - (textTall/2) );
+	vgui::surface()->DrawSetTextColor( 255, 255, 255, 255 );
 	vgui::surface()->DrawPrintText( pLabelString, labelLen );
 }
 
@@ -235,7 +337,7 @@ bool CL4DFooterPanel::HasContent( void )
 	if ( bHasVisibleHelp )
 		return true;
 
-	if ( IsX360() )
+	if ( IsX360() || ( g_pInputSystem && g_pInputSystem->IsSteamControllerActive() ) )
 	{
 		if ( m_Buttons )
 			return true;
@@ -263,46 +365,51 @@ void CL4DFooterPanel::PaintBackground()
 
 	y = 0;
 
-	if ( IsX360() )
+	bool bSteamController = ( g_pInputSystem && g_pInputSystem->IsSteamControllerActive() );
+	if ( IsX360() || bSteamController )
 	{
 		vgui::Label *pLblHelpText = dynamic_cast< vgui::Label* >( FindChildByName( "LblHelpText" ) );
 		bool bHasVisibleHelp = pLblHelpText && pLblHelpText->IsVisible();
 
-		if ( !bHasVisibleHelp )
+		if ( m_Format == FF_CUSTOM_1 )
 		{
-			// shrink and move the footer down
-			y = tall * ( 1.0f - MINIMAL_FOOTER_SCALE );
-			tall = tall * MINIMAL_FOOTER_SCALE;
+			y = (int)( tall * -0.5f );
+			tall = (int)( tall * 1.5f );
+		}
+		else if ( !bHasVisibleHelp )
+		{
+			y = (int)( tall * 0.15f );
+			tall = (int)( tall * 0.85f );
 		}
 	}
 
 	DrawSmearBackground( 0, y, wide, tall, true );
 
-	if ( IsX360() )
+	if ( IsX360() || bSteamController )
 	{
 		buttonLayout_t *pLayout = &g_ButtonLayouts[m_Format];
 
-		int yOffset = IsX360() ? 8 : 0;
+		int yOffset = IsX360() ? 8 : -14;
 
 		if ( m_Buttons & FB_ABUTTON )
 		{
-			DrawButtonAndText( pLayout->A_rAlign, pLayout->A_x, pLayout->A_y + yOffset, "#GameUI_Icons_A_3DButton", m_AButtonText );
+			DrawButtonAndText( pLayout->A_rAlign, pLayout->A_x, pLayout->A_y + yOffset, "#GameUI_Icons_A_3DButton", m_AButtonText, 0 );
 		}
 		if ( m_Buttons & FB_BBUTTON )
 		{
-			DrawButtonAndText( pLayout->B_rAlign, pLayout->B_x, pLayout->B_y + yOffset, "#GameUI_Icons_B_3DButton", m_BButtonText );
+			DrawButtonAndText( pLayout->B_rAlign, pLayout->B_x, pLayout->B_y + yOffset, "#GameUI_Icons_B_3DButton", m_BButtonText, 1 );
 		}
 		if ( m_Buttons & FB_XBUTTON )
 		{
-			DrawButtonAndText( pLayout->X_rAlign, pLayout->X_x, pLayout->X_y + yOffset, "#GameUI_Icons_X_3DButton", m_XButtonText );
+			DrawButtonAndText( pLayout->X_rAlign, pLayout->X_x, pLayout->X_y + yOffset, "#GameUI_Icons_X_3DButton", m_XButtonText, 2 );
 		}
 		if ( m_Buttons & FB_YBUTTON )
 		{
-			DrawButtonAndText( pLayout->Y_rAlign, pLayout->Y_x, pLayout->Y_y + yOffset, "#GameUI_Icons_Y_3DButton", m_YButtonText );
+			DrawButtonAndText( pLayout->Y_rAlign, pLayout->Y_x, pLayout->Y_y + yOffset, "#GameUI_Icons_Y_3DButton", m_YButtonText, 3 );
 		}
 		if ( m_Buttons & FB_DPAD )
 		{
-			DrawButtonAndText( pLayout->DPad_rAlign, pLayout->DPad_x, pLayout->DPad_y + yOffset, "#GameUI_Icons_CENTER_DPAD", m_DPadButtonText );
+			DrawButtonAndText( pLayout->DPad_rAlign, pLayout->DPad_x, pLayout->DPad_y + yOffset, "#GameUI_Icons_CENTER_DPAD", m_DPadButtonText, 4 );
 		}
 	}
 

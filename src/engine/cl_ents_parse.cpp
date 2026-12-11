@@ -313,16 +313,16 @@ void CL_CopyNewEntity(
 	int iSerialNum
 	)
 {
-	if ( u.m_nNewEntity >= MAX_EDICTS )
+	if ( u.m_nNewEntity < 0 || u.m_nNewEntity >= MAX_EDICTS )
 	{
-		Host_Error ("CL_CopyNewEntity: m_nNewEntity >= MAX_EDICTS");
+		Host_Error ("CL_CopyNewEntity: u.m_nNewEntity < 0 || m_nNewEntity >= MAX_EDICTS");
 		return;
 	}
 
 	// If it's new, make sure we have a slot for it.
 	IClientNetworkable *ent = entitylist->GetClientNetworkable( u.m_nNewEntity );
 
-	if( iClass >= GetBaseLocalClient().m_nServerClasses )
+	if( iClass < 0 || iClass >= GetBaseLocalClient().m_nServerClasses )
 	{
 		Host_Error("CL_CopyNewEntity: invalid class index (%d).\n", iClass);
 		return;

@@ -577,6 +577,10 @@ DEFINE_SCRIPTFUNC( GetAveragedSurvivorSpeed, "Get the rate at which the lead sur
 DEFINE_SCRIPTFUNC( GetFurthestSurvivorFlow, "Get the maximum distance along the flow that the survivors have reached" )
 DEFINE_SCRIPTFUNC( HasAnySurvivorLeftSafeArea, "True when one or more survivors have left the starting safe area" )
 DEFINE_SCRIPTFUNC( GetGameMode, "Get the current game mode" )
+DEFINE_SCRIPTFUNC( GetGameModeBase, "Get the current base game mode" )
+DEFINE_SCRIPTFUNC( GetMapName, "Get the current map name" )
+DEFINE_SCRIPTFUNC( GetSurvivorSet, "1=L4D1 Survivors, 2=L4D2 Survivors" )
+DEFINE_SCRIPTFUNC( IsL4D1Campaign, "Return true is the current campaign is originally from L4D1" )
 DEFINE_SCRIPTFUNC( IsSinglePlayerGame, "Return true if game is in single player" )
 DEFINE_SCRIPTFUNC( IsPlayingOnConsole, "Return true if game is running on a console (such as Xbox 360)" )
 DEFINE_SCRIPTFUNC( L4D1SurvivorGiveItem, "Let the L4D1 survivors know that now is a good time to give the players an item" );
@@ -586,12 +590,41 @@ DEFINE_SCRIPTFUNC( GetHoldoutCooldownEndTime, "Get the end time of the cooldown 
 DEFINE_SCRIPTFUNC( SetHoldoutCooldownEndTime, "Set the end time of the cooldown timer" );
 DEFINE_SCRIPTFUNC( ForceNextStage, "Push the ScriptedMode to next stage - i.e. request GNSS be called")
 DEFINE_SCRIPTFUNC( ClearCachedBotQueries, "Mark all cached bot query results as invalid" )
+DEFINE_SCRIPTFUNC( WarpAllSurvivorsToCheckpoint, "Warp the survivors to the next checkpoint" )
+DEFINE_SCRIPTFUNC( WarpAllSurvivorsToBattlefield, "Warp the survivors to the crescendo event" )
+DEFINE_SCRIPTFUNC( WarpAllSurvivorsToFinale, "Warp the survivors to the finale area" )
+DEFINE_SCRIPTFUNC( AreAllSurvivorsInFinaleArea, "True when all survivors are within the finale area" )
+DEFINE_SCRIPTFUNC( AreTeamsFlipped, "True when teams are flipped in Versus modes" )
+DEFINE_SCRIPTFUNC( GetMapNumber, "Return the current map number" )
+DEFINE_SCRIPTFUNC( IsAnySurvivorBypassingTank, "True when one or more survivors are bypassing the Tank" )
+DEFINE_SCRIPTFUNC( IsAnySurvivorInExitCheckpoint, "True when one or more survivors are in the exit checkpoint" )
+DEFINE_SCRIPTFUNC( IsAnySurvivorInStartArea, "True when one or more survivors are in the starting safe area" )
+DEFINE_SCRIPTFUNC( IsFinale, "True when the finale has started" )
+DEFINE_SCRIPTFUNC( IsFinaleEscapeInProgress, "True when the finale escape is in progress" )
+DEFINE_SCRIPTFUNC( IsFinaleVehicleReady, "True when the finale vehicle is ready" )
+DEFINE_SCRIPTFUNC( IsFirstMapInScenario, "True if the first map in a scenario" )
+DEFINE_SCRIPTFUNC( IsPlayingIntro, "True if the intro is currently playing" )
+DEFINE_SCRIPTFUNC( IsSessionStartMap, "True if the map is the start of the session" )
+DEFINE_SCRIPTFUNC( GetTotalElapsedMissionTime, "Returns the total elapsed mission time" )
+DEFINE_SCRIPTFUNC( IsFinaleWon, "Returns true if the finale has been won" )
+DEFINE_SCRIPTFUNC( GetMissionWipes, "Returns the current number of mission wipes" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptAreAllSurvivorsInBattlefield, "AreAllSurvivorsInBattlefield", "Returns true if all Survivors are in the battlefield" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetClosestCharacterWhoIsIT, "GetClosestCharacterWhoIsIT", "Returns the closest character who is IT" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetClosestSurvivorOrigin, "GetClosestSurvivor", "Returns the closest Survivor to the passed origin" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetHighestFlowSurvivor, "GetHighestFlowSurvivor", "Returns the Survivor with the highest flow" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetLowestFlowSurvivor, "GetLowestFlowSurvivor", "Returns the Survivor with the lowest flow" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetRandomSurvivor, "GetRandomSurvivor", "Returns a random Survivor" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptIsLocationFoggedToSurvivors, "IsLocationFoggedToSurvivors", "Returns true if the passed location is fogged to Survivors" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetTimeSinceSpecialZombieKilled, "GetTimeSinceSpecialZombieKilled", "Returns the time since the passed zombie type was killed" );
 DEFINE_SCRIPTFUNC_NAMED( ScriptGetPendingMobCount, "GetPendingMobCount", "Returns tnumber of infected waiting to spawn" );
 DEFINE_SCRIPTFUNC_NAMED( ScriptGetCommonInfectedCount, "GetCommonInfectedCount", "Returns number fo infected currently spawned" );
 DEFINE_SCRIPTFUNC_NAMED( ScriptUserDefinedEvent1, "UserDefinedEvent1", "generic user defined event fired from a squirrel script" );
 DEFINE_SCRIPTFUNC_NAMED( ScriptUserDefinedEvent2, "UserDefinedEvent2", "generic user defined event fired from a squirrel script" );
 DEFINE_SCRIPTFUNC_NAMED( ScriptUserDefinedEvent3, "UserDefinedEvent3", "generic user defined event fired from a squirrel script" );
 DEFINE_SCRIPTFUNC_NAMED( ScriptUserDefinedEvent4, "UserDefinedEvent4", "generic user defined event fired from a squirrel script" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptRegisterForbiddenTarget, "RegisterForbiddenTarget", "Registers a target entity as forbidden" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptUnregisterForbiddenTarget, "UnregisterForbiddenTarget", "Unregisters a target entity as forbidden" );
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetClosestActivePipeBomb, "GetClosestActivePipeBomb", "Returns the closest active pipe bomb from this origin" );
 END_SCRIPTDESC();
 
 //--------------------------------------------------------------------------------------------------------
@@ -788,6 +821,75 @@ bool CDirector::IsBackgroundMap( void ) const
 	return gpGlobals->eLoadType == MapLoad_Background || DirectorForceBackground.GetBool();
 }
 
+extern void WarpToCheckpoint( void );
+extern void WarpToBattlefield( void );
+extern void WarpToFinale( void );
+
+void CDirector::WarpAllSurvivorsToCheckpoint( void )
+{
+	WarpToCheckpoint();
+}
+
+void CDirector::WarpAllSurvivorsToBattlefield( void )
+{
+	WarpToBattlefield();
+}
+
+void CDirector::WarpAllSurvivorsToFinale( void )
+{
+	WarpToFinale();
+}
+
+void CDirector::OverridePopulation( const char *pszUnused, const char *pszMode )
+{
+	KeyValues *pkvMutationPopulation = new KeyValues( CFmtStr( "%sPopulation", pszMode ) );
+	if ( pkvMutationPopulation->LoadFromFile( filesystem, CFmtStr( "scripts/population_%s.txt", pszMode ), "GAME" ) )
+	{
+		for ( KeyValues *pKey = pkvMutationPopulation->GetFirstSubKey(); pKey != NULL; pKey = pKey->GetNextKey() )
+		{
+			KeyValues *pSearch = m_populationData->FindKey( pKey->GetName() );
+			if ( pSearch )
+			{
+				m_populationData->RemoveSubKey( pSearch );
+				pSearch->deleteThis();
+			}
+		}
+		m_populationData->MergeFrom( pkvMutationPopulation, KeyValues::MERGE_KV_UPDATE );
+	}
+	pkvMutationPopulation->deleteThis();
+}
+
+void CDirector::ReloadPopulationData( void )
+{
+	if ( m_populationData )
+	{
+		m_populationData->deleteThis();
+	}
+
+	MEM_ALLOC_CREDIT();
+	m_populationData = new KeyValues( "Population" );
+	m_populationData->LoadFromFile( filesystem, "scripts/population.txt", "GAME" );
+
+	extern ConVar mp_gamemode;
+	const char *pszMode = mp_gamemode.GetString();
+	const char *pszBaseMode = pszMode;
+	if ( KeyValues *pGameModeInfo = g_pMatchExtL4D->GetGameModeInfo( pszMode ) )
+	{
+		pszBaseMode = pGameModeInfo->GetString( "base", "" );
+	}
+	OverridePopulation( NULL, pszBaseMode );
+
+	const char *pszStrippedMode = StringAfterPrefix( mp_gamemode.GetString(), "team" );
+	if ( !pszStrippedMode )
+	{
+		pszStrippedMode = mp_gamemode.GetString();
+	}
+	if ( V_stricmp( pszBaseMode, pszStrippedMode ) != 0 )
+	{
+		OverridePopulation( NULL, pszStrippedMode );
+	}
+}
+
 
 //--------------------------------------------------------------------------------------------------------
 // Return true if we are currently playing the mission intro
@@ -943,6 +1045,12 @@ const char *CDirector::GetGameModeBase()
 }
 
 //--------------------------------------------------------------------------------------------------------
+const char *CDirector::GetMapName()
+{
+	return ( gpGlobals && gpGlobals->mapname != NULL_STRING ) ? STRING( gpGlobals->mapname ) : "";
+}
+
+//--------------------------------------------------------------------------------------------------------
 bool CDirector::IsSinglePlayerGame()
 {
 	if ( IMatchSession *pIMatchSession = g_pMatchFramework->GetMatchSession() )
@@ -975,6 +1083,75 @@ int CDirector::ScriptGetPendingMobCount() const
 int CDirector::ScriptGetCommonInfectedCount() const
 {
 	return GetTacticalServices()->GetCommonInfectedCount();
+}
+
+//--------------------------------------------------------------------------------------------------------
+int CDirector::GetSurvivorSet( void )
+{
+	return CTerrorGameRules::FastGetSurvivorSet();
+}
+
+//--------------------------------------------------------------------------------------------------------
+bool CDirector::IsL4D1Campaign( void )
+{
+	return CTerrorGameRules::FastIsL4D1Campaign();
+}
+
+//--------------------------------------------------------------------------------------------------------
+bool CDirector::ScriptAreAllSurvivorsInBattlefield( void ) const
+{
+	return GetScriptedEventManager()->AreAllSurvivorsInBattlefield();
+}
+
+//--------------------------------------------------------------------------------------------------------
+HSCRIPT CDirector::ScriptGetClosestCharacterWhoIsIT( HSCRIPT hEnt ) const
+{
+	CBaseCombatCharacter *pBCC = dynamic_cast<CBaseCombatCharacter*>( ToEnt( hEnt ) );
+	if ( !pBCC )
+		return NULL;
+	return ToHScript( GetTacticalServices()->GetClosestCharacterWhoIsIT( pBCC ) );
+}
+
+//--------------------------------------------------------------------------------------------------------
+HSCRIPT CDirector::ScriptGetClosestSurvivorOrigin( Vector origin, bool includeIncap, bool includeOnRescueVehicle ) const
+{
+	return ToHScript( GetTacticalServices()->GetClosestSurvivor( origin, includeIncap, includeOnRescueVehicle ) );
+}
+
+//--------------------------------------------------------------------------------------------------------
+HSCRIPT CDirector::ScriptGetHighestFlowSurvivor( void ) const
+{
+	return ToHScript( GetTacticalServices()->GetHighestFlowSurvivor( TerrorNavArea::INCREASING_TOWARD_GOAL ) );
+}
+
+//--------------------------------------------------------------------------------------------------------
+HSCRIPT CDirector::ScriptGetLowestFlowSurvivor( void ) const
+{
+	return ToHScript( GetTacticalServices()->GetLowestFlowSurvivor() );
+}
+
+//--------------------------------------------------------------------------------------------------------
+HSCRIPT CDirector::ScriptGetRandomSurvivor( void ) const
+{
+	return ToHScript( GetTacticalServices()->GetRandomSurvivor() );
+}
+
+//--------------------------------------------------------------------------------------------------------
+bool CDirector::ScriptIsLocationFoggedToSurvivors( Vector vecLocation ) const
+{
+	return IsLocationFoggedToSurvivors( vecLocation );
+}
+
+//--------------------------------------------------------------------------------------------------------
+float CDirector::ScriptGetTimeSinceSpecialZombieKilled( int zombieClass ) const
+{
+	return GetTimeSinceSpecialZombieKilled( (ZombieClassType)zombieClass );
+}
+
+//--------------------------------------------------------------------------------------------------------
+HSCRIPT CDirector::ScriptGetClosestActivePipeBomb( Vector origin ) const
+{
+	return ToHScript( GetClosestActivePipeBomb( origin ) );
 }
 
 //--------------------------------------------------------------------------------------------------------
@@ -1094,31 +1271,7 @@ void CDirector::Reset( void )
 	m_rescueTimer.Start( RescueInterval.GetFloat() );
 
 	// reload population data
-	if ( m_populationData )
-	{
-		m_populationData->deleteThis();
-	}
-	{
-		MEM_ALLOC_CREDIT();
-		m_populationData = new KeyValues( "Population" );
-		m_populationData->LoadFromFile( filesystem, "scripts/population.txt", "GAME" );
-
-		KeyValues *pkvMutationPopulation = new KeyValues( "MutationPopulation" );
-		if ( pkvMutationPopulation->LoadFromFile( filesystem, CFmtStr( "scripts/population_%s.txt", GetGameMode() ), "GAME" ) )
-		{
-			for ( KeyValues *pKey = pkvMutationPopulation->GetFirstSubKey(); pKey != NULL; pKey = pKey->GetNextKey() )
-			{
-				KeyValues *pSearch = m_populationData->FindKey( pKey->GetName() );
-				if ( pSearch )
-				{
-					m_populationData->RemoveSubKey( pSearch );
-					pSearch->deleteThis();
-				}
-			}
-			m_populationData->MergeFrom( pkvMutationPopulation, KeyValues::MERGE_KV_UPDATE );
-		}
-		pkvMutationPopulation->deleteThis();
-	}
+	ReloadPopulationData();
 
 	m_iHordeEscapeCommonLimit = -1;
 
@@ -2844,9 +2997,14 @@ void CDirector::Rematch()
 	m_previousScenarioElapsedTime = 0.0f;
 	m_scenarioRestartTimer.Invalidate();
 	ClearTeamScores( true );
+	ClearScavengeScores( true );
 	m_bInSecondHalfOfRound = false;
 	m_bChangelevelOnRoundRestart = false;
-	TerrorGameRules()->ResetRoundNumber();
+	if ( TerrorGameRules() )
+	{
+		TerrorGameRules()->ResetRoundNumber();
+		TerrorGameRules()->ClearRoundDurations();
+	}
 	m_rematchVoteInProgress = false;
 
 	// start the rematch
@@ -2862,6 +3020,10 @@ void CDirector::Rematch()
 		}
 
 		TheDirector->RestartScenarioFromVote( levelName );
+	}
+	else if ( CTerrorGameRules::IsSurvivalMode() && CTerrorGameRules::HasPlayerControlledZombies() )
+	{
+		TheDirector->RestartScenarioFromVote( STRING( gpGlobals->mapname ) );
 	}
 	else
 	{
@@ -2884,6 +3046,10 @@ void CDirector::OnRestartMap()
 	{
 		// clear items collected for the round
 		ClearScavengeScores( false );
+		if ( TerrorGameRules() )
+		{
+			TerrorGameRules()->ClearRoundDurations();
+		}
 	}
 	else
 	{
@@ -2891,6 +3057,11 @@ void CDirector::OnRestartMap()
 		if ( !InSecondHalfOfRound() && TerrorGameRules() )
 		{
 			TerrorGameRules()->ClearRoundDurations();
+		}
+
+		if ( CInfoDirector *pDirector = dynamic_cast< CInfoDirector * >( gEntList.FindEntityByClassname( NULL, "info_director" ) ) )
+		{
+			g_EventQueue.AddEvent( pDirector, "RefreshInitialSpawnPositions", 0.0f, NULL, NULL );
 		}
 	}
 }
@@ -3578,6 +3749,11 @@ void CDirector::Update( void )
 	}
 
 	UpdateTempHealthDecayRate();
+
+	if ( TerrorGameRules() )
+	{
+		TerrorGameRules()->SetWaterSlowdownEnabled( GetScriptValue( "WaterSlowsMovement", 1 ) != 0 );
+	}
 
 	// check for rescuable survivors
 	VProfCode( CreateRescuableSurvivors() );
@@ -5337,17 +5513,12 @@ void CDirector::OnFinaleEscapeForceSurvivorPositions( const CUtlVector< CTerrorP
 	IGameEvent * event = gameeventmanager->CreateEvent( "finale_vehicle_leaving" );
 	if ( event )
 	{
-		int iNumSurvivorsOnVehicle = 0;
-
-		FOR_EACH_VEC( survivors, i)
+		FOR_EACH_VEC( survivors, i )
 		{
-			if ( survivors[i]->IsAlive() && !survivors[i]->IsIncapacitated() )
-			{
-				++iNumSurvivorsOnVehicle;
-			}
+			Msg( "ESCAPED: %s %s\n", survivors[i]->GetPlayerName(), survivors[i]->IsIncapacitated() ? "(INCAP)" : "" );
 		}
 
-		event->SetInt( "survivorcount", iNumSurvivorsOnVehicle );
+		event->SetInt( "survivorcount", survivors.Count() );
 		gameeventmanager->FireEvent( event );
 	}
 
@@ -5787,6 +5958,34 @@ void CDirector::UnregisterForbiddenTarget( CBaseEntity *prop )
 	}
 
 	m_forbiddenTargets.FindAndFastRemove( prop );
+}
+
+
+//--------------------------------------------------------------------------------------------------------
+void CDirector::ScriptRegisterForbiddenTarget( HSCRIPT hTarget )
+{
+	if ( !hTarget )
+		return;
+
+	CBaseEntity *pEnt = ToEnt( hTarget );
+	if ( pEnt )
+	{
+		RegisterForbiddenTarget( pEnt );
+	}
+}
+
+
+//--------------------------------------------------------------------------------------------------------
+void CDirector::ScriptUnregisterForbiddenTarget( HSCRIPT hTarget )
+{
+	if ( !hTarget )
+		return;
+
+	CBaseEntity *pEnt = ToEnt( hTarget );
+	if ( pEnt )
+	{
+		UnregisterForbiddenTarget( pEnt );
+	}
 }
 
 
@@ -7149,6 +7348,19 @@ void CDirector::OnFirstSurvivorLeftSafeArea( CTerrorPlayer *player )
 		}
 	}
 
+	{
+		IGameEvent *event = gameeventmanager->CreateEvent( "player_left_safe_area" );
+		if ( event )
+		{
+			PlayerCounter counter( TEAM_SURVIVOR );
+			ForEachSurvivor( counter );
+
+			event->SetInt( "userid", (player) ? player->GetUserID() : 0 );
+			event->SetInt( "playercount", counter.GetCount() );
+			gameeventmanager->FireEvent( event );
+		}
+	}
+
 #ifdef L4D2_USE_AMBIENT_MOBS
 	// We don't need to save this timer across transitions. Just restart it. (sjb)
 	m_ambientMobSpawnTimer.Start( RandomFloat( z_ambient_mob_min_time.GetFloat(), z_ambient_mob_max_time.GetFloat() ) );
@@ -8038,20 +8250,22 @@ int CDirector::GetMapNumber( void ) const
 
 int CDirector::GetMapArcValue( void ) const
 {
-	int result = GetMapNumber();
-	// @HACKHACK: Sort this out: where to place maps in 4 map campaign in difficulty arc [7/16/2009 tom]
-	char campaignTag = m_originalMapName[0];
-	char mapTag = m_originalMapName[1];
-	if ( campaignTag == 'c' && ( mapTag == '1' || mapTag == '3' ) )
+	int mapNumber = GetMapNumber();
+	if ( mapNumber == 0 )
 	{
-		result++;
+		return 0;
 	}
-	else if ( IsPressDemoMode() && campaignTag == 'c' && mapTag == '5' )
+
+	int numChapters = CTerrorGameRules::GetNumChaptersForMissionAndMode();
+	if ( mapNumber + 1 == numChapters )
 	{
-		char mapNumTag = m_originalMapName[3];
-		result = (mapNumTag - '0') - 1;
+		return 4;
 	}
-	return result;
+	if ( numChapters < 5 )
+	{
+		return mapNumber + 1;
+	}
+	return MIN( mapNumber, 4 );
 }
 
 //--------------------------------------------------------------------------------------------------------
@@ -8086,6 +8300,7 @@ void CDirector::UpdateTempHealthDecayRate( void )
 
 		// Need to update the cvar because it's replicated to the client for health hud display
 		PainPillsDecayRate.SetValue( flNewDecayRate );
+		TerrorGameRules()->SaveConvar( ConVarRef( &PainPillsDecayRate ) );
 	}
 }
 
@@ -8294,6 +8509,35 @@ void CInfoDirector::InputDisableTankFrustration( inputdata_t &inputdata )
 	TheDirector->SetTankFrustrationEnabled(false);
 }
 
+void CInfoDirector::InputRefreshInitialSpawnPositions( inputdata_t &inputdata )
+{
+	SurvivorCollector survivors;
+	ForEachSurvivor( survivors );
+	for ( int i = 0; i < survivors.m_survivor.Count(); ++i )
+	{
+		CTerrorPlayer *pSurvivor = survivors.m_survivor[i];
+		if ( pSurvivor )
+		{
+			Vector vecPos;
+			QAngle vecAng;
+			GetPlayerSpawnPosition( INVALID_SURVIVOR_CHARACTER, &vecPos, &vecAng, NULL );
+			pSurvivor->Teleport( &vecPos, &vecAng, NULL );
+			pSurvivor->ClearLastKnownArea();
+		}
+	}
+
+	PlayerCollector ghosts( TEAM_ZOMBIE, PlayerCollector::GHOST );
+	ForEachPlayer( ghosts );
+	for ( int i = 0; i < ghosts.m_playerVector.Count(); ++i )
+	{
+		CTerrorPlayer *pGhost = ghosts.m_playerVector[i];
+		if ( pGhost )
+		{
+			pGhost->WarpGhostToInitialPosition( true );
+		}
+	}
+}
+
 void CInfoDirector::OnGameplayStart()
 {
 	m_OnGameplayStart.FireOutput( NULL, this );
@@ -8374,6 +8618,7 @@ DEFINE_INPUTFUNC( FIELD_STRING, "WriteToJournal", InputWriteToJournal ),
 DEFINE_INPUTFUNC( FIELD_STRING, "ExecuteJournal", InputExecuteJournalCategory ),
 DEFINE_INPUTFUNC( FIELD_VOID, "EnableTankFrustration", InputEnableTankFrustration ),
 DEFINE_INPUTFUNC( FIELD_VOID, "DisableTankFrustration", InputDisableTankFrustration ),
+DEFINE_INPUTFUNC( FIELD_VOID, "RefreshInitialSpawnPositions", InputRefreshInitialSpawnPositions ),
 DEFINE_OUTPUT( m_OnGameplayStart, "OnGameplayStart" ),
 DEFINE_OUTPUT( m_OnPanicEventFinished, "OnPanicEventFinished" ),
 DEFINE_OUTPUT( m_OnCustomPanicStageFinished, "OnCustomPanicStageFinished" ),
@@ -8736,10 +8981,17 @@ bool CDirector::InitScripts()
 		VScriptAddEnumToScope( m_Scripts[0], ZOMBIE_WITCH );
 		VScriptAddEnumToScope( m_Scripts[0], ZOMBIE_TANK );
 
+		VScriptAddEnumToScope_( m_Scripts[0], CNavLadder::LADDER_UP, "LADDER_UP" );
+		VScriptAddEnumToScope_( m_Scripts[0], CNavLadder::LADDER_DOWN, "LADDER_DOWN" );
+		VScriptAddEnumToScope_( m_Scripts[0], NORTH, "NAV_NORTH" );
+		VScriptAddEnumToScope_( m_Scripts[0], EAST, "NAV_EAST" );
+		VScriptAddEnumToScope_( m_Scripts[0], SOUTH, "NAV_SOUTH" );
+		VScriptAddEnumToScope_( m_Scripts[0], WEST, "NAV_WEST" );
+
 		GetScriptedEventManager()->InitScriptsNonVirtual();
 		GetChallengeMode()->InitScriptsNonVirtual();
 
-		RunScript( "director_base", BASE_SCRIPT );
+		RunScript( "director_base", BASE_SCRIPT, true );
 
 		// Give spawned entities a chance to register their game event callbacks
 		CBaseEntity *pEntity = gEntList.FirstEnt();
@@ -8817,7 +9069,7 @@ void CDirector::TermScripts()
 
 //-----------------------------------------------------------------------------
 
-void CDirector::RunScript( const char *pszScriptList, ScriptLevels_t level )
+void CDirector::RunScript( const char *pszScriptList, ScriptLevels_t level, bool bRunAddons /* = false */ )
 {
 	UTIL_LogPrintf( "CDirector::RunScript, %s, level: %d\n", pszScriptList, level );
 
@@ -8860,6 +9112,10 @@ void CDirector::RunScript( const char *pszScriptList, ScriptLevels_t level )
 		*pszScan = 0;
 
 		VScriptServerRunScript( pszScript, m_Scripts[level], true );
+		if ( bRunAddons )
+		{
+			VScriptServerRunScriptForAllAddons( pszScript, m_Scripts[level], false );
+		}
 
 		if ( saved == '.' )
 		{

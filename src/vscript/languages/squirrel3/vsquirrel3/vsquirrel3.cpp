@@ -2159,9 +2159,10 @@ int CSquirrelVM::QueryBreak( HSQUIRRELVM hVM )
 	// This is intended as an interim solution.
 	const float ARBITRARY_TIMEOUT = 0.1f;
 	CSquirrelVM *pVM = ((CSquirrelVM *)hVM->_sharedstate->m_pOwnerData);
-	if ( !(pVM->m_hDbg && pVM->m_hDbg->IsConnected()) && pVM->m_TimeStartExecute != 0.0f && Plat_FloatTime() - pVM->m_TimeStartExecute > ARBITRARY_TIMEOUT )
+	float flElapsed = Plat_FloatTime() - pVM->m_TimeStartExecute;
+	if ( !(pVM->m_hDbg && pVM->m_hDbg->IsConnected()) && pVM->m_TimeStartExecute != 0.0f && flElapsed > ARBITRARY_TIMEOUT )
 	{
-		DevMsg( "Script running too long, terminating\n" );
+		Msg( ">>> Script running too long (%.02f), terminating\n", flElapsed );
 		// @TODO: Mark the offending closure so that it won't be executed again [5/13/2008 tom]
 		return SQ_QUERY_BREAK;
 	}
@@ -2516,7 +2517,9 @@ void CSquirrelVM::PushVariant( const ScriptVariant_t &value, bool bCopy /*= fals
 #ifdef TODO_SQUIRREL3_PORT
 	case FIELD_UTLSTRINGTOKEN: { SQUtlStringToken t = { value.m_utlStringToken }; sq_pushutlstringtoken( m_hVM, t ); break; }
 #endif
-	case FIELD_UINT64:		AssertMsg( sizeof(uint64) == sizeof(int), CFmtStr( "Trying to pack a %d-byte variant integer into a %d-byte script integer.\n", sizeof(uint64) , sizeof(int) ).Access() );
+	case FIELD_UINT64:
+		AssertMsg( sizeof(uint64) == sizeof(SQInteger), CFmtStr( "Trying to pack a %d-byte variant integer into a %d-byte script integer.\n", (int)sizeof(uint64), (int)sizeof(SQInteger) ).Access() );
+		sq_pushinteger( m_hVM, (SQInteger)value.m_uint64 ); break;
 	case FIELD_UINT:
 	case FIELD_INTEGER:		sq_pushinteger( m_hVM, value.m_int ); break;
 	case FIELD_BOOLEAN:		sq_pushbool( m_hVM, value.m_bool ); break;

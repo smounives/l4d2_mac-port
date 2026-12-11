@@ -81,7 +81,7 @@ public:
 
 #ifndef CLIENT_DLL
 	virtual bool EquipSecondWeapon( void );
-	virtual bool RemoveSecondWeapon( void );
+	virtual bool RemoveSecondWeapon( bool bForce = false );
 	virtual void Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
 #endif
 

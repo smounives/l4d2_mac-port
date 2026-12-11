@@ -28,7 +28,7 @@
 #include "vgui_key_translation.h"
 #include "filesystem.h"
 
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 #include <Carbon/Carbon.h>
 #elif defined(LINUX)
 #include <sys/vfs.h>
@@ -136,7 +136,7 @@ private:
 	bool m_bRegistryDirty;
 	
 	char m_szRegistryPath[ MAX_PATH ];
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	PasteboardRef m_PasteBoardRef;
 #endif
 	
@@ -164,7 +164,7 @@ CSystem::CSystem()
 	m_flRegistrySaveTime = 0.0;
 	m_bRegistryDirty = false;
 	m_pUserConfigData = NULL;
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	PasteboardCreate( kPasteboardClipboard, &m_PasteBoardRef );
 #endif
 	
@@ -181,7 +181,7 @@ CSystem::CSystem()
 CSystem::~CSystem()
 {
 	SaveRegistryToFile( true );
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	CFRelease( m_PasteBoardRef );
 #endif
 }
@@ -303,7 +303,7 @@ void CSystem::ShellExecuteEx( const char *command, const char *file, const char 
 
 void CSystem::SetClipboardText(const char *text, int textLen)
 {
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	PasteboardSynchronize( m_PasteBoardRef );
 	PasteboardClear( m_PasteBoardRef );
 	CFDataRef theData = CFDataCreate( kCFAllocatorDefault, (const UInt8*)text, textLen );
@@ -349,7 +349,7 @@ void CSystem::SetClipboardText(const wchar_t *text, int textLen)
 
 	Q_UnicodeToUTF8( text, charStr, textLen*4 );
 
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	PasteboardSynchronize( m_PasteBoardRef );
 	PasteboardClear( m_PasteBoardRef );
 
@@ -365,7 +365,7 @@ void CSystem::SetClipboardText(const wchar_t *text, int textLen)
 
 int CSystem::GetClipboardTextCount()
 {
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	ItemCount count;
 	PasteboardSynchronize( m_PasteBoardRef );
 	
@@ -413,7 +413,7 @@ int CSystem::GetClipboardText(int offset, char *buf, int bufLen)
 {
 	Assert( !offset );
 
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	ItemCount count;
 	PasteboardSynchronize( m_PasteBoardRef );
 	
@@ -566,11 +566,16 @@ int CSystem::GetAvailableDrives(char *buf, int bufLen)
 //-----------------------------------------------------------------------------
 double CSystem::GetFreeDiskSpace(const char *path)
 {
+#ifdef OSX
+	struct statfs buf;
+	int ret = statfs( path, &buf );
+#else
 	struct statfs64 buf;
 	int ret = statfs64( path, &buf );
+#endif
 	if ( ret < 0 )
 		return 0.0;
-	return (double) ( buf.f_bsize * buf.f_bfree );
+	return (double) ( (uint64)buf.f_bsize * (uint64)buf.f_bfree );
 }
 
 //-----------------------------------------------------------------------------

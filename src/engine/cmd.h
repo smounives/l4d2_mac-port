@@ -100,6 +100,7 @@ bool Cbuf_HasRoomForExecutionMarkers( int cExecutionMarkers );
 void Cbuf_Execute();
 
 ECommandTarget_t Cbuf_GetCurrentPlayer();
+bool Cbuf_EscapeCommandArg( const char *pszArg, char *pOut, int nOutSize );
 
 //===========================================================================
 

@@ -5,7 +5,7 @@
 //
 //===============================================================================
 
-#ifndef GLMBASICS_H
+#ifndef GLMBASICS_H#if defined(OSX) && (defined(__aarch64__) || defined(__arm64__) || defined(TOGL_METAL))#include "togl/linuxwin/glmgrbasics.h"#else
 #define	GLMBASICS_H
 
 #pragma once
@@ -296,4 +296,5 @@ public:
 	CUtlVector< GLMTextSection >	m_sectionTable;
 };
 
+#endif
 #endif

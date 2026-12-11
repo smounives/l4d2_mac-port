@@ -2243,3 +2243,16 @@ void CDirectorScriptedEventManager::UpdateSacrificeFinaleFailure( void )
 	}
 }
 
+float CDirectorScriptedEventManager::GetCustomScriptedStageProgress( float flProgress )
+{
+	HSCRIPT hFunc = g_pScriptVM ? g_pScriptVM->LookupFunction( "GetCustomScriptedStageProgress", GetOuter()->m_Scripts[0] ) : NULL;
+	if ( hFunc )
+	{
+		ScriptVariant_t retval;
+		GetOuter()->m_Scripts[0].Call( hFunc, &retval, flProgress );
+		g_pScriptVM->ReleaseFunction( hFunc );
+		return (float)retval;
+	}
+	return flProgress;
+}
+

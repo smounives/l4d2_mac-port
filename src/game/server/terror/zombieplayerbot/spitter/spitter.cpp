@@ -19,6 +19,7 @@
 #include "abilities/baseability.h"
 
 #include "effects/inferno.h"
+#include "terrorgamerules.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -123,5 +124,14 @@ void Spitter::Precache( void )
 //	PrecacheScriptSound( "SpitterZombie.Warn" ); // not used
 	PrecacheScriptSound( "SpitterZombie.Death" );
 	PrecacheScriptSound( "SpitterZombie.Spit" );
+
+	if ( KeyValues *pMap = CTerrorGameRules::GetMissionCurrentMap() )
+	{
+		const char *szVariant = pMap->GetString( "SpitterArmsVariant", "" );
+		if ( szVariant && szVariant[0] )
+		{
+			PrecacheModel( szVariant );
+		}
+	}
 
 }

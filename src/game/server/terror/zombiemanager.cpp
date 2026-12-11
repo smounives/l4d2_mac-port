@@ -91,6 +91,7 @@ ConVar ZombieSpawnSafetyRange( "z_spawn_safety_range", "550", FCVAR_CHEAT );
 
 ConVar ZombieFinaleSpawnSafetyRange( "z_finale_spawn_safety_range", "300", FCVAR_CHEAT ); // This value was reduced post ship so PZs don't spawn so far away, but was a problem for tanks in finales.
 ConVar ZombieFinaleTankSpawnSafetyRange( "z_finale_spawn_tank_safety_range", "600", FCVAR_CHEAT ); // Tanks need more room to spawn because players don't get to find safe places manually. 
+ConVar ZombieFinaleMobSpawnSafetyRange( "z_finale_spawn_mob_safety_range", "600", FCVAR_CHEAT );
 
 
 ConVar ZombieSpecialSpawnInterval( "z_special_spawn_interval", "45", FCVAR_CHEAT, "Interval for spawning special zombies" );
@@ -3708,7 +3709,19 @@ void ZombieManager::AccumulateSpawnAreaCollection( const NavAreaVector &currentS
 
 		if ( location == VERSUS_FINALE_DISTANCE )
 		{
-			float flSafteyRange = ( zombieType == ZOMBIE_TANK ) ? ZombieFinaleTankSpawnSafetyRange.GetFloat() : ZombieFinaleSpawnSafetyRange.GetFloat();
+			float flSafteyRange;
+			if ( zombieType == ZOMBIE_NORMAL )
+			{
+				flSafteyRange = ZombieFinaleMobSpawnSafetyRange.GetFloat();
+			}
+			else if ( zombieType == ZOMBIE_TANK )
+			{
+				flSafteyRange = ZombieFinaleTankSpawnSafetyRange.GetFloat();
+			}
+			else
+			{
+				flSafteyRange = ZombieFinaleSpawnSafetyRange.GetFloat();
+			}
 			float flClose = flSafteyRange;
 			float flFar = flSafteyRange * 2;
 

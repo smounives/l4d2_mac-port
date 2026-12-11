@@ -73,9 +73,11 @@ protected:
 	int m_itemCount;
 	int m_initialItemCount;
 	CNetworkVar( int, m_weaponID );
+	CNetworkVar( float, m_flGlowRange );
 
 	float m_flFlowDistance;
 	bool m_bConverted;
+	int m_nWeaponSkin;
 
 	static float s_flLowestFlowToAllowWeaponDeletion;
 };
@@ -135,6 +137,7 @@ private:
 	WeaponSpawnPriority m_spawnPriority;
 
 	bool m_bSpawnWithoutDirector;
+	bool m_bNoCSWeapons;
 };
 
 

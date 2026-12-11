@@ -185,7 +185,7 @@ void CPistol::Drop(const Vector &vecVelocity)
 				break;
 		}
 
-		RemoveSecondWeapon();
+		RemoveSecondWeapon( true );
 
 #endif // GAME_DLL
 	}

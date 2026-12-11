@@ -10,6 +10,10 @@
 
 #include "tier0/vprof.h"
 #include "net_ws_headers.h"
+#if defined( POSIX )
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 #include "net_ws_queued_packet_sender.h"
 #include "tier0/tslist.h"
 #include "tier1/lzss.h"
@@ -18,6 +22,7 @@
 #include "tier2/tier2.h"
 #include "server.h"
 #include "netconsole.h"
+#include "vengineserver_impl.h"
 
 #if !defined( _X360 ) && !defined( NO_STEAM )
 #include "sv_steamauth.h"
@@ -30,6 +35,29 @@
 #define NET_COMPRESSION_STACKBUF_SIZE 4096 
 
 static ConVar net_showsplits( "net_showsplits", "0", FCVAR_RELEASE, "Show info about packet splits" );
+static ConVar net_showsplit_errors( "net_showsplit_errors", "1", FCVAR_RELEASE, "Show info about invalid packet split" );
+
+static void PacketErrorMessage( int eType, PRINTF_FORMAT_STRING const char *pFormat, ... )
+{
+	if ( !net_showsplit_errors.GetBool() )
+		return;
+
+	static int nMsgCount = 0;
+	static double flLastMsgTime = 0.0;
+	nMsgCount++;
+	double flNow = Plat_FloatTime();
+	if ( flNow - flLastMsgTime > 0.5 )
+	{
+		char buf[1024];
+		va_list args;
+		va_start( args, pFormat );
+		V_vsnprintf( buf, sizeof( buf ), pFormat, args );
+		va_end( args );
+		Msg( "(%d) %s", nMsgCount, buf );
+		nMsgCount = 0;
+		flLastMsgTime = flNow;
+	}
+}
 
 static ConVar net_splitrate( "net_splitrate", "1", FCVAR_RELEASE, "Number of fragments for a splitpacket that can be sent per frame" );
 
@@ -136,6 +164,7 @@ typedef struct
 	int		splitCount;
 	int		totalSize;
 	int		nExpectedSplitSize;
+	int		nExpectedSplitCount;
 	char	buffer[ NET_MAX_MESSAGE ];	// This has to be big enough to hold the largest message
 } LONGPACKET;
 
@@ -1170,12 +1199,47 @@ static char const *DescribeSocket( int sock )
 bool NET_GetLong( const int sock, netpacket_t *packet )
 {
 	int				packetNumber, packetCount, sequenceNumber, offset;
-	short			packetID;
+	unsigned short	packetID;
 	SPLITPACKET		*pHeader;
 	
-	if ( packet->size < sizeof(SPLITPACKET) ) 
+	if ( packet->size < (int)sizeof(SPLITPACKET) ) 
 	{
-		Msg( "Invalid split packet length %i\n", packet->size );
+		PacketErrorMessage( 0, "NET_GetLong:  Split packet from %s too small (%i bytes)\n", packet->from.ToString(), packet->size );
+		return false;
+	}
+
+	pHeader = ( SPLITPACKET * )packet->data;
+	// pHeader is network endian correct
+	sequenceNumber	= LittleLong( pHeader->sequenceNumber );
+	packetID		= (unsigned short)LittleShort( (short)pHeader->packetID );
+	// High byte is packet number
+	packetNumber	= ( packetID >> 8 );	
+	// Low byte is number of total packets
+	packetCount		= ( packetID & 0xff );	
+
+	int nSplitSizeMinusHeader = (int)LittleShort( (short)pHeader->nSplitSize );
+	if ( nSplitSizeMinusHeader < MIN_SPLIT_SIZE ||
+		 nSplitSizeMinusHeader > MAX_SPLIT_SIZE )
+	{
+		PacketErrorMessage( 1, "NET_GetLong:  Split packet from %s with invalid split size (number %i/ count %i) where size %i is out of valid range [%d - %d ]\n", 
+			packet->from.ToString(), 
+			packetNumber, 
+			packetCount, 
+			nSplitSizeMinusHeader,
+			MIN_SPLIT_SIZE,
+			MAX_SPLIT_SIZE );
+		return false;
+	}
+
+	if ( packetCount <= 0 || packetNumber < 0 || packetNumber >= packetCount ||
+		 packetNumber >= MAX_SPLITPACKET_SPLITS ||
+		 packetCount > MAX_SPLITPACKET_SPLITS )
+	{
+		PacketErrorMessage( 2, "NET_GetLong:  Split packet from %s with too many split parts (number %i/ count %i) where %i is max count allowed\n", 
+			packet->from.ToString(), 
+			packetNumber, 
+			packetCount, 
+			MAX_SPLITPACKET_SPLITS );
 		return false;
 	}
 
@@ -1187,47 +1251,15 @@ bool NET_GetLong( const int sock, netpacket_t *packet )
 	entry->lastactivetime = net_time;
 	Assert( packet->from.CompareAdr( entry->from ) );
 
-	pHeader = ( SPLITPACKET * )packet->data;
-	// pHeader is network endian correct
-	sequenceNumber	= LittleLong( pHeader->sequenceNumber );
-	packetID		= LittleShort( (short)pHeader->packetID );
-	// High byte is packet number
-	packetNumber	= ( packetID >> 8 );	
-	// Low byte is number of total packets
-	packetCount		= ( packetID & 0xff );	
-
-	int nSplitSizeMinusHeader = (int)LittleShort( (short)pHeader->nSplitSize );
-	if ( nSplitSizeMinusHeader < MIN_SPLIT_SIZE ||
-		 nSplitSizeMinusHeader > MAX_SPLIT_SIZE )
-	{
-		Msg( "NET_GetLong:  Split packet from %s with invalid split size (number %i/ count %i) where size %i is out of valid range [%d - %d ]\n", 
-			packet->from.ToString(), 
-			packetNumber, 
-			packetCount, 
-			nSplitSizeMinusHeader,
-			MIN_SPLIT_SIZE,
-			MAX_SPLIT_SIZE );
-		return false;
-	}
-
-	if ( packetNumber >= MAX_SPLITPACKET_SPLITS ||
-		 packetCount > MAX_SPLITPACKET_SPLITS )
-	{
-		Msg( "NET_GetLong:  Split packet from %s with too many split parts (number %i/ count %i) where %i is max count allowed\n", 
-			packet->from.ToString(), 
-			packetNumber, 
-			packetCount, 
-			MAX_SPLITPACKET_SPLITS );
-		return false;
-	}
-
 	// First packet in split series?
 	if ( entry->netsplit.currentSequence == -1 || 
 		sequenceNumber != entry->netsplit.currentSequence )
 	{
 		entry->netsplit.currentSequence	= sequenceNumber;
 		entry->netsplit.splitCount		= packetCount;
+		entry->netsplit.totalSize		= 0;
 		entry->netsplit.nExpectedSplitSize = nSplitSizeMinusHeader;
+		entry->netsplit.nExpectedSplitCount = packetCount;
 	}
 
 	if ( entry->netsplit.nExpectedSplitSize != nSplitSizeMinusHeader )
@@ -1239,10 +1271,31 @@ bool NET_GetLong( const int sock, netpacket_t *packet )
 			nSplitSizeMinusHeader,
 			entry->netsplit.nExpectedSplitSize
 			);
+		entry->lastactivetime = net_time - SPLIT_PACKET_STALE_TIME;
+		return false;
+	}
+
+	if ( entry->netsplit.nExpectedSplitCount != packetCount )
+	{
+		Msg( "NET_GetLong:  Split packet from %s with inconsistent split count (number %i/ count %i) where count %i not equal to initial count of %i\n", 
+			packet->from.ToString(), 
+			packetNumber, 
+			packetCount, 
+			packetCount,
+			entry->netsplit.nExpectedSplitCount
+			);
+		entry->lastactivetime = net_time - SPLIT_PACKET_STALE_TIME;
 		return false;
 	}
 
 	int size = packet->size - sizeof(SPLITPACKET);
+	offset = (packetNumber * nSplitSizeMinusHeader);
+	if ( size < 0 || size > nSplitSizeMinusHeader || ( offset + size ) >= (int)sizeof( entry->netsplit.buffer ) )
+	{
+		PacketErrorMessage( 3, "NET_GetLong:  Split packet from %s out of range (ofs %i + size %i, split %i)\n",
+			packet->from.ToString(), offset, size, nSplitSizeMinusHeader );
+		return false;
+	}
 
 	if ( entry->splitflags[ packetNumber ] != sequenceNumber )
 	{
@@ -1274,14 +1327,13 @@ bool NET_GetLong( const int sock, netpacket_t *packet )
 
 
 	// Copy the incoming data to the appropriate place in the buffer
-	offset = (packetNumber * nSplitSizeMinusHeader);
 	memcpy( entry->netsplit.buffer + offset, packet->data + sizeof(SPLITPACKET), size );
 	
 	// Have we received all of the pieces to the packet?
 	if ( entry->netsplit.splitCount <= 0 )
 	{
 		entry->netsplit.currentSequence = -1;	// Clear packet
-		if ( entry->netsplit.totalSize > sizeof(entry->netsplit.buffer) )
+		if ( entry->netsplit.totalSize < 0 || entry->netsplit.totalSize > (int)sizeof(entry->netsplit.buffer) )
 		{
 			Msg("Split packet too large! %d bytes from %s\n", entry->netsplit.totalSize, packet->from.ToString() );
 			return false;
@@ -1776,6 +1828,8 @@ void NET_ProcessSocket( int sock, IConnectionlessPacketHandler *handler )
 			if ( sock != netchan->GetSocket() )
 				continue;
 
+			netchan->BeginSocketProcessingFrame();
+
 			if ( !netchan->ProcessStream() )
 			{
 				netchan->GetMsgHandler()->ConnectionCrashed("TCP connection failed.");
@@ -1805,15 +1859,34 @@ void NET_ProcessSocket( int sock, IConnectionlessPacketHandler *handler )
 
 			if ( net_showudp.GetInt() )
 			{
-				Msg("UDP <- %s: sz=%i OOB '%c' wire=%i\n", packet->from.ToString(), packet->size, packet->data[4], packet->wiresize );
-//				for ( int k = 0; k < packet->size; ++ k )
-//					Msg( " %02X", packet->data[k] );
-//				Msg( "\n" );
-//				for ( int k = 0; k < packet->size; ++ k )
-//					Msg( "  %c", (packet->data[k] >= 32 && packet->data[k] < 127) ? packet->data[k] : '*' );
-//				Msg( "\n" );
+				if ( packet->message.GetNumBitsLeft() < 1 )
+				{
+					Msg("UDP <- %s: sz=%i OOB empty wire=%i\n", packet->from.ToString(), packet->size, packet->wiresize );
+				}
+				else
+				{
+					Msg("UDP <- %s: sz=%i OOB '%c' wire=%i\n", packet->from.ToString(), packet->size, packet->data[4], packet->wiresize );
+				}
 			}
 
+			if ( packet->message.GetNumBitsLeft() < 1 )
+			{
+				const char *pEmptyMsg = va( "NET_ProcessSocket: Empty packet received from %s\n", packet->from.ToString() );
+				static int s_nEmptyCount = 0;
+				static double s_flLastEmptyTime = 0.0;
+				s_nEmptyCount++;
+				double flNow = Plat_FloatTime();
+				if ( flNow - s_flLastEmptyTime > 0.5 )
+				{
+					if ( g_pVEngineServer )
+					{
+						g_pVEngineServer->LogPrint( va( "(%d reports) %s", s_nEmptyCount, pEmptyMsg ) );
+					}
+					s_nEmptyCount = 0;
+					s_flLastEmptyTime = flNow;
+				}
+				continue;
+			}
 			handler->ProcessConnectionlessPacket( packet );
 			continue;
 		}
@@ -2849,6 +2922,52 @@ void NET_GetLocalAddress (void)
 		}
 
 		NET_StringToAdr (buff, &net_local_adr);
+
+#if defined( POSIX )
+		// macOS mDNSResponder intermittently resolves "<host>.local" to 127.0.0.1 or fails.
+		// Enumerate active non-loopback IPv4 interfaces so listen servers publish a real LAN IP.
+		if ( !Q_strcmp( ipname.GetString(), "localhost" ) &&
+			 ( !net_local_adr.IsBaseAdrValid() || net_local_adr.IsLocalhost() ) )
+		{
+			struct ifaddrs *ifaddr = NULL;
+			if ( getifaddrs( &ifaddr ) == 0 && ifaddr )
+			{
+				uint8 bestIp[4] = { 0, 0, 0, 0 };
+				int bestScore = -1;
+				for ( struct ifaddrs *ifa = ifaddr; ifa != NULL; ifa = ifa->ifa_next )
+				{
+					if ( !ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET )
+						continue;
+					if ( !( ifa->ifa_flags & IFF_UP ) || ( ifa->ifa_flags & IFF_LOOPBACK ) )
+						continue;
+
+					const uint8 *b = reinterpret_cast<const uint8 *>( &((struct sockaddr_in *)ifa->ifa_addr)->sin_addr.s_addr );
+					if ( ( b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0 ) || b[0] == 127 )
+						continue;
+
+					int score = 1; // link-local 169.254.x.x fallback
+					if ( !( b[0] == 169 && b[1] == 254 ) )
+					{
+						bool isRfc1918 = ( b[0] == 10 ) ||
+							( b[0] == 172 && b[1] >= 16 && b[1] <= 31 ) ||
+							( b[0] == 192 && b[1] == 168 );
+						score = isRfc1918 ? 3 : 2;
+					}
+					if ( score > bestScore )
+					{
+						bestScore = score;
+						bestIp[0] = b[0]; bestIp[1] = b[1]; bestIp[2] = b[2]; bestIp[3] = b[3];
+					}
+				}
+				if ( bestScore > 0 )
+				{
+					net_local_adr.SetType( NA_IP );
+					net_local_adr.SetIP( bestIp[0], bestIp[1], bestIp[2], bestIp[3] );
+				}
+				freeifaddrs( ifaddr );
+			}
+		}
+#endif
 #endif
 
 		int ipaddr = ( net_local_adr.ip[0] << 24 ) + 

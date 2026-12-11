@@ -865,12 +865,6 @@ int CHardwareConfig::GetMaxVertexTextureDimension() const
 
 HDRType_t CHardwareConfig::GetHDRType() const
 {
-	// On MacOS, this value comes down from the engine, which read it from the registry...which doesn't exist on Mac, so we're slamming to true here
-	if ( IsOpenGL() )
-	{
-		g_pHardwareConfig->SetHDREnabled( true );
-	}
-
 	bool enabled = m_bHDREnabled;
 	int dxlev = GetDXSupportLevel();
 	int dxsupp = dxlev >= 90;

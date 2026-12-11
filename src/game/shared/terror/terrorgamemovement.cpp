@@ -1051,6 +1051,7 @@ void CTerrorGameMovement::WalkMove( void )
 	float flWishSpeed = VectorNormalize( vecWishDirection );
 	flWishSpeed = clamp( flWishSpeed, 0.0f, mv->m_flMaxSpeed );
 
+
 	const CTerrorPlayer *pounceVictim = m_terrorPlayer->GetPounceVictim();
 	if ( pounceVictim )
 	{

@@ -95,6 +95,7 @@ public:
 	virtual void Detonate( void );
 	virtual void BounceTouch( CBaseEntity *other );
 	virtual void ResolveFlyCollisionCustom( trace_t &trace, Vector &vecVelocity );
+	virtual void Event_Killed( const CTakeDamageInfo &info );
 
 	// Grenade stuff.
 public:
@@ -137,6 +138,19 @@ END_DATADESC()
 CTankRock::CTankRock(): m_damageOverride(0)
 {
 
+}
+
+void CTankRock::Event_Killed( const CTakeDamageInfo &info )
+{
+	IGameEvent *event = gameeventmanager->CreateEvent( "tank_rock_killed" );
+	if ( event )
+	{
+		CBasePlayer *pAttacker = ToBasePlayer( info.GetAttacker() );
+		event->SetInt( "userid", pAttacker ? pAttacker->GetUserID() : 0 );
+		gameeventmanager->FireEvent( event );
+	}
+
+	BaseClass::Event_Killed( info );
 }
 
 //--------------------------------------------------------------------------------------------------------

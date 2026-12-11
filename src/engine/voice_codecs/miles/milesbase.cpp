@@ -12,6 +12,25 @@
 #include "tier0/memdbgon.h"
 #include "tier0/icommandline.h"
 
+#if defined(OSX)
+
+static int s_MilesRefCount = 0;
+
+void IncrementRefMiles()
+{
+	++s_MilesRefCount;
+}
+
+void DecrementRefMiles()
+{
+	if ( s_MilesRefCount > 0 )
+	{
+		--s_MilesRefCount;
+	}
+}
+
+#else
+
 static int s_MilesRefCount = 0;
 static bool s_bMilesSound = true;
 
@@ -315,5 +334,7 @@ void ASISTRUCT::Seek( int position )
 
 	ASI_stream_seek( m_stream, (S32)position );
 }
+
+#endif // !OSX
 
 

@@ -15,6 +15,7 @@
 
 #include "terror/terrorfunctorutils.h"
 #include "in_buttons.h"
+#include "terrorgamerules.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -120,6 +121,15 @@ void Tank::Precache( void )
 	PrecacheScriptSound( "HulkZombie.PunchIncap" );
 	PrecacheScriptSound( "HulkZombie.Die" );
 	PrecacheScriptSound( "HulkZombie.StartLedgeClimb" );
+
+	if ( KeyValues *pMap = CTerrorGameRules::GetMissionCurrentMap() )
+	{
+		const char *szVariant = pMap->GetString( "TankArmsVariant", "" );
+		if ( szVariant && szVariant[0] )
+		{
+			PrecacheModel( szVariant );
+		}
+	}
 }
 
 

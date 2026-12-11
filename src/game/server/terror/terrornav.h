@@ -52,6 +52,52 @@ public:
 	TerrorNavArea( void );
 	virtual ~TerrorNavArea();
 
+	DECLARE_ENT_SCRIPTDESC();
+	HSCRIPT GetScriptInstance( void );
+	void ClearScriptInstance( void ) { m_hScriptInstance = NULL; }
+
+	int ScriptGetID( void ) const { return (int)GetID(); }
+	Vector ScriptGetCorner( int corner ) const { return GetCorner( (NavCornerType)corner ); }
+	void ScriptConnectToArea( HSCRIPT hArea, int dir );
+	void ScriptDisconnectArea( HSCRIPT hArea );
+	bool ScriptIsConnectedArea( HSCRIPT hArea, int dir ) const;
+	void ScriptConnectToLadder( HSCRIPT hLadder );
+	void ScriptDisconnectLadder( HSCRIPT hLadder );
+	bool ScriptIsConnectedLadder( HSCRIPT hLadder, int dir ) const;
+	void ScriptMarkAsBlocked( int teamID );
+	int ScriptGetAdjacentCount( int dir ) const;
+	void ScriptGetAdjacentAreas( int dir, HSCRIPT hTable ) const;
+	HSCRIPT ScriptGetAdjacentArea( int dir, int i ) const;
+	HSCRIPT ScriptGetRandomAdjacentArea( int dir ) const;
+	void ScriptGetIncomingConnections( int dir, HSCRIPT hTable ) const;
+	void ScriptAddIncomingConnection( HSCRIPT hSource, int incomingEdgeDir );
+	const char *ScriptGetPlaceName( void ) const;
+	void ScriptSetPlaceName( const char *pszName );
+	int ScriptComputeDirection( const Vector &pos ) const;
+	void ScriptGetLadders( int dir, HSCRIPT hTable ) const;
+	int ScriptGetPlayerCount( int teamID ) const { return GetPlayerCount( teamID ); }
+	bool ScriptIsOverlapping( HSCRIPT hArea ) const;
+	bool ScriptIsOverlappingOrigin( const Vector &pos, float tolerance ) const { return IsOverlapping( pos, tolerance ); }
+	bool ScriptIsEdge( int dir ) const { return IsEdge( (NavDirType)dir ); }
+	bool ScriptContains( HSCRIPT hArea ) const;
+	bool ScriptContainsOrigin( const Vector &pos ) const { return Contains( pos ); }
+	HSCRIPT ScriptGetParent( void ) const;
+	int ScriptGetParentHow( void ) const { return (int)GetParentHow(); }
+	void ScriptUnblockArea( void ) { UnblockArea(); }
+	bool ScriptIsVisible( const Vector &eye ) const { return IsVisible( eye ); }
+	float ScriptGetZ( const Vector &pos ) const { return GetZ( pos ); }
+	int ScriptGetSpawnAttributes( void ) const { return (int)GetSpawnAttributes(); }
+	bool ScriptHasSpawnAttributes( int bits ) const { return HasSpawnAttributes( (unsigned int)bits ); }
+	void ScriptSetSpawnAttributes( int bits ) { SetSpawnAttributes( (unsigned int)bits ); }
+	void ScriptRemoveSpawnAttributes( int bits ) { RemoveSpawnAttributes( (unsigned int)bits ); }
+	bool ScriptIsCoplanar( HSCRIPT hArea ) const;
+	void ScriptRemoveOrthogonalConnections( int dir ) { RemoveOrthogonalConnections( (NavDirType)dir ); }
+	HSCRIPT ScriptGetElevator( void ) const;
+	void ScriptGetElevatorAreas( HSCRIPT hTable ) const;
+	HSCRIPT ScriptGetDoor( void ) const;
+	bool ScriptIsCleared( HSCRIPT hPlayer ) const;
+	void ScriptMarkAreaCleared( HSCRIPT hPlayer );
+
 	virtual void OnServerActivate( void );						// invoked when map is initially loaded
 	virtual void OnRoundRestart( void );						// (EXTEND) invoked when a game round restarts
 	virtual void OnRoundRestartPreEntity( void );				// invoked when a game round restarts, but before entities are deleted and recreated
@@ -458,15 +504,26 @@ private:
 	static uint32 s_nCurrVisTestCounter;
 
 	EHANDLE m_hDoor;
+	HSCRIPT m_hScriptInstance;
 
-#if defined( POSIX )
-	byte m_padToCacheLine[6]; // Brings to 384
+#if defined( PLATFORM_64BITS )
+	byte m_padToCacheLine[72]; // Brings to 640 (128-byte aligned)
+#elif defined( POSIX )
+	byte m_padToCacheLine[2]; // Brings to 384
 #else
-	byte m_padToCacheLine[14]; // Brings to 384
+	byte m_padToCacheLine[10]; // Brings to 384
 #endif
 };
 
 typedef CUtlVector< TerrorNavArea * > TerrorNavAreaVector;
+
+template <> ScriptClassDesc_t *GetScriptDesc<TerrorNavArea>( TerrorNavArea * );
+inline TerrorNavArea *ToNavArea( HSCRIPT hArea )
+{
+	if ( !hArea || !g_pScriptVM )
+		return NULL;
+	return (TerrorNavArea *)g_pScriptVM->GetInstanceValue( hArea, GetScriptDescForClass( TerrorNavArea ) );
+}
 
 
 inline float TerrorNavArea::GetDangerDecayRate( void ) const

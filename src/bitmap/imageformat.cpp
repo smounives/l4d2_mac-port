@@ -7,11 +7,17 @@
 #if defined( _WIN32 ) && !defined( _X360 )
 #include <windows.h>
 #include "../dx9sdk/include/d3d9types.h"
+#elif defined( DX_TO_GL_ABSTRACTION )
+#include "togl/linuxwin/dxabstract_types.h"
 #endif
 #include "bitmap/imageformat.h"
 #include "basetypes.h"
 #include "tier0/dbg.h"
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <memory.h>
 #include "nvtc.h"
 #include "mathlib/mathlib.h"
@@ -282,7 +288,7 @@ int GetNumMipMapLevels( int width, int height, int depth )
 	return numMipLevels;
 }
 
-#ifndef POSIX
+#if !defined(POSIX) || defined(DX_TO_GL_ABSTRACTION)
 // Turn off warning about FOURCC formats below...
 #pragma warning (disable:4063)
 

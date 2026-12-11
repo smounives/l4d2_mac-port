@@ -24,6 +24,7 @@ class CBaseTrigger : public CBaseToggle
 {
 	DECLARE_CLASS( CBaseTrigger, CBaseToggle );
 	DECLARE_SERVERCLASS();
+	DECLARE_ENT_SCRIPTDESC();
 public:
 	CBaseTrigger();
 	
@@ -52,6 +53,7 @@ public:
 	virtual void StartTouch(CBaseEntity *pOther);
 	virtual void EndTouch(CBaseEntity *pOther);
 	bool IsTouching( CBaseEntity *pOther );
+	bool Script_IsTouching( HSCRIPT hEnt );
 
 	CBaseEntity *GetTouchedEntityOfType( const char *sClassName );
 

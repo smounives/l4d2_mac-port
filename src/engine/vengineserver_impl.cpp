@@ -296,17 +296,33 @@ public:
 			Sys_Error( "CVEngineServer::Changelevel with NULL s1\n" );
 		}
 		
+		char escaped1[ 256 ];
+		if ( !Cbuf_EscapeCommandArg( s1, escaped1, sizeof( escaped1 ) ) )
+		{
+			Warning( "Illegal map name in ChangeLevel\n" );
+			return;
+		}
 		char cmd[ 256 ];
-		
+		int nLen = 0;
 		if ( !s2 ) // no indication of where they are coming from;  so just do a standard old changelevel
 		{
-			Q_snprintf( cmd, sizeof( cmd ), "changelevel %s\n", s1 );
+			nLen = Q_snprintf( cmd, sizeof( cmd ), "changelevel %s\n", escaped1 );
 		}
 		else
 		{
-			Q_snprintf( cmd, sizeof( cmd ), "changelevel2 %s %s\n", s1, s2 );
+			char escaped2[ 256 ];
+			if ( !Cbuf_EscapeCommandArg( s2, escaped2, sizeof( escaped2 ) ) )
+			{
+				Warning( "Illegal map name in ChangeLevel\n" );
+				return;
+			}
+			nLen = Q_snprintf( cmd, sizeof( cmd ), "changelevel2 %s %s\n", escaped1, escaped2 );
 		}
-		
+		if ( nLen < 0 || nLen >= (int)sizeof( cmd ) )
+		{
+			Warning( "Paramter overflow in ChangeLevel\n" );
+			return;
+		}
 		Cbuf_AddText( CBUF_SERVER, cmd );
 	}
 	

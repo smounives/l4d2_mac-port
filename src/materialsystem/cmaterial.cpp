@@ -17,7 +17,11 @@
 #include "materialsystem/imaterialproxyfactory.h"
 #include "ihardwareconfiginternal.h"
 #include "utlsymbol.h"
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include "filesystem.h"
 #include <keyvalues.h>
 #include "mempool.h"

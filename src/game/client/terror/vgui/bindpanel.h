@@ -54,6 +54,10 @@ private:
 
 	CPanelAnimationVar( vgui::HFont, m_hKeysFont, "font", "MenuSubTitle" );
 	CPanelAnimationVar( vgui::HFont, m_hButtonFont, "font", "InstructorButtons" );
+	CPanelAnimationVar( vgui::HFont, m_hButtonFontSC, "font", "InstructorButtonsSC" );
+	int m_nSCGlyphTexture;
+	int m_iLastSCOrigin;
+	bool m_bSteamController;
 	CPanelAnimationVar( float, m_fScale, "scale", "1.0" );
 	CPanelAnimationVarAliasType( int, m_iIconTall, "icontall", "25", "proportional_int" );
 

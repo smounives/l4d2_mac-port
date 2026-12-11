@@ -8,7 +8,11 @@
 #include "tier0/dbg.h"
 #include "tier1/utlvector.h"
 #include "tier0/vprof.h"
+#ifdef OSX
+#include <jpeglib.h>
+#else
 #include "jpeglib/jpeglib.h"
+#endif
 #include <setjmp.h>
 //#include "fileio.h"
 

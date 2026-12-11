@@ -195,6 +195,7 @@ namespace L4D_WEAPON_STATS
 		"pistol", // level 1 start
 		"smg",
 		"smg_silenced",
+		"smg_mp5",
 		"pumpshotgun",
 		"shotgun_chrome", // level 1 end
 
@@ -203,8 +204,11 @@ namespace L4D_WEAPON_STATS
 		"rifle",
 		"rifle_desert",
 		"rifle_ak47",
+		"rifle_sg552",
 		"hunting_rifle",
 		"sniper_military",
+		"sniper_awp",
+		"sniper_scout",
 		"pistol_magnum",
 		"grenade_launcher",
 		"rifle_m60",
@@ -224,7 +228,10 @@ namespace L4D_WEAPON_STATS
 		"katana",
 		"machete",
 		"tonfa",
-		"golfclub",	 // Melee weapons end
+		"golfclub",
+		"pitchfork",
+		"shovel",
+		"knife",	 // Melee weapons end
 
 		"incendiary_ammo", // Ammo type start
 		"explosive_ammo",  // Ammo type end

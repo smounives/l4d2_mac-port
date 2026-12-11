@@ -58,6 +58,12 @@ C_BaseEntity *C_BaseButton::GetGlowEntity( void )
 
 
 //--------------------------------------------------------------------------------------------------------
+IMPLEMENT_CLIENTCLASS_DT( C_ScriptBaseButton, DT_ScriptBaseButton, CScriptBaseButton )
+END_RECV_TABLE()
+
+
+
+//--------------------------------------------------------------------------------------------------------
 //
 //	CButtonTimed - func_button_timed
 //

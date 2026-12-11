@@ -19,6 +19,14 @@
 #include "filesystem.h"
 #include "filesystem/ixboxinstaller.h"
 
+#if defined( OSX ) && !defined( QUICKTIME_VIDEO ) && !defined( BINK_VIDEO )
+#include "materialsystem/imaterial.h"
+#include "materialsystem/imaterialvar.h"
+#include "materialsystem/itexture.h"
+#include "vtf/vtf.h"
+#include "mac_video_player.h"
+#endif
+
 #ifdef _X360
 	#include "xbox/xbox_launch.h"
 #endif // _X360
@@ -213,6 +221,10 @@ CL4DBasePanel::CL4DBasePanel(): BaseClass(0, "CL4DBasePanel"),
 	// Background movie
 	m_VideoHandle = s_InvalidVideoHandle;
 	m_pMovieMaterial = NULL;
+#if defined( OSX ) && !defined( QUICKTIME_VIDEO ) && !defined( BINK_VIDEO )
+	m_pMacVideoTexture = NULL;
+	m_pMacVideoRegenerator = NULL;
+#endif
 	m_flU0 = m_flV0 = m_flU1 = m_flV1 = 0.0f;
 	m_bMovieFailed = false;
 
@@ -309,6 +321,10 @@ CL4DFrame* CL4DBasePanel::OpenWindow(const WINDOW_TYPE & wt, CL4DFrame * caller,
 	{
 	case WT_PASSWORDENTRY:
 		setActiveWindow = false;
+		break;
+	case WT_GENERICWAITSCREEN:
+	case WT_GENERICCONFIRMATION:
+		hidePrevious = true;
 		break;
 	}
 
@@ -2242,6 +2258,37 @@ void CL4DBasePanel::DrawCopyStats()
 //-----------------------------------------------------------------------------
 // Returns true if menu background movie is valid
 //-----------------------------------------------------------------------------
+#if defined( OSX ) && !defined( QUICKTIME_VIDEO ) && !defined( BINK_VIDEO )
+void * const CL4DBasePanel::s_InvalidVideoHandle = NULL;
+
+class CMacBgVideoRegenerator : public ITextureRegenerator
+{
+public:
+	explicit CMacBgVideoRegenerator( MacBgVideoHandle hVideo ) : m_hVideo( hVideo ) {}
+
+	virtual void RegenerateTextureBits( ITexture *pTexture, IVTFTexture *pVTFTexture, Rect_t *pRect )
+	{
+		if ( !m_hVideo || !pVTFTexture )
+			return;
+		unsigned char *dst = pVTFTexture->ImageData( 0, 0, 0 );
+		int w = pVTFTexture->Width();
+		int h = pVTFTexture->Height();
+		int pitch = pVTFTexture->RowSizeInBytes( 0 );
+		if ( dst && w > 0 && h > 0 && pitch > 0 )
+		{
+			MacBgVideo_CopyFrameBGRA( m_hVideo, dst, pitch, w, h );
+		}
+	}
+
+	virtual void Release()
+	{
+		// Owned by CL4DBasePanel
+	}
+
+	MacBgVideoHandle m_hVideo;
+};
+#endif
+
 bool CL4DBasePanel::IsMenuBackgroundMovieValid( void )
 {
 	if ( !m_bMovieFailed && m_VideoHandle != s_InvalidVideoHandle )
@@ -2255,6 +2302,7 @@ bool CL4DBasePanel::IsMenuBackgroundMovieValid( void )
 //=============================================================================
 void CL4DBasePanel::CalculateMovieParameters( void )
 {
+#if defined ( QUICKTIME_VIDEO ) || defined ( BINK_VIDEO )
 	if ( m_VideoHandle == s_InvalidVideoHandle )
 		return;
 	
@@ -2285,6 +2333,38 @@ void CL4DBasePanel::CalculateMovieParameters( void )
 		m_flV0 = ( m_flV1 - flSpanScaled ) / 2.0f;
 		m_flV1 = m_flV0 + flSpanScaled;
 	}
+#elif defined ( OSX )
+	if ( m_VideoHandle == s_InvalidVideoHandle )
+		return;
+
+	m_flU0 = 0.0f;
+	m_flV0 = 0.0f;
+	m_flU1 = 1.0f;
+	m_flV1 = 1.0f;
+
+	int nWidth = 1280, nHeight = 720;
+	MacBgVideo_GetSize( m_VideoHandle, &nWidth, &nHeight );
+	if ( nWidth <= 0 || nHeight <= 0 )
+		return;
+
+	float flFrameRatio = ( (float) GetWide() / (float) GetTall() );
+	float flVideoRatio = ( (float) nWidth / (float) nHeight );
+
+	if ( flVideoRatio > flFrameRatio )
+	{
+		float flImageWidth = (float) GetTall() * flVideoRatio;
+		const float flSpanScaled = ( m_flU1 - m_flU0 ) * GetWide() / flImageWidth;
+		m_flU0 = ( m_flU1 - flSpanScaled ) / 2.0f;
+		m_flU1 = m_flU0 + flSpanScaled;
+	}
+	else if ( flVideoRatio < flFrameRatio )
+	{
+		float flImageHeight = (float) GetWide() * ( (float) nHeight / (float) nWidth );
+		const float flSpanScaled = ( m_flV1 - m_flV0 ) * GetTall() / flImageHeight;
+		m_flV0 = ( m_flV1 - flSpanScaled ) / 2.0f;
+		m_flV1 = m_flV0 + flSpanScaled;
+	}
+#endif
 }
 
 //=============================================================================
@@ -2294,7 +2374,135 @@ bool CL4DBasePanel::InitBackgroundMovie( void )
 	m_pVideoPlayer = g_pQuickTime;	
 #elif defined ( BINK_VIDEO )
 	m_pVideoPlayer = g_pBIK;
+#elif defined ( OSX )
+	static bool bDisplayOnce = true;
+	if ( bDisplayOnce )
+	{
+		engine->ClientCmd( "plugin_notify_non_valid" );
+		bDisplayOnce = false;
+	}
+	if ( m_bMovieFailed || m_ExitingFrameCount )
+	{
+		return false;
+	}
+	if ( CommandLine()->FindParm( "-nomenuvid" ) )
+	{
+		m_bMovieFailed = false;
+		return false;
+	}
+
+	static bool bFirstTime = true;
+	if ( bFirstTime )
+	{
+		m_iMovieTransitionImage = m_iBackgroundImageID;
+		bFirstTime = false;
+	}
+	else
+	{
+		m_iMovieTransitionImage = m_iFadeToBackgroundImageID;
+	}
+
+	IScheme *pScheme = vgui::scheme()->GetIScheme( m_UIScheme );
+	if ( pScheme == NULL )
+		return false;
+
+	if ( m_VideoHandle != s_InvalidVideoHandle )
+	{
+		ShutdownBackgroundMovie();
+	}
+
+	const char *pFilename;
+	char movieFilename[MAX_PATH];
+	pFilename = movieFilename;
+	engine->GetBackgroundMovie( movieFilename, sizeof( movieFilename ) );
+
+	char movRelPath[MAX_PATH];
+	V_strncpy( movRelPath, pFilename, sizeof( movRelPath ) );
+	V_SetExtension( movRelPath, ".mov", sizeof( movRelPath ) );
+
+	char fullPath[MAX_PATH];
+	fullPath[0] = '\0';
+	if ( !g_pFullFileSystem->RelativePathToFullPath( movRelPath, "GAME", fullPath, sizeof( fullPath ) ) )
+	{
+		pFilename = pScheme->GetResourceString( "BackgroundMovie" );
+		if ( pFilename && pFilename[0] )
+		{
+			V_strncpy( movRelPath, pFilename, sizeof( movRelPath ) );
+			V_SetExtension( movRelPath, ".mov", sizeof( movRelPath ) );
+			g_pFullFileSystem->RelativePathToFullPath( movRelPath, "GAME", fullPath, sizeof( fullPath ) );
+		}
+	}
+
+	if ( !fullPath[0] )
+	{
+		m_bMovieFailed = true;
+		return false;
+	}
+
+	m_VideoHandle = MacBgVideo_Open( fullPath );
+	if ( m_VideoHandle == s_InvalidVideoHandle )
+	{
+		m_bMovieFailed = true;
+		return false;
+	}
+
+	int nW = 1280, nH = 720;
+	MacBgVideo_GetSize( m_VideoHandle, &nW, &nH );
+
+	static unsigned int s_nMacBgVideoGen = 0;
+	++s_nMacBgVideoGen;
+	char texName[64];
+	char matName[64];
+	V_snprintf( texName, sizeof( texName ), "_mac_bg_video_%u", s_nMacBgVideoGen );
+	V_snprintf( matName, sizeof( matName ), "_mac_bg_video_mat_%u", s_nMacBgVideoGen );
+
+	m_pMacVideoTexture = materials->CreateProceduralTexture(
+		texName,
+		TEXTURE_GROUP_VGUI,
+		nW,
+		nH,
+		IMAGE_FORMAT_BGRA8888,
+		TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT | TEXTUREFLAGS_NOMIP | TEXTUREFLAGS_PROCEDURAL | TEXTUREFLAGS_SINGLECOPY | TEXTUREFLAGS_NOLOD );
+	if ( !m_pMacVideoTexture )
+	{
+		ShutdownBackgroundMovie();
+		m_bMovieFailed = true;
+		return false;
+	}
+
+	m_pMacVideoRegenerator = new CMacBgVideoRegenerator( m_VideoHandle );
+	m_pMacVideoTexture->SetTextureRegenerator( m_pMacVideoRegenerator );
+	m_pMacVideoTexture->Download();
+
+	KeyValues *pVMT = new KeyValues( "UnlitGeneric" );
+	pVMT->SetString( "$basetexture", texName );
+	pVMT->SetInt( "$nofog", 1 );
+	pVMT->SetInt( "$ignorez", 1 );
+	pVMT->SetInt( "$nocull", 1 );
+	pVMT->SetInt( "$no_fullbright", 1 );
+	m_pMovieMaterial = materials->CreateMaterial( matName, pVMT );
+	if ( !m_pMovieMaterial )
+	{
+		ShutdownBackgroundMovie();
+		m_bMovieFailed = true;
+		return false;
+	}
+
+	bool bFoundVar = false;
+	IMaterialVar *pBaseTexVar = m_pMovieMaterial->FindVar( "$basetexture", &bFoundVar, false );
+	if ( bFoundVar && pBaseTexVar )
+	{
+		pBaseTexVar->SetTextureValue( m_pMacVideoTexture );
+	}
+
+	CalculateMovieParameters();
+	return true;
+#else
+	m_bMovieFailed = true;
+	return false;
 #endif
+
+#if defined ( QUICKTIME_VIDEO ) || defined ( BINK_VIDEO )
 
 	static bool bDisplayOnce = true;
 	if ( bDisplayOnce )
@@ -2383,17 +2591,44 @@ bool CL4DBasePanel::InitBackgroundMovie( void )
 	CalculateMovieParameters();
 
 	return true;
+#endif
 }
 
 //=============================================================================
 void CL4DBasePanel::ShutdownBackgroundMovie( void )
 {
+#if defined ( QUICKTIME_VIDEO ) || defined ( BINK_VIDEO )
 	if ( m_VideoHandle != s_InvalidVideoHandle )
 	{
 		// FIXME: Make sure the m_pMaterial is actually destroyed at this point!
 		m_pVideoPlayer->DestroyMaterial( m_VideoHandle );
 		m_VideoHandle = s_InvalidVideoHandle;
 	}
+#elif defined ( OSX )
+	if ( m_pMovieMaterial )
+	{
+		m_pMovieMaterial->DecrementReferenceCount();
+		m_pMovieMaterial->DeleteIfUnreferenced();
+		m_pMovieMaterial = NULL;
+	}
+	if ( m_pMacVideoTexture )
+	{
+		m_pMacVideoTexture->SetTextureRegenerator( NULL );
+		m_pMacVideoTexture->DecrementReferenceCount();
+		m_pMacVideoTexture->DeleteIfUnreferenced();
+		m_pMacVideoTexture = NULL;
+	}
+	if ( m_pMacVideoRegenerator )
+	{
+		delete static_cast<CMacBgVideoRegenerator *>( m_pMacVideoRegenerator );
+		m_pMacVideoRegenerator = NULL;
+	}
+	if ( m_VideoHandle != s_InvalidVideoHandle )
+	{
+		MacBgVideo_Close( m_VideoHandle );
+		m_VideoHandle = s_InvalidVideoHandle;
+	}
+#endif
 
 	// allow a retry
 	m_bMovieFailed = false;
@@ -2404,6 +2639,10 @@ void CL4DBasePanel::ShutdownBackgroundMovie( void )
 //=============================================================================
 bool CL4DBasePanel::RenderBackgroundMovie( float *pflFadeDelta )
 {
+#if !defined ( QUICKTIME_VIDEO ) && !defined ( BINK_VIDEO ) && !defined ( OSX )
+	*pflFadeDelta = 1.0f;
+	return false;
+#else
 	// goes from [0..1]
 	// provided to the caller to track the movie fade in
 	// callers may have other overlay elements to sync
@@ -2443,6 +2682,7 @@ bool CL4DBasePanel::RenderBackgroundMovie( float *pflFadeDelta )
 	// We aren't really swapping here, but ReadyForSwap is a good way to throttle.
 	// We'd rather throttle this way so that we don't limit the overall frame rate of the system.
 
+#if defined ( QUICKTIME_VIDEO ) || defined ( BINK_VIDEO )
 	if ( m_pVideoPlayer->ReadyForSwap( m_VideoHandle ) )
 	{
 		if ( m_pVideoPlayer->Update( m_VideoHandle ) == false )
@@ -2452,9 +2692,30 @@ bool CL4DBasePanel::RenderBackgroundMovie( float *pflFadeDelta )
 			return false;
 		}
 	}
+#elif defined ( OSX )
+	if ( !m_VideoHandle || !m_pMacVideoTexture || !m_pMovieMaterial )
+		return false;
+	if ( m_pMacVideoTexture->IsError() || m_pMovieMaterial->IsErrorMaterial() )
+	{
+		ShutdownBackgroundMovie();
+		return false;
+	}
+	if ( MacBgVideo_HasNewFrame( m_VideoHandle ) )
+	{
+		m_pMacVideoTexture->Download();
+	}
+	if ( !MacBgVideo_HasDecodedFrame( m_VideoHandle ) )
+	{
+		return false;
+	}
+#endif
 
 	// Draw the polys to draw the movie out
 	CMatRenderContextPtr pRenderContext( materials );
+
+	pRenderContext->MatrixMode( MATERIAL_MODEL );
+	pRenderContext->PushMatrix();
+	pRenderContext->LoadIdentity();
 
 	pRenderContext->MatrixMode( MATERIAL_VIEW );
 	pRenderContext->PushMatrix();
@@ -2464,7 +2725,11 @@ bool CL4DBasePanel::RenderBackgroundMovie( float *pflFadeDelta )
 	pRenderContext->PushMatrix();
 	pRenderContext->LoadIdentity();
 
+#if defined ( QUICKTIME_VIDEO ) || defined ( BINK_VIDEO )
 	IMaterial *pMaterial = m_pVideoPlayer->GetMaterial( m_VideoHandle );
+#else
+	IMaterial *pMaterial = m_pMovieMaterial;
+#endif
 	pRenderContext->Bind( pMaterial, NULL );
 
 	CMeshBuilder meshBuilder;
@@ -2509,6 +2774,9 @@ bool CL4DBasePanel::RenderBackgroundMovie( float *pflFadeDelta )
 
 	meshBuilder.End();
 	pMesh->Draw();
+
+	pRenderContext->MatrixMode( MATERIAL_MODEL );
+	pRenderContext->PopMatrix();
 
 	pRenderContext->MatrixMode( MATERIAL_VIEW );
 	pRenderContext->PopMatrix();
@@ -2557,6 +2825,7 @@ bool CL4DBasePanel::RenderBackgroundMovie( float *pflFadeDelta )
 	}
 
 	return true;
+#endif
 }
 
 //=============================================================================

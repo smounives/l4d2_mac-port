@@ -95,7 +95,7 @@ public:
 
 	// Restricted weapons
 	bool AreCSWeaponsAllowed( void );
-	bool IsWeaponAllowedToExist( CSWeaponID weaponID );
+	bool IsWeaponAllowedToExist( CSWeaponID weaponID, bool bPrecache = false );
 	bool IsMeleeWeaponAllowedToExist( const char *pszMeleeName );
 	//void SetWeaponAllowed_Bat( bool bAllowed );
 	void SetWeaponAllowed_CSWeapon( bool bAllowed, CSWeaponAllowed weapon = CS_WEAPON_ALLOWED_NONE );

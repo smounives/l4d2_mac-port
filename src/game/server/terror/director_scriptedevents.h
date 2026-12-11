@@ -134,6 +134,7 @@ public:
 	int GetCurrentCustomFinaleStage( void ) const;
 	float GetTimeSpentInCurrentStage( void ) const;
 	int GetNumCustomFinaleStages( void ) const;
+	float GetCustomScriptedStageProgress( float flProgress );
 
 	void OnFinaleTriggerSpawned( void );
 	void OnSacrificeFinaleFailed( void );

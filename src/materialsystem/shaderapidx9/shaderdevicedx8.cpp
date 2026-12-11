@@ -138,7 +138,7 @@ CShaderDeviceMgrDx8::~CShaderDeviceMgrDx8()
 {
 }
 
-#ifdef OSX
+#if defined(OSX) && !defined(__aarch64__) && !defined(__arm64__) && !defined(TOGL_METAL)
 #include <Carbon/Carbon.h>
 #elif defined(LINUX)
 #endif
@@ -644,7 +644,7 @@ bool CShaderDeviceMgrDx8::ComputeCapsFromD3D( HardwareCaps_t *pCaps, int nAdapte
 		if ( pVendorID )
 		{
 			int nVendorID = V_atoi( pVendorID );	// use V_atoi for hex support
-			if ( pVendorID > 0 )
+			if ( nVendorID > 0 )
 			{
 				ident.VendorId = nVendorID;
 			}
@@ -1782,8 +1782,9 @@ void CShaderDeviceDx8::SetPresentParameters( void* hWnd, int nAdapter, const Sha
 	else
 	{
 		// windowed
-		// NJS: We are seeing a lot of time spent in present in some cases when this isn't set.
-		m_PresentParameters.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+		m_PresentParameters.PresentationInterval = ( !info.m_bWaitForVSync || CommandLine()->FindParm( "-forcenovsync" ) )
+			? D3DPRESENT_INTERVAL_IMMEDIATE
+			: D3DPRESENT_INTERVAL_ONE;
 		m_PresentParameters.BackBufferFormat = ImageLoader::ImageFormatToD3DFormat( backBufferFormat );
 		m_PresentParameters.BackBufferCount = 1; // Windowed, so only double buffer
 	}
@@ -3469,6 +3470,19 @@ void CShaderDeviceDx8::Present()
 #endif
 	{
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "!D3D9Present" );
+
+#if defined( DX_TO_GL_ABSTRACTION )
+		{
+			UINT desiredInterval = ( !ShaderUtil()->GetConfig().WaitForVSync() || CommandLine()->FindParm( "-forcenovsync" ) )
+				? D3DPRESENT_INTERVAL_IMMEDIATE
+				: D3DPRESENT_INTERVAL_ONE;
+			if ( m_PresentParameters.PresentationInterval != desiredInterval )
+			{
+				m_PresentParameters.PresentationInterval = desiredInterval;
+				Dx9Device()->SetRenderState( (D3DRENDERSTATETYPE)210, desiredInterval );
+			}
+		}
+#endif
 
 		if ( IsPC() && ( m_IsResizing || ( m_ViewHWnd != (VD3DHWND)m_hWnd ) ) )
 		{

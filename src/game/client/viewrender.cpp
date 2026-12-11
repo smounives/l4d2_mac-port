@@ -2658,6 +2658,7 @@ void CViewRender::RenderView( const CViewSetup &view, const CViewSetup &hudViewS
 	int slot = GET_ACTIVE_SPLITSCREEN_SLOT();
 
 	m_CurrentView = view;
+
 	if( g_pPhysics2 )
 	{
 		Vector vecViewForward, vecViewRight, vecViewUp; 

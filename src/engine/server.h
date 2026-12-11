@@ -151,6 +151,8 @@ public:
 
 	bool		IsHibernating() const;
 	void		UpdateHibernationState();
+	void		UpdateHibernationStateDeferred();
+	bool		m_bUpdateHibernationStateDeferred;
 
 private:
 

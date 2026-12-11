@@ -976,7 +976,7 @@ void DebugDrawLightmapAtCrossHair()
 	IMaterial *pMaterial;
 	int lightmapPageSize[2];
 
-	if( s_CrossHairSurfID <= 0 )
+	if( !IS_SURF_VALID( s_CrossHairSurfID ) )
 	{
 		return;
 	}

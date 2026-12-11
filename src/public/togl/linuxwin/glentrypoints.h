@@ -263,7 +263,11 @@ enum GLDriverProvider_t
 //  YOU LOOKED THEM UP. 99% of the time, this is not a problem, but
 //  that 1% is really hard to track down. Always access the GL
 //  through this class!
-class COpenGLEntryPoints
+#ifdef TOGL_DLL_EXPORT
+class DLL_CLASS_EXPORT COpenGLEntryPoints
+#else
+class DLL_CLASS_IMPORT COpenGLEntryPoints
+#endif
 {
 	COpenGLEntryPoints( const COpenGLEntryPoints & );
 	COpenGLEntryPoints &operator= ( const COpenGLEntryPoints & );

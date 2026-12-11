@@ -142,7 +142,7 @@ const char *CJob::GetPauseReasonDescription()
 	{
 		if ( k_EJobPauseReasonWaitingForLock == GetPauseReason() )
 		{
-			Q_snprintf( srgchPauseReason, k_cSmallBuff, "WOL: 0x%x", (unsigned int)m_pWaitingOnLock );
+			Q_snprintf( srgchPauseReason, k_cSmallBuff, "WOL: %p", (void *)m_pWaitingOnLock );
 			return srgchPauseReason;
 		}
 		else

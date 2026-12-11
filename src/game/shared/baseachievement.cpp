@@ -579,6 +579,18 @@ void CBaseAchievement::ClearAchievementData()
 }
 
 //-----------------------------------------------------------------------------
+// Purpose: get the localized display string for a specific component
+//-----------------------------------------------------------------------------
+const wchar_t *CBaseAchievement::GetComponentDisplayLocalizedString( int iComponent )
+{
+#ifdef CLIENT_DLL
+	return g_pVGuiLocalize->Find( GetComponentDisplayString( iComponent ) );
+#else
+	return NULL;
+#endif
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: get the localizable display string for a specific component
 //-----------------------------------------------------------------------------
 const char *CBaseAchievement::GetComponentDisplayString( int iComponent )

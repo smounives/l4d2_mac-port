@@ -1136,6 +1136,7 @@ ConVar sv_infected_scale_min( "sv_infected_scale_min", "1" ), sv_infected_scale_
 
 ConVar sv_infected_ceda_vomitjar_probability( "sv_infected_ceda_vomitjar_probability", "0.1", FCVAR_CHEAT );
 ConVar sv_infected_riot_control_tonfa_probability( "sv_infected_riot_control_tonfa_probability", "0.15", FCVAR_CHEAT );
+ConVar sv_infected_police_tonfa_probability( "sv_infected_police_tonfa_probability", "0.03", FCVAR_CHEAT );
 ConVar sv_fallen_survivor_health_multiplier( "sv_fallen_survivor_health_multiplier", "20.0", FCVAR_CHEAT );
 
 //----------------------------------------------------------------------------------------------------------
@@ -1327,6 +1328,13 @@ void Infected::Spawn( void )
 			m_nFallenFlags |= RIOT_CONTROL_FLAGS_TONFA;
 		}
 	}
+	else if ( GetGender() == GENDER_POLICE )
+	{
+		if ( random->RandomFloat( 0.0f, 1.0f ) < sv_infected_police_tonfa_probability.GetFloat() )
+		{
+			m_nFallenFlags |= RIOT_CONTROL_FLAGS_TONFA;
+		}
+	}
 	else if ( GetGender() == GENDER_JIMMY )
 	{
 		AddInfectedFlags( INFECTED_FLAG_UNDISTRACTABLE );
@@ -1362,6 +1370,9 @@ void Infected::Spawn( void )
 		for ( int i = 0; i < MAX_FALLEN_ITEMS; i++ )
 		{
 			if ( !TheDirector->GetChallengeMode()->AllowWeaponSpawn( gFallenAttachmentInfo[i].weaponID ) )
+				continue;
+
+			if ( !TheDirector->GetChallengeMode()->AllowFallenSurvivorItem( gFallenAttachmentInfo[i].weaponID ) )
 				continue;
 
 			switch( gFallenAttachmentInfo[i].weaponID )

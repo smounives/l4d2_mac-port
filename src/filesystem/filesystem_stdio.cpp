@@ -38,12 +38,14 @@ ASSERT_INVARIANT( SEEK_CUR == FILESYSTEM_SEEK_CURRENT );
 ASSERT_INVARIANT( SEEK_SET == FILESYSTEM_SEEK_HEAD );
 ASSERT_INVARIANT( SEEK_END == FILESYSTEM_SEEK_TAIL );
 
+#if !defined( _X360 ) && !defined( __aarch64__ ) && !defined( __arm64__ )
 #if __DARWIN_64_BIT_INO_T
 #error badness
 #endif
 
 #if _DARWIN_FEATURE_64_BIT_INODE
 #error additional badness
+#endif
 #endif
 //-----------------------------------------------------------------------------
 

@@ -1415,7 +1415,7 @@ int CStudioRender::CountDecalMeshesToDraw( int nCount, StudioArrayInstanceData_t
 		if ( handle == STUDIORENDER_DECAL_INVALID )
 			continue;
 
-		const DecalModelList_t& list = m_DecalList[(int)handle];
+		const DecalModelList_t& list = m_DecalList[(int)(intp)handle];
 		unsigned short mat = list.m_pLod[pCurInstance->m_nLOD].m_FirstMaterial;
 		for ( ; mat != m_DecalMaterial.InvalidIndex(); mat = m_DecalMaterial.Next(mat))
 		{
@@ -1461,7 +1461,7 @@ int CStudioRender::BuildSortedDecalRenderList( DecalRenderData_t *pDecalRenderDa
 		if ( handle == STUDIORENDER_DECAL_INVALID )
 			continue;
 
-		const DecalModelList_t& list = m_DecalList[(int)handle];
+		const DecalModelList_t& list = m_DecalList[(int)(intp)handle];
 		unsigned short mat = list.m_pLod[pCurInstance->m_nLOD].m_FirstMaterial;
 		for ( ; mat != m_DecalMaterial.InvalidIndex(); mat = m_DecalMaterial.Next(mat))
 		{

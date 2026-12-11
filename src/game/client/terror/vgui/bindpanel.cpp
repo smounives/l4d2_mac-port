@@ -1,5 +1,10 @@
 #include "cbase.h"
 #include "bindpanel.h"
+#include "hud.h"
+#include "VGuiMatSurface/IMatSystemSurface.h"
+#include "inputsystem/iinputsystem.h"
+#include "../common/steam_input_shim.h"
+#include "../common/steam_glyph_loader.h"
 #include <vgui/ilocalize.h>
 #include <vgui/isurface.h>
 #include <vgui/ivgui.h>
@@ -25,10 +30,18 @@ CBindPanel::CBindPanel(Panel *parent, const char *panelName) : BaseClass( parent
 	m_pBackground = NULL;
 	m_fScale = 1.0f;
 	m_fUpdateTime = 0;
+	m_nSCGlyphTexture = -1;
+	m_iLastSCOrigin = 0;
+	m_bSteamController = false;
 }
 
 CBindPanel::~CBindPanel()
 {
+	if ( m_nSCGlyphTexture > 0 && vgui::surface() )
+	{
+		vgui::surface()->DestroyTextureID( m_nSCGlyphTexture );
+		m_nSCGlyphTexture = -1;
+	}
 }
 
 void CBindPanel::OnThink( void )
@@ -71,15 +84,97 @@ void CBindPanel::SetBind( const char *szBind, int iSlot )
 void CBindPanel::UpdateKey()
 {
 	MEM_ALLOC_CREDIT();
-	const char *key = engine->Key_LookupBindingEx( *m_szBind == '+' ? m_szBind + 1 : m_szBind, m_iSlot );
-	if ( key )
+	int nSlot = vgui::ipanel()->GetMessageContextId( GetVPanel() );
+	ACTIVE_SPLITSCREEN_PLAYER_GUARD( nSlot );
+
+	m_bSteamController = false;
+	if ( g_pInputSystem->IsSteamControllerActive() )
 	{
-		Q_snprintf( m_szKey, sizeof( m_szKey ), "%s", key );
+		if ( ISteamInput006 *pSteamInput = GetSteamInputInterface() )
+		{
+			InputHandle_t hController = g_pInputSystem->GetActiveSteamInputHandle();
+			if ( hController == 0 && m_iSlot != -1 )
+			{
+				InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+				int nConnected = pSteamInput->GetConnectedControllers( handles );
+				if ( m_iSlot >= 0 && m_iSlot < nConnected )
+					hController = handles[m_iSlot];
+			}
+			if ( hController != 0 )
+			{
+				const char *pszAction = ( m_szBind[0] == '+' ) ? m_szBind + 1 : m_szBind;
+				InputDigitalActionHandle_t hAction = pSteamInput->GetDigitalActionHandle( pszAction );
+				if ( hAction != 0 )
+				{
+					int origins[STEAM_INPUT_MAX_ORIGINS] = { 0 };
+					InputActionSetHandle_t hSet = g_pInputSystem->GetActionSetHandle( GAME_ACTION_SET_GAMECONTROLS );
+					int nOrigins = pSteamInput->GetDigitalActionOrigins( hController, hSet, hAction, origins );
+					if ( nOrigins > 0 && origins[0] != 0 )
+					{
+						const char *pszOriginStr = pSteamInput->GetStringForActionOrigin( origins[0] );
+						Q_snprintf( m_szKey, sizeof( m_szKey ), "%s", pszOriginStr ? pszOriginStr : "" );
+						if ( m_iLastSCOrigin != origins[0] )
+						{
+							m_iLastSCOrigin = origins[0];
+							if ( m_nSCGlyphTexture > 0 )
+							{
+								vgui::surface()->DestroyTextureID( m_nSCGlyphTexture );
+								m_nSCGlyphTexture = -1;
+							}
+							int iDesiredSize = (int)( (float)ScreenWidth() * 0.03f * 0.85f );
+							int eSize = 0;
+							int iTargetResize = 32;
+							if ( iDesiredSize >= 33 )
+							{
+								if ( iDesiredSize < 129 )
+								{
+									iTargetResize = 128;
+									eSize = 1;
+								}
+								else
+								{
+									iTargetResize = 256;
+									eSize = 2;
+								}
+							}
+							const char *pszPngPath = pSteamInput->GetGlyphPNGForActionOrigin( origins[0], eSize, 0 );
+							CUtlMemory<unsigned char> rgba;
+							int imgW = 0, imgH = 0;
+							int nResize = ( iDesiredSize < iTargetResize ) ? iDesiredSize : 0;
+							if ( pszPngPath && LoadPNGAsRGBA( pszPngPath, nResize, rgba, imgW, imgH ) && g_pMatSystemSurface )
+							{
+								m_nSCGlyphTexture = vgui::surface()->CreateNewTextureID( true );
+								g_pMatSystemSurface->DrawSetTextureRGBAEx2( m_nSCGlyphTexture, rgba.Base(), imgW, imgH, IMAGE_FORMAT_RGBA8888, true );
+							}
+						}
+						m_bSteamController = true;
+						m_bController = true;
+					}
+				}
+			}
+		}
 	}
-	else
+
+	if ( !m_bSteamController )
 	{
-		Q_snprintf( m_szKey, sizeof( m_szKey ), "?" );
+		if ( m_nSCGlyphTexture > 0 )
+		{
+			vgui::surface()->DestroyTextureID( m_nSCGlyphTexture );
+			m_nSCGlyphTexture = -1;
+		}
+		m_iLastSCOrigin = 0;
+
+		const char *key = engine->Key_LookupBindingEx( *m_szBind == '+' ? m_szBind + 1 : m_szBind, m_iSlot );
+		if ( key )
+		{
+			Q_snprintf( m_szKey, sizeof( m_szKey ), "%s", key );
+		}
+		else
+		{
+			Q_snprintf( m_szKey, sizeof( m_szKey ), "?" );
+		}
 	}
+
 	if ( Q_stricmp( m_szKey, m_szLastKey ) )
 	{
 		Q_snprintf( m_szLastKey, sizeof( m_szLastKey ), "%s", m_szKey );
@@ -99,8 +194,13 @@ void CBindPanel::UpdateBackgroundImage()
 	m_fWidthScale = 1.0f;
 	m_bDrawKeyText = true;
 	Q_strcpy( m_szBackgroundTextureName, "icon_blank" );
+	m_bController = false;
 
-	if ( m_szKey[0] == '\0' )
+	if ( m_bSteamController )
+	{
+		m_bController = true;
+	}
+	else if ( m_szKey[0] == '\0' )
 	{
 		if ( IsX360() )
 		{
@@ -272,6 +372,18 @@ void CBindPanel::DrawBindingName()
 	int x = (iconWide>>1);
 	int y = ( m_iIconTall * m_fScale ) * 0.5f;
 
+	if ( m_bSteamController )
+	{
+		if ( m_nSCGlyphTexture > 0 )
+		{
+			int iSize = (int)( (float)ScreenWidth() * 0.03f * 0.85f );
+			vgui::surface()->DrawSetColor( 255, 255, 255, 255 );
+			vgui::surface()->DrawSetTexture( m_nSCGlyphTexture );
+			vgui::surface()->DrawTexturedRect( x - (iSize>>1), y - (iSize>>1), x + (iSize>>1), y + (iSize>>1) );
+		}
+		return;
+	}
+
 	if ( !m_bController && !IsConsole() )
 	{
 		// Draw the caption
@@ -306,8 +418,9 @@ void CBindPanel::DrawBindingName()
 		// Draw the caption
 		wchar	wszCaption[ 64 ];
 
-		vgui::surface()->DrawSetTextFont( m_hButtonFont );
-		int fontTall = vgui::surface()->GetFontTall( m_hButtonFont );
+		vgui::HFont hFont = g_pInputSystem->IsSteamControllerActive() ? m_hButtonFontSC : m_hButtonFont;
+		vgui::surface()->DrawSetTextFont( hFont );
+		int fontTall = vgui::surface()->GetFontTall( hFont );
 
 		char szBinding[ 256 ];
 
@@ -316,7 +429,7 @@ void CBindPanel::DrawBindingName()
 		g_pVGuiLocalize->ConstructString( wszCaption, sizeof( wszCaption ), g_pVGuiLocalize->Find( szBinding ), 0 );
 		g_pVGuiLocalize->ConvertUnicodeToANSI( wszCaption, szBinding, sizeof( szBinding ) );
 
-		int iWidth = GetScreenWidthForCaption( wszCaption, m_hButtonFont );
+		int iWidth = GetScreenWidthForCaption( wszCaption, hFont );
 
 		// Draw the button
 		vgui::surface()->DrawSetTextColor( 255,255,255, 255 );

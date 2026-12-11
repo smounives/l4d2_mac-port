@@ -41,9 +41,14 @@ extern IWorkshop *workshop;
 #endif // !NO_STEAM
 
 // use the JPEGLIB_USE_STDIO define so that we can read in jpeg's from outside the game directory tree.  For Spray Import.
+#ifdef OSX
+#include <stdio.h>
+#include <jpeglib.h>
+#else
 #define JPEGLIB_USE_STDIO
 #include "jpeglib/jpeglib.h"
 #undef JPEGLIB_USE_STDIO
+#endif
 #include <setjmp.h>
 #include "bitmap/tgawriter.h"
 #include "ivtex.h"
@@ -92,6 +97,8 @@ using namespace L4D360UI;
 #define TAG_STRING_ALL		""
 
 KeyValues *g_pPreloadedAddonListItemLayout = NULL;
+
+ConVar addons_hide_conflict_dialog( "addons_hide_conflict_dialog", "0", FCVAR_ARCHIVE );
 
 // static member
 bool L4D360UI::Addons::m_bDirty = false;
@@ -796,18 +803,111 @@ void Addons::UpdateElements()
 	SetControlVisible( "LblAuthor", bAddonsFound );
 	SetControlVisible( "LblDescription", bAddonsFound );
 	SetControlVisible( "ImgAddonIcon", bAddonsFound );
+
+	UpdateFooter( bWorkshopButtonVisible );
 }
 
 #endif // !NO_STEAM
 
-void Addons::UpdateFooter()
+void Addons::UpdateFooter( bool bShowWorkshop )
 {
+	if ( !m_bAddonItemsPopulated && m_bWarnedOfCollision )
+		return;
+
 	CL4DFooterPanel *footer = L4D360UI::CL4DBasePanel::GetSingleton().GetFooterPanel();
 	if ( footer )
 	{
-		footer->SetButtons( FB_BBUTTON, FF_AB_ONLY, false );
+		CL4DFooterPanel::FooterButtons_t buttons = FB_ABUTTON | FB_BBUTTON | FB_YBUTTON;
+		if ( bShowWorkshop )
+			buttons |= FB_XBUTTON;
+		footer->SetButtons( buttons, FF_CUSTOM_1, false );
+		footer->SetButtonText( FB_ABUTTON, "#L4D360UI_Modify" );
 		footer->SetButtonText( FB_BBUTTON, "#L4D360UI_Done" );
+		footer->SetButtonText( FB_YBUTTON, "#L4D360UI_ADDON_BROWSE_WORKSHOP" );
+		footer->SetButtonText( FB_XBUTTON, "#L4D360UI_ADDON_VISIT_WORKSHOP" );
 	}
+}
+
+void Addons::OnKeyCodeTyped( vgui::KeyCode code )
+{
+	if ( code == KEY_ESCAPE )
+	{
+		RefreshAddonsOnClose();
+	}
+	BaseClass::OnKeyCodeTyped( code );
+}
+
+void Addons::OnKeyCodePressed( vgui::KeyCode code )
+{
+	if ( code == KEY_ESCAPE )
+	{
+		RefreshAddonsOnClose();
+		BaseClass::OnKeyCodePressed( code );
+		return;
+	}
+
+	switch ( GetBaseButtonCode( code ) )
+	{
+	case KEY_XBUTTON_A:
+		if ( m_GplAddons )
+		{
+			if ( AddonListItem *pItem = dynamic_cast< AddonListItem* >( m_GplAddons->GetSelectedPanelItem() ) )
+			{
+				pItem->SetAddonEnabled( !pItem->GetAddonEnabled() );
+			}
+		}
+		return;
+#if !defined( NO_STEAM )
+	case KEY_XBUTTON_X:
+		if ( const AddonInfo *pAddonInfo = GetCurrentlySelectedAddonInfo() )
+		{
+			ViewAddOnInWorkshop( pAddonInfo->nWorkshopId );
+		}
+		return;
+	case KEY_XBUTTON_Y:
+		BrowseWorkshop();
+		return;
+#endif
+	}
+
+	BaseClass::OnKeyCodePressed( code );
+}
+
+void Addons::RefreshAddonsOnClose( void )
+{
+	char szAddonName[MAX_PATH];
+
+	// Save our current state
+	if ( m_pAddonList )
+	{
+		FOR_EACH_VEC( m_addonInfoList, idx )
+		{
+			// NOTE: We must force the backslash here regardless of platform because keyvalues interprets forward slashes in the key as a key->subkey directive -- jdw
+			AddonInfo &info = m_addonInfoList[idx];
+			V_strncpy( szAddonName, info.szDirectory, sizeof(szAddonName) );
+			V_FixSlashes( szAddonName, '\\' );
+			m_pAddonList->SetInt( szAddonName, info.bEnabled );
+		}
+
+		char szModPath[MAX_PATH];
+		char szAddOnListPath[MAX_PATH];
+
+		GetPrimaryModDirectory( szModPath, MAX_PATH );
+		V_snprintf( szAddOnListPath, sizeof( szAddOnListPath ), "%s%s", szModPath, ADDONLIST_FILENAME );
+		m_pAddonList->SaveToFile( g_pFullFileSystem, szAddOnListPath );
+	}
+
+	// Just mark the addons dirty, and the update commands will run when it's next safe to do so.
+	m_bDirty = true;
+
+	if ( m_pDoNotAskForAssociation )
+	{
+		m_pDoNotAskForAssociation->ApplyChanges();
+	}
+
+	// Reset this for next time
+	m_bWarnedOfCollision = false;
+	ClearEnabledStates();
 }
 
 
@@ -942,39 +1042,10 @@ void Addons::OnCommand(const char *command)
 {
 	if( V_strcmp( command, "Back" ) == 0 )
 	{
-		char szAddonName[MAX_PATH];
-
-		// Save our current state
-		FOR_EACH_VEC( m_addonInfoList, idx )
-		{
-			// NOTE: We must force the backslash here regardless of platform because keyvalues interprets forward slashes in the key as a key->subkey directive -- jdw
-			AddonInfo &info = m_addonInfoList[idx];
-			V_strncpy( szAddonName, info.szDirectory, sizeof(szAddonName) );
-			V_FixSlashes( szAddonName, '\\' );
-			m_pAddonList->SetInt( szAddonName, info.bEnabled );
-		}
-
-		char szModPath[MAX_PATH];
-		char szAddOnListPath[MAX_PATH];
-
-		GetPrimaryModDirectory( szModPath, MAX_PATH );
-		V_snprintf( szAddOnListPath, sizeof( szAddOnListPath ), "%s%s", szModPath, ADDONLIST_FILENAME );
-		m_pAddonList->SaveToFile( g_pFullFileSystem, szAddOnListPath );
-
-		// Just mark the addons dirty, and the update commands will run when it's next safe to do so.
-		m_bDirty = true;
-
-		if ( m_pDoNotAskForAssociation )
-		{
-			m_pDoNotAskForAssociation->ApplyChanges();
-		}
+		RefreshAddonsOnClose();
 
 		// Act as though 360 back button was pressed
 		OnKeyCodePressed( KEY_XBUTTON_B );
-		
-		// Reset this for next time
-		m_bWarnedOfCollision = false;
-		ClearEnabledStates();
 	}
 	else if ( V_strcmp( command, "InstallSupport" ) == 0 )
 	{
@@ -1051,8 +1122,8 @@ bool ViewAddOnInWorkshop( PublishedFileId_t nFileID )
 			return false;
 
 		char szDestURL[MAX_PATH];
-		const char *lpszDomanPrefix = ( eUniverse == k_EUniverseBeta ) ? "beta" : "www";
-		V_snprintf( szDestURL, ARRAYSIZE(szDestURL), "http://%s.steamcommunity.com/sharedfiles/filedetails/?id=%llu", lpszDomanPrefix, nFileID );
+		const char *lpszDomanPrefix = ( eUniverse == k_EUniverseBeta ) ? "beta." : "";
+		V_snprintf( szDestURL, ARRAYSIZE(szDestURL), "https://%ssteamcommunity.com/sharedfiles/filedetails/?id=%llu", lpszDomanPrefix, nFileID );
 
 		steamapicontext->SteamFriends()->ActivateGameOverlayToWebPage( szDestURL );
 
@@ -1081,8 +1152,8 @@ void Addons::BrowseWorkshop( void )
 			return;
 
 		char szDestURL[MAX_PATH];
-		const char *lpszDomanPrefix = ( eUniverse == k_EUniverseBeta ) ? "beta" : "www";
-		V_snprintf( szDestURL, ARRAYSIZE(szDestURL), "http://%s.steamcommunity.com/workshop/browse?appid=%d", lpszDomanPrefix, steamapicontext->SteamUtils()->GetAppID() );
+		const char *lpszDomanPrefix = ( eUniverse == k_EUniverseBeta ) ? "beta." : "";
+		V_snprintf( szDestURL, ARRAYSIZE(szDestURL), "https://%ssteamcommunity.com/workshop/browse?appid=%d", lpszDomanPrefix, steamapicontext->SteamUtils()->GetAppID() );
 
 		steamapicontext->SteamFriends()->ActivateGameOverlayToWebPage( szDestURL );
 	}	
@@ -1687,6 +1758,11 @@ void Addons::ValidateInstalledVPKs( bool bShowWarning )
 	mapWhitelist.Insert( "addoninfo.txt", 1 );
 	mapWhitelist.Insert( "addonimage.jpg", 1 );
 	mapWhitelist.Insert( "addonimage.vtf", 1 );
+	mapWhitelist.Insert( "sound/sound.cache", 1 );
+	mapWhitelist.Insert( "scripts/vscripts/mapspawn_addon.nut", 1 );
+	mapWhitelist.Insert( "scripts/vscripts/director_base_addon.nut", 1 );
+	mapWhitelist.Insert( "scripts/vscripts/scriptedmode_addon.nut", 1 );
+	mapWhitelist.Insert( "scripts/vscripts/response_testbed_addon.nut", 1 );
 	
 	CUtlMap< const char *, char >	mapExtWhitelist;
 	mapExtWhitelist.SetLessFunc( CaselessStringLessThan );

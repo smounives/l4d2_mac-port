@@ -114,7 +114,7 @@ static ConVar m_mousespeed( "m_mousespeed", "1", FCVAR_ARCHIVE, "Windows mouse a
 static ConVar m_mouseaccel1( "m_mouseaccel1", "0", FCVAR_ARCHIVE, "Windows mouse acceleration initial threshold (2x movement).", true, 0, false, 0.0f );
 static ConVar m_mouseaccel2( "m_mouseaccel2", "0", FCVAR_ARCHIVE, "Windows mouse acceleration secondary threshold (4x movement).", true, 0, false, 0.0f );
 
-#if defined( OSX )
+#if defined( OSX ) && !defined( USE_SDL )
 // On OSX, this needs to stick at 0.
 static ConVar m_rawinput( "m_rawinput", "0", FCVAR_ARCHIVE, "Raw Mouse input is unavailable on OSX", true, 0.0, true, 0.0);
 #else
@@ -702,6 +702,15 @@ void CInput::MouseMove( int nSlot, CUserCmd *cmd )
 
 		// Let the client mode at the mouse input before it's used
 		GetClientMode()->OverrideMouseInput( &mouse_x, &mouse_y );
+
+		if ( mouse_x != 0.0f || mouse_y != 0.0f )
+		{
+			static SplitScreenConVarRef s_cl_inputmode( "cl_inputmode" );
+			if ( s_cl_inputmode.IsValid() )
+			{
+				s_cl_inputmode.SetValue( nSlot, 0 );
+			}
+		}
 
 		// Add mouse X/Y movement to cmd
 		ApplyMouse( nSlot, viewangles, cmd, mouse_x, mouse_y );

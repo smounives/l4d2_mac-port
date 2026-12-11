@@ -270,7 +270,7 @@ float CPointScriptUseTarget::StopUse()
 	pPlayer->SetUseEntity( NULL );
 
 	m_hPlayerUsingMe = NULL;
-	m_ScriptScope.SetValue( "PlayerUsingMe", NULL );
+	m_ScriptScope.SetValue( "PlayerUsingMe", SCRIPT_VARIANT_NULL );
 	SetNextThink( TICK_NEVER_THINK );
 	return flTotalTimeUsed;
 }

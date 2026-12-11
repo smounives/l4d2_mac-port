@@ -140,6 +140,8 @@ void *GetModuleHandle(const char *name)
 static void *Sys_GetProcAddress( const char *pModuleName, const char *pName )
 {
 	HMODULE hModule = (HMODULE)GetModuleHandle( pModuleName );
+	if ( !hModule )
+		return NULL;
 #ifdef WIN32
 	return (void *)GetProcAddress( hModule, pName );
 #else
@@ -149,6 +151,8 @@ static void *Sys_GetProcAddress( const char *pModuleName, const char *pName )
 
 static void *Sys_GetProcAddress( HMODULE hModule, const char *pName )
 {
+	if ( !hModule )
+		return NULL;
 #ifdef WIN32
 	return (void *)GetProcAddress( hModule, pName );
 #else

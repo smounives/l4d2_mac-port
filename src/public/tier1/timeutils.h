@@ -22,6 +22,11 @@ enum RoundStyle_t
 };
 
 class DmeTime_t;
+class DmeFramerate_t;
+
+float GetFractionOfTimeBetween( DmeTime_t t, DmeTime_t start, DmeTime_t end, bool bClamp = false );
+float GetFractionOfTime( DmeTime_t t, DmeTime_t duration, bool bClamp = false );
+int FrameForTime( DmeTime_t t, DmeFramerate_t framerate );
 
 class DmeFramerate_t
 {
@@ -135,8 +140,8 @@ public:
 
 	// helper functions
 
-	friend float GetFractionOfTimeBetween( DmeTime_t t, DmeTime_t start, DmeTime_t end, bool bClamp = false );
-	friend float GetFractionOfTime( DmeTime_t t, DmeTime_t duration, bool bClamp = false );
+	friend float GetFractionOfTimeBetween( DmeTime_t t, DmeTime_t start, DmeTime_t end, bool bClamp );
+	friend float GetFractionOfTime( DmeTime_t t, DmeTime_t duration, bool bClamp );
 	friend int FrameForTime( DmeTime_t t, DmeFramerate_t framerate );
 
 

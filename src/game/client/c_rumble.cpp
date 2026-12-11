@@ -32,6 +32,7 @@ ConVar cl_rumblescale( "cl_rumblescale", "1.0", FCVAR_ARCHIVE | FCVAR_SS
 #endif
 					  , "Scale sensitivity of rumble effects (0 to 1.0)" ); 
 ConVar cl_debugrumble( "cl_debugrumble", "0", FCVAR_ARCHIVE, "Turn on rumble debugging spew" );
+ConVar joy_vibration( "joy_vibration", "1", FCVAR_ARCHIVE | FCVAR_SS | FCVAR_RELEASE, "Controller vibration." );
 
 #define MAX_RUMBLE_CHANNELS 3	// Max concurrent rumble effects per player
 #define NUM_WAVE_SAMPLES 30		// Effects play at 10hz
@@ -959,14 +960,14 @@ void CRumbleEffects::UpdateEffects( int userID, float curtime )
 	fLeftMotor *= cl_rumblescale.GetFloat();
 	fRightMotor *= cl_rumblescale.GetFloat();
 
-	if( engine->IsPaused() )
+	if ( engine->IsPaused() || !joy_vibration.GetBool() )
 	{
-		// Send nothing when paused.
+		// Send nothing when paused or vibration disabled.
 		fLeftMotor = 0.0f;
 		fRightMotor = 0.0f;
 	}
 
-	inputsystem->SetRumble( fLeftMotor, fRightMotor, userID );
+	inputsystem->SetRumble( fLeftMotor, fRightMotor, userID, engine->IsSplitScreenActive() );
 }
 
 //---------------------------------------------------------

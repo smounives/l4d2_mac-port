@@ -65,9 +65,14 @@ BaseClass(parent, panelName)
 	m_drpGameInstructor = NULL;
 	m_drpAllowFreeLook = NULL;
 	m_drpSpraypaint = NULL;
+	m_drpAllowPlayerSprays = NULL;
 	m_btnBrowseSpraypaint = NULL;
 	m_pSprayLogo = NULL;
 	m_drpGore = NULL;
+
+	m_sldFOV = NULL;
+	m_btnFOVCurrentValue = NULL;
+	m_flCurrentFOV = 0.0f;
 
 	m_btnCancel = NULL;
 
@@ -196,6 +201,18 @@ void Multiplayer::Activate()
 		m_ActiveControl = m_drpAllowLanGames;
 	}
 
+	if ( m_drpAllowPlayerSprays )
+	{
+		CGameUIConVarRef cl_playerspraydisable( "cl_playerspraydisable" );
+		m_drpAllowPlayerSprays->SetCurrentSelection( CFmtStr( "MpPlayerSprays%sabled", cl_playerspraydisable.GetBool() ? "Dis" : "En" ) );
+
+		FlyoutMenu *pFlyout = m_drpAllowPlayerSprays->GetCurrentFlyout();
+		if ( pFlyout )
+		{
+			pFlyout->SetListener( this );
+		}
+	}
+
 	if ( m_drpGore )
 	{
 		CGameUIConVarRef z_wound_client_disabled ( "z_wound_client_disabled" );
@@ -296,10 +313,37 @@ void Multiplayer::OnThink()
 		needsActivate = true;
 	}
 
+	if ( !m_drpAllowPlayerSprays )
+	{
+		m_drpAllowPlayerSprays = dynamic_cast< DropDownMenu* >( FindChildByName( "DrpAllowPlayerSprays" ) );
+		needsActivate = true;
+	}
+
 	if ( !m_drpGore )
 	{
 		m_drpGore = dynamic_cast< DropDownMenu* >( FindChildByName( "DrpGore" ) );
 		needsActivate = true;
+	}
+
+	if ( !m_sldFOV )
+	{
+		m_sldFOV = dynamic_cast< SliderControl* >( FindChildByName( "SldFOV" ) );
+		if ( m_sldFOV )
+		{
+			m_btnFOVCurrentValue = dynamic_cast< L4D360HybridButton* >( m_sldFOV->FindChildByName( "BtnFOVCurrentValue" ) );
+		}
+		needsActivate = true;
+	}
+
+	if ( m_btnFOVCurrentValue )
+	{
+		static CGameUIConVarRef fov_desired( "fov_desired" );
+		float flFOV = fov_desired.GetFloat();
+		if ( flFOV != m_flCurrentFOV )
+		{
+			m_flCurrentFOV = flFOV;
+			m_btnFOVCurrentValue->SetText( VarArgs( "%d", (int)flFOV ) );
+		}
 	}
 
 	if ( needsActivate )
@@ -363,6 +407,11 @@ void Multiplayer::OnCommand(const char *command)
 	{
 		CGameUIConVarRef net_allow_multicast( "net_allow_multicast" );
 		net_allow_multicast.SetValue( !Q_stricmp( sz, "Enabled" ) );
+	}
+	else if ( char const *sz = StringAfterPrefix( command, "MpPlayerSprays" ) )
+	{
+		CGameUIConVarRef cl_playerspraydisable( "cl_playerspraydisable" );
+		cl_playerspraydisable.SetValue( !Q_stricmp( sz, "Disabled" ) );
 	}
 
 	else if ( StringHasPrefix( command, "_spraypaint" ) )

@@ -58,6 +58,8 @@
 #include "vgui_controls/menu.h"
 #include "vgui_controls/phandle.h"
 #include "tier3/tier3.h"
+#include "steamdeck.h"
+#include "vstdlib/ikeyvaluessystem.h"
 #include "tier0/vcrmode.h"
 #include "matsys_controls/matsyscontrols.h"
 #include "steam/steam_api.h"
@@ -189,6 +191,8 @@ void CGameUI::Initialize( CreateInterfaceFn factory )
 	SteamAPI_InitSafe();
 	steamapicontext->Init();
 #endif
+
+	KeyValuesSystem()->SetKeyValuesExpressionSymbol( "DECK", IsSteamDeck() );
 
 	CGameUIConVarRef var( "gameui_xbox" );
 	m_bIsConsoleUI = var.IsValid() && var.GetBool();

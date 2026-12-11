@@ -67,7 +67,7 @@ struct TOGL_CLASS IUnknown
 		#endif
 	};
 		
-	ULONG __stdcall	Release( int which=0, char *comment = NULL )
+	ULONG TOGLMETHODCALLTYPE Release( int which=0, char *comment = NULL )
 	{
 		Assert( which >= 0 );
 		Assert( which < 2 );
@@ -349,6 +349,14 @@ struct RenderTargetState_t
 
 	static inline bool LessFunc( const RenderTargetState_t &lhs, const RenderTargetState_t &rhs ) 
 	{
+#if defined(__LP64__) || defined(_WIN64) || defined(PLATFORM_64BITS)
+		for ( uint i = 0; i < 4; i++ )
+		{
+			if ( lhs.m_pRenderTargets[i] != rhs.m_pRenderTargets[i] )
+				return lhs.m_pRenderTargets[i] < rhs.m_pRenderTargets[i];
+		}
+		return lhs.m_pDepthStencil < rhs.m_pDepthStencil;
+#else
 		COMPILE_TIME_ASSERT( sizeof( lhs.m_pRenderTargets[0] ) == sizeof( uint32 ) );
 		uint64 lhs0 = reinterpret_cast<const uint64 *>(lhs.m_pRenderTargets)[0];
 		uint64 rhs0 = reinterpret_cast<const uint64 *>(rhs.m_pRenderTargets)[0];
@@ -366,6 +374,7 @@ struct RenderTargetState_t
 			}
 		}
 		return false;
+#endif
 	}
 
 	inline bool operator < ( const RenderTargetState_t &rhs ) const
@@ -705,9 +714,15 @@ private:
 #endif
 };
 
+#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS || defined(TOGL_METAL) || (defined(OSX) && (defined(__aarch64__) || defined(__arm64__)))
+#define TOGL_FORCE_NONINLINE 1
+#else
+#define TOGL_FORCE_NONINLINE 0
+#endif
+
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerState( DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value )
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetSamplerStateNonInline( Sampler, Type, Value );
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
@@ -765,7 +780,7 @@ FORCEINLINE void TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStates(
 	DWORD Sampler, DWORD AddressU, DWORD AddressV, DWORD AddressW,
 	DWORD MinFilter, DWORD MagFilter, DWORD MipFilter )
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	SetSamplerStatesNonInline( Sampler, AddressU, AddressV, AddressW, MinFilter, MagFilter, MipFilter );
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
@@ -779,7 +794,7 @@ FORCEINLINE void TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStates(
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetTexture(DWORD Stage,IDirect3DBaseTexture9* pTexture)
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetTextureNonInline( Stage, pTexture );
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
@@ -878,7 +893,7 @@ FORCEINLINE GLenum D3DStencilOpToGL( DWORD operation )
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetRenderStateInline( D3DRENDERSTATETYPE State, DWORD Value )
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetRenderState( State, Value );
 #else
 	TOGL_NULL_DEVICE_CHECK;
@@ -1152,7 +1167,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetRenderStateConstInli
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetIndices(IDirect3DIndexBuffer9* pIndexData)
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetIndicesNonInline( pIndexData );
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
@@ -1164,7 +1179,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetIndices(IDirect3DInd
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetStreamSource(UINT StreamNumber,IDirect3DVertexBuffer9* pStreamData,UINT OffsetInBytes,UINT Stride)
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetStreamSourceNonInline( StreamNumber, pStreamData, OffsetInBytes, Stride );
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
@@ -1201,7 +1216,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetStreamSource(UINT St
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetVertexShaderConstantF(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)	// groups of 4 floats!
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetVertexShaderConstantFNonInline( StartRegister, pConstantData, Vector4fCount );
 #else
 	TOGL_NULL_DEVICE_CHECK;
@@ -1213,7 +1228,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetVertexShaderConstant
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetVertexShaderConstantB(UINT StartRegister,CONST BOOL* pConstantData,UINT  BoolCount)
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetVertexShaderConstantBNonInline( StartRegister, pConstantData, BoolCount );
 #else
 	TOGL_NULL_DEVICE_CHECK;
@@ -1225,7 +1240,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetVertexShaderConstant
 
 FORCEINLINE HRESULT IDirect3DDevice9::SetVertexShaderConstantI(UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount)		// groups of 4 ints!
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetVertexShaderConstantINonInline( StartRegister, pConstantData, Vector4iCount );
 #else
 	TOGL_NULL_DEVICE_CHECK;
@@ -1237,7 +1252,7 @@ FORCEINLINE HRESULT IDirect3DDevice9::SetVertexShaderConstantI(UINT StartRegiste
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetPixelShaderConstantF(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetPixelShaderConstantFNonInline(StartRegister, pConstantData, Vector4fCount);
 #else
 	TOGL_NULL_DEVICE_CHECK;
@@ -1249,7 +1264,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetPixelShaderConstantF
 
 HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9* pShader)
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetVertexShaderNonInline(pShader);
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
@@ -1261,7 +1276,7 @@ HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9* pShader)
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetPixelShader(IDirect3DPixelShader9* pShader)
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetPixelShaderNonInline(pShader);
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
@@ -1273,7 +1288,7 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetPixelShader(IDirect3
 
 FORCEINLINE HRESULT IDirect3DDevice9::SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl)
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetVertexDeclarationNonInline(pDecl);
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
@@ -1284,7 +1299,7 @@ FORCEINLINE HRESULT IDirect3DDevice9::SetVertexDeclaration(IDirect3DVertexDeclar
 
 FORCEINLINE void IDirect3DDevice9::SetMaxUsedVertexShaderConstantsHint( uint nMaxReg )
 {
-#if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
+#if TOGL_FORCE_NONINLINE
 	return SetMaxUsedVertexShaderConstantsHintNonInline( nMaxReg );
 #else
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );

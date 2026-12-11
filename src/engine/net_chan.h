@@ -17,6 +17,7 @@
 #include <inetmessage.h>
 #include <filesystem.h>
 #include "utlvector.h"
+#include "utlmap.h"
 #include "utlbuffer.h"
 #include "const.h"
 #include "inetchannel.h"
@@ -281,6 +282,44 @@ private:
 	void	ChangeSplitUser( bf_write &out, int slot );
 public:
 
+	struct MessageProcessingStats_t
+	{
+		uint64	m_ullCpuUsec;
+		uint32	m_nCount;
+		uint32	m_nBytes;
+	};
+
+	class MapPerMessageProcessingStats_t : public CUtlMap<uint64, MessageProcessingStats_t, int>
+	{
+	public:
+		MapPerMessageProcessingStats_t() : CUtlMap<uint64, MessageProcessingStats_t, int>( 0, 0, DefLessFunc( uint64 ) ) {}
+		void AccumulateSingleEntry( uint64 key, const MessageProcessingStats_t &entry );
+		void DumpSocketProcessingStats( double dblWindowSeconds ) const;
+	};
+
+	struct SocketProcessingStats_t
+	{
+		double	m_dblStartTime;
+		uint32	m_nPackets;
+		uint64	m_ullCpuUsec;
+		uint32	m_nMessages;
+		uint32	m_nBytes;
+		MapPerMessageProcessingStats_t m_mapPerMessageStats;
+
+		SocketProcessingStats_t()
+		{
+			m_dblStartTime = 0.0;
+			m_nPackets = 0;
+			m_ullCpuUsec = 0;
+			m_nMessages = 0;
+			m_nBytes = 0;
+		}
+	};
+
+	void BeginSocketProcessingFrame();
+	void DumpSocketProcessingStats( const char *pszReason );
+	static bool IsValidFileForTransfer( const char *pFilename );
+
 	bool		m_bProcessingMessages;
 	bool		m_bShouldDelete;
 	bool		m_bStopProcessing;
@@ -379,6 +418,11 @@ public:
 
 
 	CUtlRBTree< SplitPlayer_t >		m_SplitPlayers;
+
+	CUtlVector< SocketProcessingStats_t * > m_arrRecentFrames;
+	CUtlVector< SocketProcessingStats_t * > m_arrPeakFrames;
+	SocketProcessingStats_t m_TotalStats;
+	uint32 m_nCurPacketMessages;
 };
 
 

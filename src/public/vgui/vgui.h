@@ -6,6 +6,7 @@
 //=============================================================================//
 
 #ifndef VGUI_H
+#include <stdint.h>
 #define VGUI_H
 
 #ifdef _WIN32
@@ -49,7 +50,7 @@ namespace vgui
 {
 // handle to an internal vgui panel
 // this is the only handle to a panel that is valid across dll boundaries
-typedef unsigned int VPANEL;
+typedef uintptr_t VPANEL;
 
 // handles to vgui objects
 // NULL values signify an invalid value

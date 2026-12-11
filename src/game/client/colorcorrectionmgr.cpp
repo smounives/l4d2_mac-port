@@ -57,7 +57,7 @@ ClientCCHandle_t CColorCorrectionMgr::AddColorCorrection( const char *pName, con
 		Warning("Cannot find color correction lookup file: '%s'\n", pFileName );
 	}
 
-	return (ClientCCHandle_t)ccHandle;
+	return (ClientCCHandle_t)(uintp)ccHandle;
 }
 
 void CColorCorrectionMgr::RemoveColorCorrection( ClientCCHandle_t h )
@@ -65,7 +65,7 @@ void CColorCorrectionMgr::RemoveColorCorrection( ClientCCHandle_t h )
 	if ( h != INVALID_CLIENT_CCHANDLE )
 	{
 		CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
-		ColorCorrectionHandle_t ccHandle = (ColorCorrectionHandle_t)h;
+		ColorCorrectionHandle_t ccHandle = (ColorCorrectionHandle_t)(uintp)h;
 		pRenderContext->RemoveLookup( ccHandle );
 	}
 }
@@ -140,7 +140,7 @@ void CColorCorrectionMgr::CommitColorCorrectionWeights()
 
 	for ( int i = 0; i < m_colorCorrectionWeights.Count(); i++ )
 	{
-		ColorCorrectionHandle_t ccHandle = reinterpret_cast<ColorCorrectionHandle_t>( m_colorCorrectionWeights[i].handle );
+		ColorCorrectionHandle_t ccHandle = (ColorCorrectionHandle_t)(uintp)( m_colorCorrectionWeights[i].handle );
 		float flWeight = m_colorCorrectionWeights[i].flWeight;
 		if ( !m_colorCorrectionWeights[i].bExclusive )
 		{
@@ -182,7 +182,7 @@ void CColorCorrectionMgr::SetResetable( ClientCCHandle_t h, bool bResetable )
 	if ( h != INVALID_CLIENT_CCHANDLE )
 	{
 		CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
-		ColorCorrectionHandle_t ccHandle = (ColorCorrectionHandle_t)h;
+		ColorCorrectionHandle_t ccHandle = (ColorCorrectionHandle_t)(uintp)h;
 		pRenderContext->SetResetable( ccHandle, bResetable );
 	}
 }

@@ -27,6 +27,7 @@ public:
 	int GetProgress() const;
 	bool GetCompleted() const;
 	int GetGamerScore() const;
+	void ToggleDetails();
 
 	// Inherited from IGenericPanelListItem
 	virtual bool IsLabel() { return false; }
@@ -36,6 +37,8 @@ protected:
 	void PerformLayout();
 	void Paint(void);
 	virtual void OnCommand( const char *command );
+	virtual void OnMessage( const KeyValues *params, vgui::VPANEL ifromPanel );
+	virtual void OnMousePressed( vgui::MouseCode code );
 
 	virtual void OnSizeChanged( int newWide, int newTall );
 
@@ -73,6 +76,7 @@ private:
 	CPanelAnimationVarAliasType( float, m_flDetailsRowHeight, "DetailsRowHeight", "0", "proportional_float" );
 
 	bool m_bShowingDetails;
+	bool m_bSelected;
 	int m_iOriginalTall;
 };
 
@@ -105,6 +109,7 @@ public:
 	void Activate();
 	void OnCommand(const char *command);
 	void OnKeyCodePressed(vgui::KeyCode code);
+	MESSAGE_FUNC_CHARPTR( OnItemSelected, "OnItemSelected", panelName );
 
 #ifdef _X360
 	virtual void NavigateTo();

@@ -10,9 +10,54 @@
 #include "filesystem.h"
 #include "filesystem_engine.h"
 #include "tier1/strtools.h"
+#include "tier0/threadtools.h"
+#include "utlvector.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
+
+static CThreadMutex s_SndIOHandleMutex;
+static CUtlVector<FileHandle_t> s_SndIOHandles;
+
+static int AllocSndIOHandle( FileHandle_t hFile )
+{
+	if ( hFile == FILESYSTEM_INVALID_HANDLE || !hFile )
+		return 0;
+	AUTO_LOCK( s_SndIOHandleMutex );
+	for ( int i = 0; i < s_SndIOHandles.Count(); ++i )
+	{
+		if ( s_SndIOHandles[i] == NULL )
+		{
+			s_SndIOHandles[i] = hFile;
+			return i + 1;
+		}
+	}
+	return s_SndIOHandles.AddToTail( hFile ) + 1;
+}
+
+static FileHandle_t LookupSndIOHandle( int file )
+{
+	if ( file <= 0 )
+		return NULL;
+	AUTO_LOCK( s_SndIOHandleMutex );
+	int idx = file - 1;
+	if ( !s_SndIOHandles.IsValidIndex( idx ) )
+		return NULL;
+	return s_SndIOHandles[idx];
+}
+
+static FileHandle_t ReleaseSndIOHandle( int file )
+{
+	if ( file <= 0 )
+		return NULL;
+	AUTO_LOCK( s_SndIOHandleMutex );
+	int idx = file - 1;
+	if ( !s_SndIOHandles.IsValidIndex( idx ) )
+		return NULL;
+	FileHandle_t hFile = s_SndIOHandles[idx];
+	s_SndIOHandles[idx] = NULL;
+	return hFile;
+}
 
 //-----------------------------------------------------------------------------
 // Purpose: Implements Audio IO on the engine's COMMON filesystem
@@ -62,47 +107,52 @@ int COM_IOReadBinary::open( const char *pFileName )
 
 	hFile = g_pFileSystem->Open( namebuffer, "rb", AUDIO_PATHID );
 
-	return (int)hFile;
+	return AllocSndIOHandle( hFile );
 }
 
 int COM_IOReadBinary::read( void *pOutput, int size, int file )
 {
-	if ( !file )
+	FileHandle_t hFile = LookupSndIOHandle( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFileSystem->Read( pOutput, size, (FileHandle_t)file );
+	return g_pFileSystem->Read( pOutput, size, hFile );
 }
 
 void COM_IOReadBinary::seek( int file, int pos )
 {
-	if ( !file )
+	FileHandle_t hFile = LookupSndIOHandle( file );
+	if ( !hFile )
 		return;
 
-	g_pFileSystem->Seek( (FileHandle_t)file, pos, FILESYSTEM_SEEK_HEAD );
+	g_pFileSystem->Seek( hFile, pos, FILESYSTEM_SEEK_HEAD );
 }
 
 unsigned int COM_IOReadBinary::tell( int file )
 {
-	if ( !file )
+	FileHandle_t hFile = LookupSndIOHandle( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFileSystem->Tell( (FileHandle_t)file );
+	return g_pFileSystem->Tell( hFile );
 }
 
 unsigned int COM_IOReadBinary::size( int file )
 {
-	if (!file)
+	FileHandle_t hFile = LookupSndIOHandle( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFileSystem->Size( (FileHandle_t)file );
+	return g_pFileSystem->Size( hFile );
 }
 
 void COM_IOReadBinary::close( int file )
 {
-	if (!file)
+	FileHandle_t hFile = ReleaseSndIOHandle( file );
+	if ( !hFile )
 		return;
 
-	g_pFileSystem->Close( (FileHandle_t)file );
+	g_pFileSystem->Close( hFile );
 }
 
 static COM_IOReadBinary io;

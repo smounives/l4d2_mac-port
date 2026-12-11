@@ -1316,7 +1316,7 @@ inline void CVertexBuilder::FastVertexSSE( const ModelVertexDX8_t &vertex )
 		movntps [edi + 16], xmm1
 		movntps [edi + 32], xmm2
 	}
-#elif defined(GNUC)
+#elif defined(GNUC) && ( defined(__i386__) || defined(__x86_64__) )
 	const char *pRead = (char *)&vertex;
 	char *pCurrPos = (char *)m_pCurrPosition;
 	__m128 m1 = _mm_load_ps( (float *)pRead );
@@ -1326,7 +1326,7 @@ inline void CVertexBuilder::FastVertexSSE( const ModelVertexDX8_t &vertex )
 	_mm_stream_ps( (float *)(pCurrPos + 16), m2 );
 	_mm_stream_ps( (float *)(pCurrPos + 32), m3 );
 #else
-	Error( "Implement CMeshBuilder::FastVertexSSE((dx8)" );
+	Q_memcpy( m_pCurrPosition, &vertex, sizeof( ModelVertexDX8_t ) );
 #endif
 
 	IncrementFloatPointer( m_pCurrPosition, m_VertexSize_Position );

@@ -230,20 +230,20 @@ T Max( T const &val1, T const &val2 )
 #endif
 
 
-#ifndef DONT_DEFINE_BOOL // Needed for Cocoa stuff to compile.
+#if !defined( DONT_DEFINE_BOOL ) && !defined( __OBJC__ ) // Needed for Cocoa / ObjC++ stuff to compile.
 typedef int BOOL;
 #endif
 typedef int qboolean;
+#ifdef POSIX
+#include <stdint.h>
+typedef uint32_t ULONG;
+#else
 typedef unsigned long ULONG;
+typedef unsigned int uintptr_t;
+#endif
 typedef unsigned char BYTE;
 typedef unsigned char byte;
 typedef unsigned short word;
-
-#ifndef POSIX
-typedef unsigned int uintptr_t;
-#else
-#include <stdint.h>
-#endif
 
 
 enum ThreeState_t
@@ -260,7 +260,7 @@ typedef __int32 vec_t_as_gpr; // a general purpose register type equal in size t
 
 
 template <typename T>
-inline T AlignValue( T val, unsigned alignment )
+inline T AlignValue( T val, uintptr_t alignment )
 {
 	return (T)( ( (uintptr_t)val + alignment - 1 ) & ~( alignment - 1 ) );
 }
@@ -279,30 +279,30 @@ inline T AlignValue( T val, unsigned alignment )
 
 #ifdef __cplusplus
 
-inline unsigned long& FloatBits( vec_t& f )
+inline ULONG& FloatBits( vec_t& f )
 {
-	return *reinterpret_cast<unsigned long*>((char*)(&f));
+	return *reinterpret_cast<ULONG*>((char*)(&f));
 }
 
 
-inline unsigned long const FloatBits( const vec_t &f )
+inline ULONG const FloatBits( const vec_t &f )
 {
 	union Convertor_t
 	{
 		vec_t f;
-		unsigned long ul;
+		ULONG ul;
 	}tmp;
 	tmp.f = f;
 	return tmp.ul;
 }
 
 
-inline vec_t BitsToFloat( unsigned long i )
+inline vec_t BitsToFloat( ULONG i )
 {
 	union Convertor_t
 	{
 		vec_t f;
-		unsigned long ul;
+		ULONG ul;
 	}tmp;
 	tmp.ul = i;
 	return tmp.f;
@@ -317,7 +317,7 @@ inline bool IsFinite( const vec_t &f )
 #endif
 }
 
-inline unsigned long FloatAbsBits( vec_t f )
+inline ULONG FloatAbsBits( vec_t f )
 {
 	return FloatBits(f) & 0x7FFFFFFF;
 }
@@ -361,7 +361,7 @@ inline float FloatNegate( vec_t f )
 }
 
 
-#define FLOAT32_NAN_BITS     (unsigned long)0x7FC00000	// not a number!
+#define FLOAT32_NAN_BITS     (ULONG)0x7FC00000	// not a number!
 #define FLOAT32_NAN          BitsToFloat( FLOAT32_NAN_BITS )
 
 #define VEC_T_NAN FLOAT32_NAN
@@ -486,7 +486,7 @@ protected:
 
 
 template< class DummyType >
-class CIntHandle32 : public CBaseIntHandle< unsigned long >
+class CIntHandle32 : public CBaseIntHandle< ULONG >
 {
 public:
 	inline			CIntHandle32() {}

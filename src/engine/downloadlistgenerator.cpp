@@ -644,6 +644,15 @@ void CDownloadListGenerator::ForceExactFile( const char *relativePathFileName, C
 	if ( !m_pStringTable )
 		return;
 
+	if ( consistency == CONSISTENCY_SIMPLE_MATERIAL )
+	{
+		// CClientState::ConsistencyCheck ignores CONSISTENCY_SIMPLE_MATERIAL (model materials
+		// are already validated under CONSISTENCY_BOUNDS), while CheckUpdatingSteamResources
+		// queues missing entries for UDP download, which permanently freezes official L4D2
+		// clients due to CClientState::FileReceived failing to override CBaseClientState.
+		return;
+	}
+
 	if ( consistency != CONSISTENCY_EXACT && consistency != CONSISTENCY_SIMPLE_MATERIAL )
 	{
 		consistency = CONSISTENCY_EXACT;

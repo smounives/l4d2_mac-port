@@ -19,7 +19,11 @@
 #define VA_RESERVE_FLAGS (MEM_RESERVE|MEM_LARGE_PAGES)
 #endif
 
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <algorithm>
 #include "tier0/dbg.h"
 #include "tier0/memalloc.h"

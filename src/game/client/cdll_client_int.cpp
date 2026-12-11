@@ -3243,6 +3243,12 @@ void CHLClient::OnDemoRecordStop()
 
 void CHLClient::OnDemoPlaybackStart( char const* pDemoBaseName )
 {
+#ifdef TERROR
+	if ( TerrorGameRules() )
+	{
+		TerrorGameRules()->OnDemoPlaybackStart();
+	}
+#endif
 }
 
 void CHLClient::OnDemoPlaybackStop()

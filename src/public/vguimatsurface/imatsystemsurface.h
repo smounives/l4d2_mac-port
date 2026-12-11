@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: An extra interface implemented by the material system 
 // implementation of vgui::ISurface
@@ -106,6 +106,8 @@ public:
 
 	// This one will not split lines at word boundaries, but it will look for \n and go to the next line 
 	virtual void DrawColoredTextMultiLine( vgui::HFont font, int x, int y, int r, int g, int b, int a, int nLineSpacing, char *fmt, ... ) = 0;
+
+	virtual void DrawSetTextureRGBAEx2( int id, const unsigned char *rgba, int wide, int tall, ImageFormat imageFormat, bool bFiltering ) = 0;
 };
 
 

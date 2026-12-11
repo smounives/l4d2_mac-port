@@ -125,6 +125,7 @@ public:
 	//
 	void OnCharacterVomitedUpon( CBaseCombatCharacter *victim );	// when a Survivor has been hit by Boomer Vomit
 	void RushVictim( CTerrorPlayer *pVictim, float fRange = 0.0f );
+	void RushVictimExact( CBaseCombatCharacter *pVictim, float fRange );
 	void StartAssault( void );
 
 private:

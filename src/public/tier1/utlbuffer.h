@@ -810,6 +810,8 @@ inline void *CUtlBuffer::GetPtr( )
 	void *p;
 #ifndef X64BITS
 	GetType( p, "%d" );
+#elif defined( POSIX )
+	GetType( p, "%lld" );
 #else
 	GetType( p, "%I64d" );
 #endif

@@ -20,6 +20,7 @@
 #include "effects/inferno.h"
 
 #include "particle_parse.h"
+#include "terrorgamerules.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -179,6 +180,15 @@ void Boomer::Precache( void )
 	PrecacheScriptSound( "BoomerZombie.Fall" );
 //	PrecacheScriptSound( "BoomerZombie.Alert" );
 	PrecacheScriptSound( "BoomerZombie.Warn" );
+
+	if ( KeyValues *pMap = CTerrorGameRules::GetMissionCurrentMap() )
+	{
+		const char *szVariant = pMap->GetString( "BoomerArmsVariant", "" );
+		if ( szVariant && szVariant[0] )
+		{
+			PrecacheModel( szVariant );
+		}
+	}
 }
 
 

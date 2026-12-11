@@ -44,7 +44,7 @@ CFontManager::CFontManager()
 	m_FontAmalgams.AddToTail();
 	m_Win32Fonts.EnsureCapacity( MAX_INITIAL_FONTS );
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 	FT_Error error = FT_Init_FreeType( &library ); 
 	if ( error )
 		Error( "Unable to initalize freetype library, is it installed?" );
@@ -76,7 +76,7 @@ CFontManager::~CFontManager()
 {
 	ClearAllFonts();
 	m_FontAmalgams.RemoveAll();
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 	FT_Done_FreeType( library );
 #endif
 }
@@ -352,7 +352,7 @@ font_t *CFontManager::CreateOrFindWin32Font(const char *windowsFontName, int tal
 		MEM_ALLOC_CREDIT();
 
 		i = m_Win32Fonts.AddToTail();
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 		int memSize = 0;
 		void *pchFontData = m_pFontDataHelper( windowsFontName, memSize, NULL );
 
@@ -641,7 +641,7 @@ const char *g_szValidAsianFonts[] = {
 #endif
 	NULL };
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 FallbackFont_t g_FallbackFonts[] =
 {
 	{ "DejaVu Sans", NULL, },
@@ -730,7 +730,7 @@ Win98ForeignFallbackFont_t g_Win98ForeignFallbackFonts[] =
 //-----------------------------------------------------------------------------
 const char *CFontManager::GetForeignFallbackFontName()
 {
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 	return "WenQuanYi Zen Hei";
 #else
 

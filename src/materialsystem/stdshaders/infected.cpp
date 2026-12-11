@@ -26,6 +26,9 @@ extern ConVar mat_fullbright;
 
 BEGIN_VS_SHADER( Infected, "Help for Infected" )
 	BEGIN_SHADER_PARAMS
+		SHADER_PARAM( DISABLEVARIATION, SHADER_PARAM_TYPE_BOOL, "1", "Allow diffuse variation, gradient mapping, blood pattern variation" )
+		SHADER_PARAM( BUMPMAP, SHADER_PARAM_TYPE_TEXTURE, "models/shadertest/shader1_normal", "bump map" )
+
 		SHADER_PARAM( PHONGTINT, SHADER_PARAM_TYPE_VEC3, "5.0", "Phong tint for local specular lights" )
 		SHADER_PARAM( PHONGFRESNELRANGES, SHADER_PARAM_TYPE_VEC3, "[0  0.5  1]", "Parameters for remapping fresnel output" )
 		SHADER_PARAM( PHONGBOOST, SHADER_PARAM_TYPE_FLOAT, "1.0", "Phong overbrightening factor (specular mask channel should be authored to account for this)" )
@@ -33,6 +36,7 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 		SHADER_PARAM( BLENDTINTBYBASEALPHA, SHADER_PARAM_TYPE_BOOL, "0", "Use the base alpha to blend in the $color modulation")
 
 		// Hack-tacular L4D only feature.  More shine where there is blood.
+		SHADER_PARAM( SHINYBLOOD, SHADER_PARAM_TYPE_BOOL, "0", "Enable shiny blood: Derive specmask from areas that are more red than others. Only when variation is disabled." )
 		SHADER_PARAM( SHINYBLOODEXPONENT, SHADER_PARAM_TYPE_FLOAT, "17.0", "HACK! Derive specmask from areas that are more red than others. Exponent for that math.")
 
 		SHADER_PARAM( ALLOWDIFFUSEMODULATION, SHADER_PARAM_TYPE_BOOL, "1", "Allow per-instance color modulation")
@@ -98,10 +102,17 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 		SET_FLAGS2( MATERIAL_VAR2_SUPPORTS_HW_SKINNING );
 		SET_FLAGS2( MATERIAL_VAR2_LIGHTING_VERTEX_LIT );
 
+		InitIntParam( DISABLEVARIATION, params, 0 );
+		if ( params[BUMPMAP]->IsDefined() && ( params[DISABLEVARIATION]->GetIntValue() != 0 ) && g_pConfig->UseBumpmapping() )
+		{
+			SET_FLAGS2( MATERIAL_VAR2_NEEDS_TANGENT_SPACES );
+		}
+
 		//InitFloatParam( PHONGEXPONENT, params, 5.0f );
 		InitVecParam( PHONGTINT, params, 1.0f, 1.0f, 1.0f );
 		InitVecParam( PHONGFRESNELRANGES, params, 0.0f, 0.5f, 1.0f );
 		InitFloatParam( PHONGBOOST, params, 1.0f );
+		InitIntParam( SHINYBLOOD, params, 0 );
 		InitFloatParam( SHINYBLOODEXPONENT, params, 13.0f );
 		InitIntParam( ALLOWDIFFUSEMODULATION, params, 1 );
 		InitIntParam( BLENDTINTBYBASEALPHA, params, 0 );
@@ -158,16 +169,22 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 	{
 		bool bDepthOnly = ( params[RTTSHADOWBUILD]->GetIntValue() != 0 );
 		bool bBurning = ( params[BURNING]->GetIntValue() != 0 );
+		bool bNoVariation = ( params[DISABLEVARIATION]->GetIntValue() != 0 );
+		bool bBump = bNoVariation && params[BUMPMAP]->IsDefined();
 
 		if ( !bDepthOnly )
 		{
 			LoadTexture( FLASHLIGHTTEXTURE, TEXTUREFLAGS_SRGB );
-			LoadTexture( BASETEXTURE ); // Not on this guy...this map contains masks etc
+			LoadTexture( BASETEXTURE, bNoVariation ? TEXTUREFLAGS_SRGB : 0 ); // Not on this guy...this map contains masks etc
 			LoadTexture( DETAIL );
 			LoadTexture( GRADIENTTEXTURE, TEXTUREFLAGS_SRGB );
 			if ( bBurning )
 			{
 				LoadTexture( BURNDETAILTEXTURE, TEXTUREFLAGS_SRGB );
+			}
+			if ( bBump )
+			{
+				LoadTexture( BUMPMAP );
 			}
 		}
 		LoadTexture( WOUNDCUTOUTTEXTURE );
@@ -184,15 +201,18 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 		CInfected_DX9_Context *pContextData = reinterpret_cast< CInfected_DX9_Context* >( *pContextDataPtr );
 
 		bool bDepthOnly = ( params[RTTSHADOWBUILD]->GetIntValue() != 0 );
+		bool bNoVariation = ( params[DISABLEVARIATION]->GetIntValue() != 0 ) && !bDepthOnly;
+		bool bBump = bNoVariation && params[BUMPMAP]->IsDefined() && g_pConfig->UseBumpmapping();
 		bool bHasFlashlight = UsingFlashlight( params ) && !bDepthOnly;
 		bool bHasSinglePassFlashlight = IsX360();
 		bool bHasFlashlightOnly = bHasFlashlight && !bHasSinglePassFlashlight;
-		bool bHasDetailTexture = params[DETAIL]->IsTexture();
+		bool bHasDetailTexture = params[DETAIL]->IsTexture() && !bDepthOnly;
 		bool bWounded = ( params[WOUNDED]->GetIntValue() != 0 );
 		bool bDebugEllipsoids = ( params[DEBUGELLIPSOIDS]->GetIntValue() != 0 );
-		bool bBurning = ( params[BURNING]->GetIntValue() != 0 );
-		bool bEyeGlow = ( params[EYEGLOW]->GetIntValue() != 0 );
-		bool bHalfLambert = IS_FLAG_SET( MATERIAL_VAR_HALFLAMBERT );
+		bool bBurning = ( params[BURNING]->GetIntValue() != 0 ) && !bNoVariation && !bDepthOnly;
+		bool bEyeGlow = ( params[EYEGLOW]->GetIntValue() != 0 ) && !bNoVariation && !bDepthOnly;
+		bool bShinyBlood = ( params[SHINYBLOOD]->GetIntValue() != 0 ) && bNoVariation;
+		bool bHalfLambert = IS_FLAG_SET( MATERIAL_VAR_HALFLAMBERT ) && !bDepthOnly;
 		bool bStaticProp = ( params[STATICPROP]->GetIntValue() != 0 );
 
 		SHADOW_STATE
@@ -293,7 +313,7 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 
 			// color gradient texture
 			pShaderShadow->EnableTexture( SHADER_SAMPLER5, true );
-			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER5, true );
+			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER5, !bBump );
 
 			pShaderShadow->EnableTexture( SHADER_SAMPLER6, true );
 			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER6, false );
@@ -352,6 +372,7 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 				SET_STATIC_VERTEX_SHADER_COMBO( DEPTHONLY, bDepthOnly );
 				SET_STATIC_VERTEX_SHADER_COMBO( HALFLAMBERT, bHalfLambert );
 				SET_STATIC_VERTEX_SHADER_COMBO( USE_STATIC_CONTROL_FLOW, bUseStaticControlFlow );
+				SET_STATIC_VERTEX_SHADER_COMBO( BUMP, 0 );
 				SET_STATIC_VERTEX_SHADER( infected_vs20 );
 #ifndef _X360
 				if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
@@ -368,6 +389,10 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 					SET_STATIC_PIXEL_SHADER_COMBO( BURNDETAILTEXTURE, bBurning );
 					SET_STATIC_PIXEL_SHADER_COMBO( EYEGLOW, bEyeGlow );
 					SET_STATIC_PIXEL_SHADER_COMBO( TRANSLUCENT, bIsTranslucent );
+					SET_STATIC_PIXEL_SHADER_COMBO( BUMP, 0 );
+					SET_STATIC_PIXEL_SHADER_COMBO( HALFLAMBERT, 0 );
+					SET_STATIC_PIXEL_SHADER_COMBO( DISABLEVARIATION, bNoVariation );
+					SET_STATIC_PIXEL_SHADER_COMBO( SHINYBLOOD, bShinyBlood );
 					SET_STATIC_PIXEL_SHADER( infected_ps20b );
 				}
 #ifndef _X360
@@ -382,6 +407,10 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 					SET_STATIC_PIXEL_SHADER_COMBO( DEPTHONLY, bDepthOnly );
 					SET_STATIC_PIXEL_SHADER_COMBO( BURNDETAILTEXTURE, bBurning );
 					SET_STATIC_PIXEL_SHADER_COMBO( TRANSLUCENT, bIsTranslucent );
+					SET_STATIC_PIXEL_SHADER_COMBO( BUMP, 0 );
+					SET_STATIC_PIXEL_SHADER_COMBO( HALFLAMBERT, 0 );
+					SET_STATIC_PIXEL_SHADER_COMBO( DISABLEVARIATION, bNoVariation );
+					SET_STATIC_PIXEL_SHADER_COMBO( SHINYBLOOD, bShinyBlood );
 					SET_STATIC_PIXEL_SHADER( infected_ps20 );
 				}
 #endif
@@ -393,6 +422,7 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 				SET_STATIC_VERTEX_SHADER_COMBO( WOUNDED, bWounded );
 				SET_STATIC_VERTEX_SHADER_COMBO( DEPTHONLY, bDepthOnly );
 				SET_STATIC_VERTEX_SHADER_COMBO( HALFLAMBERT, bHalfLambert );
+				SET_STATIC_VERTEX_SHADER_COMBO( BUMP, bBump );
 				SET_STATIC_VERTEX_SHADER( infected_vs30 );
 
 				bool bWorldNormal = ( ENABLE_FIXED_LIGHTING_OUTPUTNORMAL_AND_DEPTH == ( IS_FLAG2_SET( MATERIAL_VAR2_USE_GBUFFER0 ) + 2 * IS_FLAG2_SET( MATERIAL_VAR2_USE_GBUFFER1 )));
@@ -408,6 +438,10 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 				SET_STATIC_PIXEL_SHADER_COMBO( BURNDETAILTEXTURE, bBurning );
 				SET_STATIC_PIXEL_SHADER_COMBO( EYEGLOW, bEyeGlow );
 				SET_STATIC_PIXEL_SHADER_COMBO( TRANSLUCENT, bIsTranslucent );
+				SET_STATIC_PIXEL_SHADER_COMBO( BUMP, bBump );
+				SET_STATIC_PIXEL_SHADER_COMBO( HALFLAMBERT, bHalfLambert );
+				SET_STATIC_PIXEL_SHADER_COMBO( DISABLEVARIATION, bNoVariation );
+				SET_STATIC_PIXEL_SHADER_COMBO( SHINYBLOOD, bShinyBlood );
 				SET_STATIC_PIXEL_SHADER( infected_ps30 );
 			}
 #endif
@@ -481,7 +515,14 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 				}
 				else if ( !bDepthOnly )
 				{
-					pContextData->m_SemiStaticCmdsOut.BindTexture( this, SHADER_SAMPLER5, GRADIENTTEXTURE );
+					if ( bBump )
+					{
+						pContextData->m_SemiStaticCmdsOut.BindTexture( this, SHADER_SAMPLER5, BUMPMAP );
+					}
+					else if ( !bNoVariation )
+					{
+						pContextData->m_SemiStaticCmdsOut.BindTexture( this, SHADER_SAMPLER5, GRADIENTTEXTURE );
+					}
 				}
 
 				if ( bWounded )
@@ -611,6 +652,7 @@ BEGIN_VS_SHADER( Infected, "Help for Infected" )
 
 				// Get the tint parameter
 				params[PHONGTINT]->GetVecValue( vSpecularTint, 3 );
+				vSpecularTint[3] = params[SHINYBLOODEXPONENT]->GetFloatValue();
 				params[PHONGFRESNELRANGES]->GetVecValue( vFresnelRanges_SpecBoost, 3 );	// Grab optional Fresnel range parameters
 				vFresnelRanges_SpecBoost[3] = params[PHONGBOOST]->GetFloatValue();
 

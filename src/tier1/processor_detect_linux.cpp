@@ -11,8 +11,14 @@
 #include "tier0/memdbgon.h"
 
 
+#if defined(__i386__) || defined(__x86_64__)
+#if defined(__x86_64__)
+#define cpuid(in,a,b,c,d)												\
+	asm("mov %%rbx, %%rsi\n\t" "cpuid\n\t" "xchg %%rsi, %%rbx": "=a" (a), "=S" (b), "=c" (c), "=d" (d) : "a" (in));
+#else
 #define cpuid(in,a,b,c,d)												\
 	asm("pushl %%ebx\n\t" "cpuid\n\t" "movl %%ebx,%%esi\n\t" "pop %%ebx": "=a" (a), "=S" (b), "=c" (c), "=d" (d) : "a" (in));
+#endif
 
 bool CheckMMXTechnology(void)
 {
@@ -50,6 +56,12 @@ bool Check3DNowTechnology(void)
     }
     return false;
 }
+#else
+bool CheckMMXTechnology(void) { return false; }
+bool CheckSSETechnology(void) { return false; }
+bool CheckSSE2Technology(void) { return false; }
+bool Check3DNowTechnology(void) { return false; }
+#endif
 
 
 // Turn off memdbg macros (turned on up top) since this is included like a header

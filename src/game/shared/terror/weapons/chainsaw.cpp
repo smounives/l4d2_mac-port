@@ -304,6 +304,8 @@ void CChainsaw::UpdateOwnerAndViewmodel()
 //--------------------------------------------------------------------------------------------------------
 bool CChainsaw::Holster( CBaseCombatWeapon *pSwitchingTo )
 {
+	UpdateOwnerAndViewmodel();
+
 	if ( m_pPlayer != NULL )
 	{
 		//SendWeaponAnim( ACT_VM_CANCEL );
@@ -658,7 +660,7 @@ void CChainsaw::ItemPostFrame( void )
 						ForEachTerrorPlayer( tongueTest );
 						if ( ( tongueTest.m_tongue ) && ( tongueTest.m_flTongueDist < TongueBulletRadius.GetFloat() ) )
 						{
-							tongueTest.m_tongue->OnTongueShot( m_pPlayer, 100.0f, tongueTest.m_tonguePos, end - start );
+							tongueTest.m_tongue->OnTongueShot( m_pPlayer, 100.0f, DMG_CHAINSAW, tongueTest.m_tonguePos, end - start );
 						}
 					}
 				}
@@ -767,6 +769,8 @@ int	CChainsaw::ObjectCaps( void )
 
 bool CChainsaw::Simulate( void )
 {
+	UpdateOwnerAndViewmodel();
+
 	if ( chainsaw_debug.GetInt() == 1 )
 	{
 		if ( m_pPlayer )

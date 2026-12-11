@@ -17,9 +17,9 @@
 	#include <winsock.h>
 #elif defined(_X360)
 	// nothing to include for 360
-#elif defined(OSX)
+#elif defined(OSX) && !defined(USE_SDL)
 	#include <Carbon/Carbon.h>
-#elif defined(LINUX)
+#elif defined(LINUX) || defined(USE_SDL)
 	#include "tier0/dynfunction.h"
 #elif defined(_WIN32)
 	#include "tier0/dynfunction.h"
@@ -80,6 +80,10 @@
 
 #include "matchmaking/imatchframework.h"
 #include "tier2/tier2.h"
+
+#if defined( OSX )
+#include "mac_video_player.h"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -193,7 +197,7 @@ private:
 	WNDPROC			m_ChainedWindowProc;
 
 	RECT			m_rcLastRestoredClientRect;
-#elif OSX
+#elif defined(OSX) && !defined(USE_SDL)
 	WindowRef		m_hWindow;
 #elif USE_SDL
 	SDL_Window		*m_hWindow;
@@ -993,9 +997,9 @@ int CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     // return 0 if handled message, 1 if not
     return lRet;
 }
-#elif defined(OSX)
+#elif defined(OSX) && !defined(USE_SDL)
 
-#elif defined(LINUX)
+#elif defined(LINUX) || defined(USE_SDL)
 
 #elif defined(_WIN32)
 
@@ -1076,7 +1080,11 @@ bool CGame::CreateGameWindow( void )
 
 	if ( IsOpenGL() )
 	{
+#if defined( OSX )
+		V_strcat( windowName, " - Metal", sizeof( windowName ) );
+#else
 		V_strcat( windowName, " - OpenGL", sizeof( windowName ) );
+#endif
 	}
 
 #if PIX_ENABLE || defined( PIX_INSTRUMENTATION )
@@ -1206,7 +1214,7 @@ bool CGame::CreateGameWindow( void )
 #else
 	return true;
 #endif
-#elif OSX
+#elif defined(OSX) && !defined(USE_SDL)
 	bool windowed = videomode->IsWindowedMode();
 	int width = videomode->GetModeWidth();
 	int height = videomode->GetModeHeight();
@@ -1242,12 +1250,14 @@ bool CGame::CreateGameWindow( void )
 		return false;
 	}
 	
+#if !defined( OSX )
 	char localPath[ MAX_PATH ];
 	if ( g_pFileSystem->GetLocalPath( "resource/game-icon.bmp", localPath, sizeof(localPath) ) )
 	{
 		g_pFileSystem->GetLocalCopy( localPath );
 		g_pLauncherMgr->SetApplicationIcon( localPath );
 	}
+#endif
 	
 	SetMainWindow( ( HWND )g_pLauncherMgr->GetWindowRef() );
 
@@ -1308,9 +1318,9 @@ void CGame::SetGameWindow( void *hWnd )
 	m_bExternallySuppliedWindow = true;
 #if defined( WIN32 ) && !defined( USE_SDL )
 	SetMainWindow( (HWND)hWnd );
-#elif defined( OSX )
+#elif defined( OSX ) && !defined( USE_SDL )
 	SetUserFocusWindow( (WindowRef)hWnd );
-#elif defined( LINUX )
+#elif defined( LINUX ) || defined( USE_SDL )
 	SDL_RaiseWindow( (SDL_Window *)hWnd );
 #elif defined( _WIN32 )
 	SDL_RaiseWindow( (SDL_Window *)hWnd );
@@ -1451,10 +1461,12 @@ void CGame::PlayStartupVideos( void )
 #ifndef DEDICATED
 	// Wait for the mode to change and stabilized
 	// FIXME: There's really no way to know when this is completed, so we have to guess a time that will mostly be correct
+#if !defined( OSX )
 	if ( IsPC() && videomode->IsWindowedMode() == false )
 	{
 		ThreadSleep( 1000 );
 	}
+#endif
 
 	bool bEndGame = CommandLine()->CheckParm("-endgamevid") ? true : false;
 	bool bRecap = CommandLine()->CheckParm("-recapvid") ? true : false;	// FIXME: This is a temp addition until the movie playback is centralized -- jdw
@@ -1896,6 +1908,13 @@ void CGame::PlayVideoListAndWait( const char *szVideoFileList, bool bNeedHealthW
 	CUtlBuffer vidBuffer( 0, 0, CUtlBuffer::TEXT_BUFFER );
 	if ( !g_pFullFileSystem->ReadFile( szVideoFileList, "GAME", vidBuffer ) )
 	{
+#if defined( OSX )
+		if ( !Q_stricmp( szVideoFileList, "media/StartupVids.txt" ) )
+		{
+			PlayVideoAndWait( "media/valve.mov", bNeedHealthWarning );
+			PlayVideoAndWait( "media/l4d2_intro.mov", bNeedHealthWarning );
+		}
+#endif
 		return;
 	}
 
@@ -1960,7 +1979,7 @@ void CGame::PlayVideoListAndWait( const char *szVideoFileList, bool bNeedHealthW
 //-----------------------------------------------------------------------------
 void CGame::PlayVideoAndWait( const char *filename, bool bNeedHealthWarning )
 {
-#if !defined( NO_BINK ) && !defined( NO_QUICKTIME )
+#if !defined( NO_BINK ) && !defined( NO_QUICKTIME ) && ( defined( QUICKTIME_VIDEO ) || defined( BINK_VIDEO ) )
 	if ( !filename || !filename[0] )
 		return;
 
@@ -2201,6 +2220,33 @@ void CGame::PlayVideoAndWait( const char *filename, bool bNeedHealthWarning )
 
 	// Clean up VGUI work
 	delete pSubtitlePanel;
+#elif defined( OSX )
+	if ( !filename || !filename[0] )
+		return;
+	if ( Q_stristr( filename, "RATINGBOARD" ) )
+		return;
+
+	char movRelPath[MAX_PATH];
+	V_strncpy( movRelPath, filename, sizeof( movRelPath ) );
+	V_SetExtension( movRelPath, ".mov", sizeof( movRelPath ) );
+
+	char fullPath[MAX_PATH];
+	fullPath[0] = '\0';
+	if ( !g_pFullFileSystem->RelativePathToFullPath( movRelPath, "GAME", fullPath, sizeof( fullPath ) ) )
+	{
+		if ( !g_pFullFileSystem->RelativePathToFullPath( filename, "GAME", fullPath, sizeof( fullPath ) ) )
+			return;
+	}
+
+	SDL_Window *pWin = m_hWindow;
+	if ( !pWin && g_pLauncherMgr )
+	{
+		pWin = (SDL_Window *)g_pLauncherMgr->GetWindowRef();
+	}
+	if ( !pWin )
+		return;
+
+	MacVideo_PlayFullscreenAndWait( pWin, fullPath );
 #endif
 }
 
@@ -2317,7 +2363,7 @@ void** CGame::GetMainWindowAddress( void )
 {
 	return (void**)&m_hWindow;
 }
-#elif defined( OSX )
+#elif defined( OSX ) && !defined( USE_SDL )
 void** CGame::GetMainWindowAddress( void )
 {
 	m_hWindow = (WindowRef)g_pLauncherMgr->GetWindowRef();
@@ -2351,7 +2397,7 @@ void CGame::GetDesktopInfo( int &width, int &height, int &refreshrate )
 	width = m_iDesktopWidth;
 	height = m_iDesktopHeight;
 	refreshrate = m_iDesktopRefreshRate;
-#elif defined(OSX)
+#elif defined(OSX) && !defined(USE_SDL)
 	if ( m_iDesktopWidth == 0 )
 	{
 		CGDirectDisplayID mainDisplay = CGMainDisplayID();
@@ -2398,7 +2444,7 @@ void CGame::UpdateDesktopInformation( HWND hWnd )
 	m_iDesktopHeight = ::GetDeviceCaps(dc, VERTRES);
 	m_iDesktopRefreshRate = ::GetDeviceCaps(dc, VREFRESH);
 	::ReleaseDC( hWnd, dc );
-#elif defined(OSX)
+#elif defined(OSX) && !defined(USE_SDL)
 	CGDirectDisplayID mainDisplay = CGMainDisplayID();
 	CGDisplayModeRef displayMode = CGDisplayCopyDisplayMode(mainDisplay);
 	m_iDesktopWidth = (int)CGDisplayModeGetWidth(displayMode);
@@ -2430,7 +2476,7 @@ void CGame::UpdateDesktopInformation( WPARAM wParam, LPARAM lParam )
 
 void CGame::SetMainWindow( HWND window )
 {
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	m_hWindow = (WindowRef)window;
 #elif defined( WIN32 ) && !defined( USE_SDL )
 	m_hWindow = window;

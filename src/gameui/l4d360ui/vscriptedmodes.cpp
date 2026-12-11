@@ -249,6 +249,8 @@ ScriptedModes::ScriptedModes( Panel *parent, const char *panelName ):
 #if !defined( NO_STEAM )
 	m_PendingPreviewImageID = 0;
 #endif // !NO_STEAM
+
+	UpdateFooter( false );
 }
 
 //-----------------------------------------------------------------------------
@@ -473,6 +475,69 @@ void ScriptedModes::UpdateElements()
 
 	if ( m_btnSelect )
 		m_btnSelect->SetEnabled( bSelectButtonVisible && bModesFound );
+
+	UpdateFooter( bWorkshopButtonVisible );
+}
+
+void ScriptedModes::UpdateFooter( bool bShowWorkshop )
+{
+	CL4DFooterPanel *footer = L4D360UI::CL4DBasePanel::GetSingleton().GetFooterPanel();
+	if ( footer )
+	{
+		CL4DFooterPanel::FooterButtons_t buttons = FB_ABUTTON | FB_BBUTTON | FB_YBUTTON;
+		if ( bShowWorkshop )
+			buttons |= FB_XBUTTON;
+		footer->SetButtons( buttons, FF_CUSTOM_1, false );
+		footer->SetButtonText( FB_ABUTTON, "#L4D360UI_Select" );
+		footer->SetButtonText( FB_BBUTTON, "#L4D360UI_Done" );
+		footer->SetButtonText( FB_YBUTTON, "#L4D360UI_ADDON_BROWSE_WORKSHOP" );
+		footer->SetButtonText( FB_XBUTTON, "#L4D360UI_ADDON_VISIT_WORKSHOP" );
+	}
+}
+
+void ScriptedModes::BrowseWorkshop( void )
+{
+#if !defined( NO_STEAM )
+	if ( steamapicontext && steamapicontext->SteamUser() && steamapicontext->SteamUtils() && steamapicontext->SteamFriends() )
+	{
+		if ( steamapicontext->SteamUtils()->IsOverlayEnabled() )
+		{
+			EUniverse universe = steamapicontext->SteamUtils()->GetConnectedUniverse();
+			if ( universe != k_EUniverseInvalid )
+			{
+				const char *pszEnv = ( universe == k_EUniverseBeta ) ? "beta." : "";
+				char szURL[MAX_PATH];
+				V_snprintf( szURL, sizeof( szURL ), "https://%ssteamcommunity.com/workshop/browse?appid=%d", pszEnv, steamapicontext->SteamUtils()->GetAppID() );
+				steamapicontext->SteamFriends()->ActivateGameOverlayToWebPage( szURL );
+			}
+		}
+	}
+#endif
+}
+
+void ScriptedModes::OnKeyCodePressed( vgui::KeyCode code )
+{
+	switch ( GetBaseButtonCode( code ) )
+	{
+	case KEY_XBUTTON_A:
+	case KEY_ENTER:
+		Select();
+		BaseClass::OnKeyCodePressed( KEY_XBUTTON_B );
+		return;
+#if !defined( NO_STEAM )
+	case KEY_XBUTTON_X:
+		if ( const ModeInfo *pAddonInfo = GetCurrentlySelectedAddonInfo() )
+		{
+			ViewAddOnInWorkshop( pAddonInfo->nWorkshopId );
+		}
+		return;
+	case KEY_XBUTTON_Y:
+		BrowseWorkshop();
+		return;
+#endif
+	}
+
+	BaseClass::OnKeyCodePressed( code );
 }
 
 

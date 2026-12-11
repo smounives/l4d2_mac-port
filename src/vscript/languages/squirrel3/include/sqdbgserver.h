@@ -15,9 +15,18 @@ typedef int SOCKET;
 #define INVALID_SOCKET -1
 #define SOCKET_ERROR   -1
 #endif
+#ifdef type
+#pragma push_macro("type")
+#undef type
+#define SQDBGSERVER_RESTORE_TYPE_MACRO
+#endif
 #include <set>
 #include <string>
 #include <vector>
+#ifdef SQDBGSERVER_RESTORE_TYPE_MACRO
+#undef SQDBGSERVER_RESTORE_TYPE_MACRO
+#pragma pop_macro("type")
+#endif
 /*
 	see copyright notice in sqrdbg.h
 */

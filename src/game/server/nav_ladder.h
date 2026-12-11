@@ -33,9 +33,28 @@ public:
 
 		// set an ID for interactive editing - loads will overwrite this
 		m_id = m_nextID++;
+		m_hScriptInstance = NULL;
 	}
 
 	~CNavLadder();
+
+	DECLARE_ENT_SCRIPTDESC();
+	HSCRIPT GetScriptInstance( void );
+	void ClearScriptInstance( void ) { m_hScriptInstance = NULL; }
+
+	int ScriptGetID( void ) const { return (int)GetID(); }
+	void ScriptConnectTo( HSCRIPT hArea );
+	void ScriptDisconnect( HSCRIPT hArea );
+	bool ScriptIsConnected( HSCRIPT hArea, int dir ) const;
+	const Vector &ScriptGetBottomOrigin( void ) const { return m_bottom; }
+	const Vector &ScriptGetTopOrigin( void ) const { return m_top; }
+	HSCRIPT ScriptGetBottomArea( void ) const;
+	HSCRIPT ScriptGetTopArea( void ) const;
+	HSCRIPT ScriptGetLadderEntity( void ) const;
+	bool ScriptIsInUse( HSCRIPT hIgnore ) const;
+	float ScriptGetLength( void ) const { return m_length; }
+	float ScriptGetWidth( void ) const { return m_width; }
+	int ScriptGetDir( void ) const { return (int)GetDir(); }
 
 	void OnRoundRestart( void );			///< invoked when a game round restarts
 
@@ -115,8 +134,17 @@ private:
 
 	static unsigned int m_nextID;					///< used to allocate unique IDs
 	unsigned int m_id;								///< unique area ID
+	HSCRIPT m_hScriptInstance;
 };
 typedef CUtlVector< CNavLadder * > NavLadderVector;
+
+template <> ScriptClassDesc_t *GetScriptDesc<CNavLadder>( CNavLadder * );
+inline CNavLadder *ToNavLadder( HSCRIPT hLadder )
+{
+	if ( !hLadder || !g_pScriptVM )
+		return NULL;
+	return (CNavLadder *)g_pScriptVM->GetInstanceValue( hLadder, GetScriptDescForClass( CNavLadder ) );
+}
 
 
 //--------------------------------------------------------------------------------------------------------------

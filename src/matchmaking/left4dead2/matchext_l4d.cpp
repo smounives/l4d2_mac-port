@@ -488,6 +488,7 @@ void CMatchExtL4D::Initialize()
 	ParseMissionFromFile( "missions/campaign11.txt", true );
 	ParseMissionFromFile( "missions/campaign12.txt", true );
 	ParseMissionFromFile( "missions/campaign13.txt", true );
+	ParseMissionFromFile( "missions/campaign14.txt", true );
 	ParseMissionFromFile( "missions/credits.txt", true );
 
 	//

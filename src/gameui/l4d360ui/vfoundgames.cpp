@@ -38,6 +38,7 @@ ConVar ui_foundgames_spinner_time( "ui_foundgames_spinner_time", "1", FCVAR_DEVE
 ConVar ui_foundgames_update_time( "ui_foundgames_update_time", "1", FCVAR_DEVELOPMENTONLY );
 ConVar ui_foundgames_fake_content( "ui_foundgames_fake_content", "0", FCVAR_DEVELOPMENTONLY );
 ConVar ui_foundgames_fake_count( "ui_foundgames_fake_count", "0", FCVAR_DEVELOPMENTONLY );
+ConVar ui_foundgames_max_results( "ui_foundgames_max_results", "1000", FCVAR_RELEASE );
 
 void Demo_DisableButton( Button *pButton );
 
@@ -702,7 +703,16 @@ void FoundGameListItem::OnKeyCodePressed( KeyCode code )
 		CmdJoinGame();
 		break;
 	case KEY_XBUTTON_Y:
+#ifdef _X360
 		CmdViewGamercard();
+#else
+		if ( FGT_PLAYER == m_FullInfo.mInfoType && m_FullInfo.mFriendXUID )
+		{
+			char steamCmd[64];
+			Q_snprintf( steamCmd, sizeof( steamCmd ), "steamid/%llu", m_FullInfo.mFriendXUID );
+			CUIGameData::Get()->ExecuteOverlayCommand( steamCmd );
+		}
+#endif
 		break;
 
 	case KEY_XSTICK1_RIGHT:
@@ -1315,7 +1325,6 @@ void FoundGames::LoadLayout()
 
 void FoundGames::UpdateFooterButtons()
 {
-#ifdef _X360
 	CL4DFooterPanel *footer = L4D360UI::CL4DBasePanel::GetSingleton().GetFooterPanel();
 	if( footer )
 	{
@@ -1325,26 +1334,40 @@ void FoundGames::UpdateFooterButtons()
 		for( int slotCount = 0; slotCount < m_GplGames->GetPanelItemCount(); ++slotCount )
 		{
 			FoundGameListItem *listItem = static_cast< FoundGameListItem * >( m_GplGames->GetPanelItem( slotCount ) );
-			if ( listItem && listItem->HasFocus() &&
-				 FoundGameListItem::FGT_PLAYER == listItem->GetFullInfo().mInfoType )
+			if ( listItem && listItem->HasFocus() )
 			{
 				bNotSelectingListItem = false;
 
-				if ( listItem->GetFullInfo().mPing != FoundGameListItem::Info::GP_SYSTEMLINK ||
-					 listItem->GetFullInfo().mpGameDetails->GetUint64( "Player/xuidOnline", 0ull ) )
-				{			
-					bShouldShowGamerCard = AnyUserConnectedToLIVE();
-					break;
+				if ( FoundGameListItem::FGT_PLAYER == listItem->GetFullInfo().mInfoType )
+				{
+#ifdef _X360
+					if ( listItem->GetFullInfo().mPing != FoundGameListItem::Info::GP_SYSTEMLINK ||
+						 listItem->GetFullInfo().mpGameDetails->GetUint64( "Player/xuidOnline", 0ull ) )
+					{
+						bShouldShowGamerCard = AnyUserConnectedToLIVE();
+						break;
+					}
+#else
+					if ( listItem->GetFullInfo().mFriendXUID != 0 )
+					{
+						bShouldShowGamerCard = true;
+						break;
+					}
+#endif
 				}
 			}
 		}
 
-		footer->SetButtons( FB_ABUTTON | FB_BBUTTON | ( bShouldShowGamerCard ? FB_YBUTTON : FB_NONE ), FF_ABY_ONLY, false );
+		footer->SetButtons( FB_ABUTTON | FB_BBUTTON | ( CanCreateGame() ? FB_XBUTTON : FB_NONE ) | ( bShouldShowGamerCard ? FB_YBUTTON : FB_NONE ), bShouldShowGamerCard ? FF_CUSTOM_1 : FF_ABX_ONLY, false );
 		footer->SetButtonText( FB_BBUTTON, bNotSelectingListItem ? "#L4D360UI_Cancel" : "#L4D360UI_Back" );
 		footer->SetButtonText( FB_ABUTTON, "#L4D360UI_Select" );
+		footer->SetButtonText( FB_XBUTTON, "#L4D360UI_CreateAGame" );
+#ifdef _X360
 		footer->SetButtonText( FB_YBUTTON, "#L4D360UI_ViewGamerCard" );
-	}
+#else
+		footer->SetButtonText( FB_YBUTTON, "#L4D360UI_ViewSteamID" );
 #endif
+	}
 }
 
 

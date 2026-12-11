@@ -334,6 +334,7 @@ private:
 	void FreeAllocatedValue();
 	void AllocateValueBlock(int size);
 
+	bool ReadAsBinaryInternal( CUtlBuffer &buffer, int nStackDepth );
 	bool ReadAsBinaryPooledFormat( CUtlBuffer &buf, IBaseFileSystem *pFileSystem, unsigned int poolKey );
 
 	bool EvaluateConditional( const char *pStr );

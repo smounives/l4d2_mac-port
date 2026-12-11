@@ -115,6 +115,7 @@ public:
 
 	void ShowTransitionStatsIn( float flSeconds );
 	float GetViewModelFOV( void );
+	void RemoveFilesInPath( const char *pszPath ) const;
 
 	virtual int HudElementKeyInput( int down, ButtonCode_t keynum, const char *pszCurrentBinding );
 	virtual int HandleSpectatorKeyInput( int down, ButtonCode_t keynum, const char *pszCurrentBinding );

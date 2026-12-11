@@ -64,6 +64,7 @@ public:
 	void Activate();
 	void PaintBackground( void );
 	void OnCommand(const char *command);
+	virtual void OnKeyCodePressed( vgui::KeyCode code );
 	virtual void OnMessage(const KeyValues *params, vgui::VPANEL ifromPanel);
 	virtual void OnThink();
 	virtual void SetDataSettings( KeyValues *pSettings ) {};
@@ -93,6 +94,8 @@ private:
 	vgui::ImagePanel	*m_pPreviewSpinner;
 
 	void UpdateElements( void );
+	void UpdateFooter( bool bShowWorkshop = false );
+	void BrowseWorkshop( void );
 
 	struct ModeInfo
 	{

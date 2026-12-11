@@ -16,7 +16,7 @@
 #include <math.h>
 #include <stdlib.h>		// for rand(). we really need a library!
 #include <float.h>
-#if !defined( _X360 )
+#if !defined( _X360 ) && ( defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 ) )
 #include <xmmintrin.h>	// for sse
 #endif
 #include "basetypes.h"	// for vec_t, put this somewhere else?
@@ -150,8 +150,10 @@ public:
 	inline void Set( vec_t X, vec_t Y, vec_t Z, vec_t W );
 	inline void InitZero( void );
 
+#if defined( _X360 ) || defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 )
 	inline __m128 &AsM128() { return *(__m128*)&x; }
-	inline const __m128 &AsM128() const { return *(const __m128*)&x; } 
+	inline const __m128 &AsM128() const { return *(const __m128*)&x; }
+#endif
 
 private:
 	// No copy constructors allowed if we're in optimal mode
@@ -675,10 +677,12 @@ inline void Vector4DAligned::Set( vec_t X, vec_t Y, vec_t Z, vec_t W )
 
 inline void Vector4DAligned::InitZero( void )
 { 
-#if !defined( _X360 )
+#if defined( _X360 )
+	this->AsM128() = __vspltisw( 0 );
+#elif defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 )
 	this->AsM128() = _mm_set1_ps( 0.0f );
 #else
-	this->AsM128() = __vspltisw( 0 );
+	x = y = z = w = 0.0f;
 #endif
 	Assert( IsValid() );
 }
@@ -725,14 +729,14 @@ inline void Vector4DWeightMADSSE( vec_t w, Vector4DAligned const& vInA, Vector4D
 {
 	Assert( vInA.IsValid() && vInB.IsValid() && IsFinite(w) );
 
-#if !defined( _X360 )
+#if defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 )
 	// Replicate scalar float out to 4 components
 	__m128 packed = _mm_set1_ps( w );
 
 	// 4D SSE Vector MAD
 	vOutA.AsM128() = _mm_add_ps( vOutA.AsM128(), _mm_mul_ps( vInA.AsM128(), packed ) );
 	vOutB.AsM128() = _mm_add_ps( vOutB.AsM128(), _mm_mul_ps( vInB.AsM128(), packed ) );
-#else
+#elif defined( _X360 )
 	__vector4 temp;
 
 	temp = __lvlx( &w, 0 );
@@ -740,6 +744,16 @@ inline void Vector4DWeightMADSSE( vec_t w, Vector4DAligned const& vInA, Vector4D
 
 	vOutA.AsM128() = __vmaddfp( vInA.AsM128(), temp, vOutA.AsM128() );
 	vOutB.AsM128() = __vmaddfp( vInB.AsM128(), temp, vOutB.AsM128() );
+#else
+	vOutA.x += vInA.x * w;
+	vOutA.y += vInA.y * w;
+	vOutA.z += vInA.z * w;
+	vOutA.w += vInA.w * w;
+
+	vOutB.x += vInB.x * w;
+	vOutB.y += vInB.y * w;
+	vOutB.z += vInB.z * w;
+	vOutB.w += vInB.w * w;
 #endif
 }
 

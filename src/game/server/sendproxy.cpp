@@ -61,6 +61,10 @@ SendProp SendPropEHandle(
 	int sizeofVar,
 	SendVarProxyFn proxyFn )
 {
+	// LP64 parity: SENDINFO() passes sizeof(CBaseHandle) into `flags` (4 on 32-bit retail, 8 on 64-bit LP64).
+	if ( sizeof( CBaseHandle ) == 8 && flags == 8 )
+		flags = 4;
+
 	if ( proxyFn == SendProxy_EHandleToInt )
 		flags |= SPROP_DOESNT_SIGNAL_ENTITY_STATE_CHANGE;
 

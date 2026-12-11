@@ -13,8 +13,14 @@
 #include <tier0/platform.h>
 #include <errno.h>
 
+#if defined(__aarch64__) || defined(__arm64__)
+#define rdtsc(x) ((x) = Plat_Rdtsc())
+#elif defined(__x86_64__)
+#define rdtsc(x) do { uint32 lo, hi; __asm__ __volatile__ ("rdtsc" : "=a"(lo), "=d"(hi)); (x) = ((uint64)hi << 32) | lo; } while (0)
+#else
 #define rdtsc(x) \
 	__asm__ __volatile__ ("rdtsc" : "=A" (x))
+#endif
 
 class TimeVal
 {
@@ -47,6 +53,16 @@ static inline uint64 diff(uint64 v1, uint64 v2)
 // Mac
 uint64 GetCPUFreqFromPROC()
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	uint64 freq = 0;
+	__asm__ __volatile__ ( "mrs %0, cntfrq_el0" : "=r" (freq) );
+	if ( freq )
+		return freq;
+	size_t len = sizeof(freq);
+	if ( sysctlbyname( "hw.tbfrequency", &freq, &len, NULL, 0 ) == 0 && freq )
+		return freq;
+	return 24000000ULL;
+#else
 	int mib[2] = {CTL_HW, HW_CPU_FREQ};
 	uint64 frequency = 0;
 	size_t len = sizeof(frequency);
@@ -54,6 +70,7 @@ uint64 GetCPUFreqFromPROC()
 	if (sysctl(mib, 2, &frequency, &len, NULL, 0) == -1)
 		return 0;
 	return frequency;
+#endif
 }
 
 #else
@@ -95,6 +112,10 @@ uint64 GetCPUFreqFromPROC()
 
 uint64 CalculateCPUFreq()
 {
+#if defined(OSX) && ( defined(__aarch64__) || defined(__arm64__) )
+	// Plat_Rdtsc() uses cntvct_el0, whose tick rate is cntfrq_el0 / hw.tbfrequency.
+	return GetCPUFreqFromPROC();
+#endif
 #ifdef LINUX
 	char const *pFreq = getenv( "CPU_MHZ" );
 	if ( pFreq )

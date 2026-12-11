@@ -4818,7 +4818,8 @@ void COperationListPanel::SetSortColumn( int column )
 		bool bAllEnabled = true;
 		for ( int itemID = FirstItem(); itemID != InvalidItemID(); itemID = NextItem( itemID ) )
 		{
-			IColorOperation *pOp = (IColorOperation *)GetItemUserData( itemID );
+			KeyValues *kvOp = GetItem( itemID );
+			IColorOperation *pOp = kvOp ? (IColorOperation *)kvOp->GetPtr( "op_ptr" ) : NULL;
 			Assert( pOp );
 
 			if( !pOp->IsEnabled() )
@@ -4834,7 +4835,7 @@ void COperationListPanel::SetSortColumn( int column )
 			Assert( kv );
 			kv->SetInt( "image", (!bAllEnabled)?1:0 );
 
-			IColorOperation *pOp = (IColorOperation *)GetItemUserData( itemID );
+			IColorOperation *pOp = (IColorOperation *)kv->GetPtr( "op_ptr" );
 			Assert( pOp );
 			pOp->SetEnabled( !bAllEnabled );
 		}
@@ -4856,13 +4857,12 @@ void COperationListPanel::OnMousePressed( MouseCode code )
 		if( column==0 && row!=-1 )
 		{
 			int itemID = GetItemIDFromRow( row );
-			IColorOperation *pOp = (IColorOperation *)GetItemUserData( itemID );
+			KeyValues *kv = GetItem( itemID );
+			Assert( kv );
+			IColorOperation *pOp = (IColorOperation *)kv->GetPtr( "op_ptr" );
 			Assert( pOp );
 
 			bool bNewEnable = !pOp->IsEnabled();
-
-			KeyValues *kv = GetItem( itemID );
-			Assert( kv );
 			kv->SetInt( "image", (bNewEnable)?1:0 );
 
 			pOp->SetEnabled( bNewEnable );
@@ -4937,7 +4937,8 @@ void COperationListPanel::OnTextNewLine( KeyValues *data )
 
 	if( m_nEditItem!=-1 )
 	{
-		IColorOperation *pOp = (IColorOperation *)GetItemUserData( m_nEditItem );
+		KeyValues *kvOp = GetItem( m_nEditItem );
+		IColorOperation *pOp = kvOp ? (IColorOperation *)kvOp->GetPtr( "op_ptr" ) : NULL;
 		Assert( pOp );
 
 		pOp->SetName( newName );
@@ -5115,7 +5116,8 @@ void CColorOperationListPanel::OnSliderMoved( KeyValues *data )
 		int nSelectedItem = m_pOperationListPanel->GetSelectedItem( 0 );
 		if( nSelectedItem>=0 && m_pOperationListPanel->IsValidItemID( nSelectedItem ) )
 		{
-			IColorOperation *pOp = (IColorOperation *)m_pOperationListPanel->GetItemUserData( nSelectedItem );
+			KeyValues *kvOp = m_pOperationListPanel->GetItem( nSelectedItem );
+			IColorOperation *pOp = kvOp ? (IColorOperation *)kvOp->GetPtr( "op_ptr" ) : NULL;
 			Assert( pOp );
             pOp->SetBlendFactor( m_pBlendFactorSlider->GetValue() / 255.0f );
 
@@ -5394,7 +5396,8 @@ void CColorOperationListPanel::ResetSlider( )
 	int nSelectedItem = m_pOperationListPanel->GetSelectedItem( 0 );
 	if( nSelectedItem>=0 && nSelectedItem<m_pOperationListPanel->GetItemCount() )
 	{
-		IColorOperation *pOp = (IColorOperation *)m_pOperationListPanel->GetItemUserData( nSelectedItem );
+		KeyValues *kvOp = m_pOperationListPanel->GetItem( nSelectedItem );
+		IColorOperation *pOp = kvOp ? (IColorOperation *)kvOp->GetPtr( "op_ptr" ) : NULL;
 		float flBlend = pOp->GetBlendFactor();
 
         m_pBlendFactorSlider->SetValue( flBlend*255.0f );
@@ -5421,7 +5424,8 @@ void CColorOperationListPanel::PopulateList( )
 			KeyValues *kv = new KeyValues( "operation", "layer", op->GetName() );
 			kv->SetInt( "image", (op->IsEnabled())?1:0 );
 			
-			m_pOperationListPanel->AddItem( kv, (unsigned int)op, false, false );
+			kv->SetPtr( "op_ptr", op );
+			m_pOperationListPanel->AddItem( kv, (unsigned int)i, false, false );
 		}
 	}
 }

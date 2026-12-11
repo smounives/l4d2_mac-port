@@ -29,6 +29,28 @@ enum
 {
 	MAX_JOYSTICKS = MAX_SPLITSCREEN_CLIENTS,
 	MOUSE_BUTTON_COUNT = 5,
+	MAX_STEAM_CONTROLLERS = 8,
+};
+
+enum ESteamControllerPad
+{
+	k_ESteamControllerPad_Left = 0,
+	k_ESteamControllerPad_Right = 1,
+};
+
+enum EActiveInputType_t
+{
+	ACTIVE_INPUT_TYPE_NONE = 0,
+	ACTIVE_INPUT_TYPE_XINPUT = 1,
+	ACTIVE_INPUT_TYPE_STEAM_CONTROLLER = 2,
+};
+
+enum GameActionSet_t
+{
+	GAME_ACTION_SET_NONE = -1,
+	GAME_ACTION_SET_MENUCONTROLS = 0,
+	GAME_ACTION_SET_GAMECONTROLS = 1,
+	GAME_ACTION_SET_COUNT = 2,
 };
 
 enum JoystickAxis_t

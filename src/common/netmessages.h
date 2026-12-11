@@ -65,6 +65,38 @@ class IClientMessageHandler;
 	IClientMessageHandler *m_pMessageHandler;\
 	bool Process() { return m_pMessageHandler->Process##name( this ); }\
 		
+struct CNetMessageRatelimitPolicy
+{
+	CNetMessageRatelimitPolicy()
+	{
+		m_nTotalMessages = 0;
+		m_nTotalBytes = 0;
+		m_dblPrevBucketTime = 0.0;
+		m_nPrevBucketMessages = 0;
+		m_nPrevBucketBytes = 0;
+		m_dblCurBucketTime = 0.0;
+		m_nCurBucketMessages = 0;
+		m_nCurBucketBytes = 0;
+		m_bRateLimited = false;
+		m_dblWindowSeconds = 0.0;
+		m_nMaxMessagesPerWindow = 0;
+		m_nMaxBytesPerWindow = 0;
+	}
+
+	int		m_nTotalMessages;
+	int		m_nTotalBytes;
+	double	m_dblPrevBucketTime;
+	int		m_nPrevBucketMessages;
+	int		m_nPrevBucketBytes;
+	double	m_dblCurBucketTime;
+	int		m_nCurBucketMessages;
+	int		m_nCurBucketBytes;
+	bool	m_bRateLimited;
+	double	m_dblWindowSeconds;
+	int		m_nMaxMessagesPerWindow;
+	int		m_nMaxBytesPerWindow;
+};
+
 class CNetMessage : public INetMessage
 {
 public:
@@ -80,6 +112,8 @@ public:
 	virtual bool	IsReliable() const { return m_bReliable; };
 	virtual void    SetNetChannel(INetChannel * netchan) { m_NetChannel = netchan; }	
 	virtual bool	Process() { Assert( 0 ); return false; };	// no handler set
+	virtual bool	BIncomingMessageForProcessing( double dblNetTime, int nMessageSize, INetMessage *pMsg );
+	virtual void	SetRateLimitPolicy( const CNetMessageRatelimitPolicy &policy );
 
 public:
 	void *operator new( size_t stAllocateBlock );
@@ -90,6 +124,7 @@ public:
 protected:
 	bool				m_bReliable;	// true if message should be send reliable
 	INetChannel			*m_NetChannel;	// netchannel this message is from/for
+	CNetMessageRatelimitPolicy m_RatelimitPolicy;
 };
 
 

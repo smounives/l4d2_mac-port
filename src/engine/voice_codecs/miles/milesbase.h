@@ -11,6 +11,13 @@
 #pragma once
 #endif
 
+#if defined(OSX)
+
+extern void IncrementRefMiles();
+extern void DecrementRefMiles();
+
+#else
+
 // windows.h / platform.h conflicts
 #pragma warning(disable:4005)
 #pragma warning(disable:4201)		// nameless struct/union (mmssystem.h has this)
@@ -83,5 +90,7 @@ private:
 
 extern void IncrementRefMiles();
 extern void DecrementRefMiles();
+
+#endif // !OSX
 
 #endif // MILESBASE_H

@@ -13,6 +13,8 @@
 #include <vgui_controls/menu.h>
 #include <vgui_controls/messagebox.h>
 
+#ifdef ENABLE_CHROMEHTMLWINDOW
+
 #include <tier0/memdbgoff.h>
 #include <tier0/valve_minmax_off.h>
 #include "htmlmessages.pb.h"
@@ -2416,5 +2418,240 @@ void HTML::UpdateSizeAndScrollBars()
 
 	InvalidateLayout();
 }
+
+#else // !ENABLE_CHROMEHTMLWINDOW
+
+#include "html/ipainthtml.h"
+#include "html/ihtmlchrome.h"
+#include "html/ichromehtmlwrapper.h"
+#include "filesystem.h"
+#include "offlinemode.h"
+
+// memdbgon must be the last include file in a .cpp file
+#include "tier0/memdbgon.h"
+
+using namespace vgui;
+
+class HTMLInterior : public Panel
+{
+	DECLARE_CLASS_SIMPLE( HTMLInterior, Panel );
+public:
+	HTMLInterior( HTML *parent ) : BaseClass( parent, "HTMLInterior" )
+	{
+		m_pHTML = parent;
+		SetPaintBackgroundEnabled( false );
+		SetKeyBoardInputEnabled( false );
+		SetMouseInputEnabled( false );
+	}
+private:
+	HTML *m_pHTML;
+};
+
+class HTMLComboBoxHost : public vgui::EditablePanel
+{
+	DECLARE_CLASS_SIMPLE( HTMLComboBoxHost, EditablePanel );
+public:
+	HTMLComboBoxHost( HTML *parent, const char *panelName ) : EditablePanel( parent, panelName )
+	{
+		m_pParent = parent;
+		MakePopup( false );
+	}
+	~HTMLComboBoxHost() {}
+	virtual void PaintBackground() {}
+	virtual void OnMousePressed( MouseCode code ) { if ( m_pParent ) m_pParent->OnMousePressed( code ); }
+	virtual void OnMouseReleased( MouseCode code ) { if ( m_pParent ) m_pParent->OnMouseReleased( code ); }
+	virtual void OnCursorMoved( int x, int y ) {}
+	virtual void OnMouseDoublePressed( MouseCode code ) { if ( m_pParent ) m_pParent->OnMouseDoublePressed( code ); }
+	virtual void OnKeyTyped( wchar_t unichar ) { if ( m_pParent ) m_pParent->OnKeyTyped( unichar ); }
+	virtual void OnKeyCodeTyped( KeyCode code ) { if ( m_pParent ) m_pParent->OnKeyCodeTyped( code ); }
+	virtual void OnKeyCodeReleased( KeyCode code ) { if ( m_pParent ) m_pParent->OnKeyCodeReleased( code ); }
+	virtual void OnMouseWheeled( int delta ) { if ( m_pParent ) m_pParent->OnMouseWheeled( delta ); }
+	virtual void OnKillFocus()
+	{
+		if ( vgui::input()->GetFocus() != ( m_pParent ? m_pParent->GetVPanel() : 0 ) )
+		{
+			BaseClass::OnKillFocus();
+			if ( m_pParent ) m_pParent->HidePopup();
+		}
+	}
+	virtual void PerformLayout() {}
+private:
+	HTML *m_pParent;
+	CUtlVector<HTMLCommandBuffer_t *> m_vecPendingMessages;
+};
+
+HTML::CHTMLFindBar::CHTMLFindBar( HTML *parent ) : EditablePanel( parent, "FindBar" )
+{
+	m_pParent = parent;
+	m_bHidden = true;
+	m_pFindBar = new TextEntry( this, "FindEntry" );
+	m_pFindBar->AddActionSignalTarget( parent );
+	m_pFindBar->SendNewLine( true );
+	m_pFindCountLabel = new Label( this, "FindCount", "" );
+	m_pFindCountLabel->SetVisible( false );
+}
+
+void HTML::CHTMLFindBar::OnCommand( const char *pchCmd )
+{
+	if ( !Q_stricmp( pchCmd, "close" ) ) { m_pParent->HideFindDialog(); }
+	else if ( !Q_stricmp( pchCmd, "previous" ) ) { m_pParent->FindPrevious(); }
+	else if ( !Q_stricmp( pchCmd, "next" ) ) { m_pParent->FindNext(); }
+	else BaseClass::OnCommand( pchCmd );
+}
+
+HTML::HTML( Panel *parent, const char *name, bool allowJavaScript, bool bPopupWindow, bool bContextMenu ) : Panel( parent, name )
+{
+	m_pContextMenu = NULL;
+	m_iHTMLTextureID = 0;
+	m_allocedTextureWidth = 0;
+	m_allocedTextureHeight = 0;
+	m_iComboBoxTextureID = 0;
+	m_allocedComboBoxWidth = 0;
+	m_allocedComboBoxHeight = 0;
+	m_bCanGoBack = false;
+	m_bCanGoForward = false;
+	m_bInFind = false;
+	m_bRequestingDragURL = false;
+	m_bRequestingCopyLink = false;
+	m_flZoom = 100.0f;
+	m_iBrowser = -1;
+	m_pInteriorPanel = new HTMLInterior( this );
+	SetPostChildPaintEnabled( true );
+	m_iScrollBorderX = m_iScrollBorderY = 0;
+	m_bScrollBarEnabled = true;
+	m_bContextMenuEnabled = bContextMenu;
+	m_iScrollbarSize = 16;
+	m_bNewWindowsOnly = false;
+	m_iMouseX = m_iMouseY = 0;
+	m_iDragStartX = m_iDragStartY = 0;
+	m_nViewSourceAllowedIndex = -1;
+	m_iCopyLinkMenuItemID = -1;
+	m_iWideLastHTMLSize = m_iTalLastHTMLSize = 0;
+
+	_hbar = new ScrollBar( this, "HorizScrollBar", false );
+	_hbar->SetVisible( false );
+	_hbar->AddActionSignalTarget( this );
+	_vbar = new ScrollBar( this, "VertScrollBar", true );
+	_vbar->SetVisible( false );
+	_vbar->AddActionSignalTarget( this );
+
+	m_pFindBar = new HTML::CHTMLFindBar( this );
+	m_pFindBar->SetZPos( 2 );
+	m_pFindBar->SetVisible( false );
+
+	m_pComboBoxHost = new HTMLComboBoxHost( this, "ComboBoxHost" );
+	m_pComboBoxHost->SetPaintBackgroundEnabled( true );
+	m_pComboBoxHost->SetVisible( false );
+
+	if ( bContextMenu )
+	{
+		m_pContextMenu = new Menu( this, "contextmenu" );
+	}
+}
+
+HTML::~HTML()
+{
+	if ( m_pContextMenu )
+		m_pContextMenu->MarkForDeletion();
+	m_vecHCursor.RemoveAll();
+	m_vecPendingMessages.RemoveAll();
+}
+
+void HTML::OnSetCursorVGUI( int cursor ) { SetCursor( (HCursor)cursor ); }
+void HTML::ApplySchemeSettings( IScheme *pScheme ) { BaseClass::ApplySchemeSettings( pScheme ); }
+void HTML::Paint() { BaseClass::Paint(); }
+void HTML::PaintComboBox() {}
+void HTML::PerformLayout() { BaseClass::PerformLayout(); }
+void HTML::OnMove() {}
+void HTML::CalcScrollBars( int w, int h ) {}
+void HTML::OpenURL( const char *URL, const char *pchPostData, bool bForce ) { m_sCurrentURL = URL ? URL : ""; }
+void HTML::PostURL( const char *URL, const char *pchPostData, bool force ) { m_sCurrentURL = URL ? URL : ""; }
+bool HTML::StopLoading() { return false; }
+bool HTML::Refresh() { return false; }
+void HTML::GoBack() {}
+void HTML::GoForward() {}
+bool HTML::BCanGoBack() { return false; }
+bool HTML::BCanGoFoward() { return false; }
+void HTML::OnSizeChanged( int wide, int tall ) { BaseClass::OnSizeChanged( wide, tall ); }
+void HTML::RunJavascript( const char *pchScript ) {}
+void HTML::OnMousePressed( MouseCode code ) { BaseClass::OnMousePressed( code ); }
+void HTML::OnMouseReleased( MouseCode code ) { BaseClass::OnMouseReleased( code ); }
+void HTML::OnCursorMoved( int x, int y ) { m_iMouseX = x; m_iMouseY = y; BaseClass::OnCursorMoved( x, y ); }
+void HTML::OnMouseDoublePressed( MouseCode code ) { BaseClass::OnMouseDoublePressed( code ); }
+void HTML::OnKeyTyped( wchar_t unichar ) { BaseClass::OnKeyTyped( unichar ); }
+void HTML::ShowFindDialog() {}
+void HTML::HideFindDialog() {}
+bool HTML::FindDialogVisible() { return false; }
+void HTML::OnKeyCodeTyped( KeyCode code ) { BaseClass::OnKeyCodeTyped( code ); }
+void HTML::OnKeyCodeReleased( KeyCode code ) { BaseClass::OnKeyCodeReleased( code ); }
+void HTML::OnMouseWheeled( int delta ) { BaseClass::OnMouseWheeled( delta ); }
+void HTML::AddCustomURLHandler( const char *customProtocolName, vgui::Panel *target )
+{
+	if ( !customProtocolName || !target ) return;
+	CustomURLHandler_t entry;
+	entry.hPanel = target;
+	Q_strncpy( entry.url, customProtocolName, sizeof( entry.url ) );
+	m_CustomURLHandlers.AddToTail( entry );
+}
+void HTML::BrowserResize() {}
+void HTML::OnSliderMoved() {}
+bool HTML::IsScrolledToBottom() { return true; }
+bool HTML::IsScrollbarVisible() { return false; }
+void HTML::SetScrollbarsEnabled( bool state ) { m_bScrollBarEnabled = state; }
+void HTML::SetContextMenuEnabled( bool state ) { m_bContextMenuEnabled = state; }
+void HTML::SetViewSourceEnabled( bool state ) {}
+void HTML::NewWindowsOnly( bool state ) { m_bNewWindowsOnly = state; }
+void HTML::PostChildPaint() {}
+void HTML::AddHeader( const char *pchHeader, const char *pchValue ) {}
+void HTML::OnSetFocus() { BaseClass::OnSetFocus(); }
+void HTML::OnKillFocus() { BaseClass::OnKillFocus(); }
+void HTML::OnCommand( const char *pchCommand ) { BaseClass::OnCommand( pchCommand ); }
+void HTML::OnFileSelected( const char *pchSelectedFile ) {}
+void HTML::OnFileSelectionCancelled() {}
+void HTML::Find( const char *pchSubStr ) {}
+void HTML::FindPrevious() {}
+void HTML::FindNext() {}
+void HTML::StopFind() {}
+void HTML::OnEditNewLine( Panel *pPanel ) {}
+void HTML::OnTextChanged( Panel *pPanel ) {}
+void HTML::_DeserializeAndDispatch( HTMLCommandBuffer_t *pCmd ) {}
+void HTML::BrowserReady( const CMsgBrowserReady *pCmd ) {}
+void HTML::BrowserNeedsPaint( const CMsgNeedsPaint *pCmd ) {}
+bool HTML::OnStartRequest( const char *url, const char *target, const char *pchPostData, bool bIsRedirect ) { return true; }
+void HTML::BrowserStartRequest( const CMsgStartRequest *pCmd ) {}
+void HTML::BrowserURLChanged( const CMsgURLChanged *pCmd ) {}
+void HTML::BrowserFinishedRequest( const CMsgFinishedRequest *pCmd ) {}
+void HTML::BrowserShowPopup( const CMsgShowPopup *pCmd ) {}
+void HTML::HidePopup() {}
+void HTML::BrowserHidePopup( const CMsgHidePopup *pCmd ) {}
+void HTML::BrowserSizePopup( const CMsgSizePopup *pCmd ) {}
+void HTML::BrowserOpenNewTab( const CMsgOpenNewTab *pCmd ) {}
+void HTML::BrowserPopupHTMLWindow( const CMsgPopupHTMLWindow *pCmd ) {}
+void HTML::BrowserSetHTMLTitle( const CMsgSetHTMLTitle *pCmd ) {}
+void HTML::BrowserLoadingResource( const CMsgLoadingResource *pCmd ) {}
+void HTML::BrowserStatusText( const CMsgStatusText *pCmd ) {}
+void HTML::BrowserSetCursor( const CMsgSetCursor *pCmd ) {}
+void HTML::BrowserFileLoadDialog( const CMsgFileLoadDialog *pCmd ) {}
+void HTML::BrowserShowToolTip( const CMsgShowToolTip *pCmd ) {}
+void HTML::BrowserUpdateToolTip( const CMsgUpdateToolTip *pCmd ) {}
+void HTML::BrowserHideToolTip( const CMsgHideToolTip *pCmd ) {}
+void HTML::BrowserSearchResults( const CMsgSearchResults *pCmd ) {}
+void HTML::BrowserClose( const CMsgClose *pCmd ) {}
+void HTML::BrowserHorizontalScrollBarSizeResponse( const CMsgHorizontalScrollBarSizeResponse *pCmd ) {}
+void HTML::BrowserVerticalScrollBarSizeResponse( const CMsgVerticalScrollBarSizeResponse *pCmd ) {}
+void HTML::BrowserGetZoomResponse( const CMsgGetZoomResponse *pCmd ) {}
+void HTML::BrowserLinkAtPositionResponse( const CMsgLinkAtPositionResponse *pCmd ) {}
+void HTML::BrowserZoomToElementAtPositionResponse( const CMsgZoomToElementAtPositionResponse *pCmd ) {}
+void HTML::BrowserJSAlert( const CMsgJSAlert *pCmd ) {}
+void HTML::BrowserJSConfirm( const CMsgJSConfirm *pCmd ) {}
+void HTML::DismissJSDialog( int bResult ) {}
+void HTML::BrowserCanGoBackandForward( const CMsgCanGoBackAndForward *pCmd ) {}
+void HTML::BrowserOpenSteamURL( const CMsgOpenSteamURL *pCmd ) {}
+void HTML::UpdateCachedHTMLValues() {}
+void HTML::GetLinkAtPosition( int x, int y ) {}
+void HTML::SendPendingHTMLMessages() {}
+void HTML::UpdateSizeAndScrollBars() {}
+
+#endif // ENABLE_CHROMEHTMLWINDOW
 
 

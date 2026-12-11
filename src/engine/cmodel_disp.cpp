@@ -7,6 +7,7 @@
 
 #include <assert.h>
 #include <float.h>
+#include "sysexternal.h"
 #include "cmodel_engine.h"
 #include "dispcoll_common.h"
 #include "cmodel_private.h"
@@ -228,7 +229,7 @@ public:
 	// Fill out the meshlist for this terrain patch
 	virtual void GetVirtualMesh( void *userData, virtualmeshlist_t *pList )
 	{
-		int index = (int)userData;
+		int index = (int)(intp)userData;
 		Assert(index >= 0 && index < g_DispCollTreeCount );
 		g_pDispCollTrees[index].GetVirtualMeshList( pList );
 		pList->pHull = NULL;
@@ -243,14 +244,14 @@ public:
 	// returns the bounds for the terrain patch
 	virtual void GetWorldspaceBounds( void *userData, Vector *pMins, Vector *pMaxs )
 	{
-		int index = (int)userData;
+		int index = (int)(intp)userData;
 		*pMins = g_pDispBounds[index].mins;
 		*pMaxs = g_pDispBounds[index].maxs;
 	}
 	// Query against the AABB tree to find the list of triangles for this patch in a sphere
 	virtual void GetTrianglesInSphere( void *userData, const Vector &center, float radius, virtualmeshtrianglelist_t *pList )
 	{
-		int index = (int)userData;
+		int index = (int)(intp)userData;
 		pList->triangleCount = g_pDispCollTrees[index].AABBTree_GetTrisInSphere( center, radius, pList->triangleIndices, ARRAYSIZE(pList->triangleIndices) );
 	}
 	void LevelInit( dphysdisp_t *pLump, int lumpSize )
@@ -263,6 +264,10 @@ public:
 		int totalHullData = 0;
 		m_dispHullOffset.SetCount(g_DispCollTreeCount);
 		Assert(pLump->numDisplacements==g_DispCollTreeCount);
+		if ( pLump->numDisplacements != g_DispCollTreeCount )
+		{
+			Sys_Error( "LevelInit: Bad map data - displacement data does not match displacement collision data" );
+		}
 		// count the size of the lump
 		unsigned short *pDataSize = (unsigned short *)(pLump+1);
 		for ( int i = 0; i < pLump->numDisplacements; i++ )
@@ -329,7 +334,7 @@ void CM_CreateDispPhysCollide( dphysdisp_t *pDispLump, int dispLumpSize )
 		}
 		virtualmeshparams_t params;
 		params.pMeshEventHandler = &g_VirtualTerrain;
-		params.userData = (void *)i;
+		params.userData = (void *)(intp)i;
 		params.buildOuterHull = dispLumpSize > 0 ? false : true;
 
 		g_TerrainList[i] = physcollision->CreateVirtualMesh( params );

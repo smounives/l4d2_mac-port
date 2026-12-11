@@ -56,7 +56,9 @@ CWeaponSpawn::CWeaponSpawn( void )
 {
 	TheWeaponSpawns.AddToTail( this );
 	m_weaponID = WEAPON_NONE;
+	m_flGlowRange = 0.0f;
 	m_bConverted = false;
+	m_nWeaponSkin = -1;
 }
 
 
@@ -498,7 +500,24 @@ bool CWeaponSpawn::ShouldAllowDuplicatePickup( CTerrorWeapon *pPlayersWeapon )
 
 CBaseEntity *CWeaponSpawn::GiveItem( CTerrorPlayer *pPlayer, const char *weaponClassname )
 {
-	return pPlayer->GiveNamedItem( weaponClassname );
+	CBaseEntity *pItem = pPlayer->GiveNamedItem( weaponClassname );
+	if ( m_nWeaponSkin >= 0 && pItem && pItem->GetBaseAnimating() )
+	{
+		pItem->GetBaseAnimating()->m_nSkin = m_nWeaponSkin;
+		if ( CTerrorWeapon *pWeapon = dynamic_cast< CTerrorWeapon * >( pItem ) )
+		{
+			pWeapon->SetViewModel();
+		}
+		if ( m_nWeaponSkin == 1 && !V_stricmp( weaponClassname, "crowbar" ) )
+		{
+			IGameEvent *event = gameeventmanager->CreateEvent( "golden_crowbar_pickup" );
+			if ( event )
+			{
+				gameeventmanager->FireEvent( event );
+			}
+		}
+	}
+	return pItem;
 }
 
 const char *CWeaponSpawn::GetWeaponModel( void ) const
@@ -576,6 +595,7 @@ BEGIN_DATADESC( CWeaponSpawn )
 	DEFINE_FIELD( m_weaponID, FIELD_INTEGER ),
 
 	DEFINE_KEYFIELD( m_itemCount, FIELD_INTEGER, "count" ),
+	DEFINE_KEYFIELD( m_nWeaponSkin, FIELD_INTEGER, "weaponskin" ),
 
 END_DATADESC()
 
@@ -599,6 +619,7 @@ IMPLEMENT_SERVERCLASS_ST(CWeaponSpawn, DT_WeaponSpawn)
 	//--------------------------------------------------------------------------------------------------------
 
 	SendPropInt	( SENDINFO(m_weaponID), 8, 0 ),
+	SendPropFloat( SENDINFO( m_flGlowRange ), 0, SPROP_NOSCALE ),
 END_SEND_TABLE()
 
 //-----------------------------------------------------------------------------
@@ -817,8 +838,11 @@ void CWeaponSpawnConfigurable::MakeWeaponSelection( WeaponLocationInfo *pLocatio
 		{
 			CSWeaponID weaponID = (CSWeaponID)i;
 
+			if ( m_bNoCSWeapons && ( weaponID == WEAPON_SMG_MP5 || weaponID == WEAPON_RIFLE_SG552 || weaponID == WEAPON_SNIPER_SCOUT || weaponID == WEAPON_SNIPER_AWP ) )
+				continue;
+
 			// global restrictions like cs guns, promo weapons
-			if ( !TheDirector->GetItemManager()->IsWeaponAllowedToExist( weaponID ) )
+			if ( !TheDirector->GetItemManager()->IsWeaponAllowedToExist( weaponID, false ) )
 				continue;
 
 			if ( !TheDirector->GetChallengeMode()->AllowWeaponSpawn( weaponID ) )
@@ -901,6 +925,11 @@ void CWeaponSpawnConfigurable::MakeWeaponSelection( WeaponLocationInfo *pLocatio
 		VisibilityMonitor_AddEntity( this, WEAPON_VISIBILITY_RANGE, &CWeaponSpawn::WeaponSpawnVisibilityMonitorCallback, &CTerrorPlayer::DualWieldingFilter );
 
 		CreateItemVPhysicsObject();
+
+		if ( HasSpawnFlags( SF_ITEM_START_CONSTRAINED ) )
+		{
+			ConstrainItem();
+		}
 	}	
 }
 
@@ -951,6 +980,7 @@ BEGIN_DATADESC( CWeaponSpawnConfigurable )
 
 	DEFINE_KEYFIELD( m_iszWeaponToSpawn, FIELD_STRING, "weapon_selection" ),
 	DEFINE_KEYFIELD( m_bSpawnWithoutDirector, FIELD_BOOLEAN, "spawn_without_director" ),
+	DEFINE_KEYFIELD( m_bNoCSWeapons, FIELD_BOOLEAN, "no_cs_weapons" ),
 
 END_DATADESC()
 
@@ -992,6 +1022,12 @@ DECLARE_WEAPON_SPAWN_UPGRADEABLE( smg,				WEAPON_SMG,				rifle,			WEAPON_RIFLE )
 DECLARE_WEAPON_SPAWN_UPGRADEABLE( pumpshotgun,		WEAPON_PUMPSHOTGUN,		autoshotgun,	WEAPON_AUTOSHOTGUN );
 DECLARE_WEAPON_SPAWN_UPGRADEABLE( smg_silenced,		WEAPON_SMG_SILENCED,	rifle_desert,	WEAPON_RIFLE_DESERT );
 DECLARE_WEAPON_SPAWN_UPGRADEABLE( shotgun_chrome,	WEAPON_SHOTGUN_CHROME,	shotgun_spas,	WEAPON_SHOTGUN_SPAS );
+
+// CS:S Weapons (unlocked globally in The Last Stand Update)
+DECLARE_WEAPON_SPAWN( smg_mp5,			WEAPON_SMG_MP5 );
+DECLARE_WEAPON_SPAWN( rifle_sg552,		WEAPON_RIFLE_SG552 );
+DECLARE_WEAPON_SPAWN( sniper_awp,		WEAPON_SNIPER_AWP );
+DECLARE_WEAPON_SPAWN( sniper_scout,		WEAPON_SNIPER_SCOUT );
 
 //-----------------------------------------------------------------------------
 // Grenades

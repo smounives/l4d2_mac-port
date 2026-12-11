@@ -7,7 +7,11 @@
 #include "datacache/idatacache.h"
 
 #ifdef POSIX
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #endif
 
 #include "tier0/vprof.h"
@@ -1020,7 +1024,7 @@ void CDataCacheSection::ForceFlushDebug( bool bFlush )
 DataCacheHandle_t CDataCacheSectionFastFind::DoFind( DataCacheClientID_t clientId ) 
 { 
 	AUTO_LOCK( m_mutex );
-	UtlHashFastHandle_t hHash = m_Handles.Find( Hash4( &clientId ) );
+	UtlHashFastHandle_t hHash = m_Handles.Find( HashItem( clientId ) );
 	if( hHash != m_Handles.InvalidHandle() )
 		return m_Handles[hHash];
 	return DC_INVALID_HANDLE; 
@@ -1030,15 +1034,15 @@ DataCacheHandle_t CDataCacheSectionFastFind::DoFind( DataCacheClientID_t clientI
 void CDataCacheSectionFastFind::OnAdd( DataCacheClientID_t clientId, DataCacheHandle_t hCacheItem ) 
 {
 	AUTO_LOCK( m_mutex );
-	Assert( m_Handles.Find( Hash4( &clientId ) ) == m_Handles.InvalidHandle());
-	m_Handles.FastInsert( Hash4( &clientId ), hCacheItem );
+	Assert( m_Handles.Find( HashItem( clientId ) ) == m_Handles.InvalidHandle());
+	m_Handles.FastInsert( HashItem( clientId ), hCacheItem );
 }
 
 
 void CDataCacheSectionFastFind::OnRemove( DataCacheClientID_t clientId ) 
 {
 	AUTO_LOCK( m_mutex );
-	UtlHashFastHandle_t hHash = m_Handles.Find( Hash4( &clientId ) );
+	UtlHashFastHandle_t hHash = m_Handles.Find( HashItem( clientId ) );
 	Assert( hHash != m_Handles.InvalidHandle());
 	if( hHash != m_Handles.InvalidHandle() )
 		return m_Handles.Remove( hHash );

@@ -12,9 +12,17 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <tier0/dbg.h>
+#include <tier0/icommandline.h>
 #include <vgui/isurface.h>
+#ifdef OSX
+#include <unistd.h>
+#endif
 #include <utlbuffer.h>
 #include <fontconfig/fontconfig.h>
 #include <freetype/ftbitmap.h>
@@ -50,6 +58,9 @@ CLinuxFont::CLinuxFont() :
 	m_ExtendedKernedABCWidthsCache( 256, 0, &ExtendedKernedABCWidthsCacheLessFunc )
 {
 	m_face = NULL;
+#ifdef OSX
+	m_cjkFallbackFace = NULL;
+#endif
 	m_faceValid = false;
 	m_iTall = 0;
 	m_iHeight = 0;
@@ -75,6 +86,13 @@ CLinuxFont::CLinuxFont() :
 //-----------------------------------------------------------------------------
 CLinuxFont::~CLinuxFont()
 {
+#ifdef OSX
+	if ( m_cjkFallbackFace )
+	{
+		FT_Done_Face( m_cjkFallbackFace );
+		m_cjkFallbackFace = NULL;
+	}
+#endif
 	if( m_faceValid )
 	{
 		FT_Done_Face( m_face );
@@ -82,6 +100,145 @@ CLinuxFont::~CLinuxFont()
 		m_faceValid = false;
 	}
 }
+
+#ifdef OSX
+static bool MacFindExistingFontPath( const char *const *candidates, int count, const char **outPath )
+{
+	for ( int i = 0; i < count; ++i )
+	{
+		if ( candidates[i] && access( candidates[i], R_OK ) == 0 )
+		{
+			*outPath = candidates[i];
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool MacSelectCJKFont( const char *fontNameHint, const char **outPath, int *outFaceIndex )
+{
+	const char *lang = CommandLine() ? CommandLine()->ParmValue( "-language", "" ) : "";
+	if ( !lang || !lang[0] )
+		lang = FontManager().GetLanguage();
+	enum { CJK_SC, CJK_TC, CJK_JP, CJK_KR } kind = CJK_SC;
+
+	if ( fontNameHint && fontNameHint[0] )
+	{
+		if ( Q_stristr( fontNameHint, "PMingLiU" ) || Q_stristr( fontNameHint, "MingLiU" ) ||
+		     Q_stristr( fontNameHint, "JhengHei" ) || Q_stristr( fontNameHint, "DFKai" ) ||
+		     Q_stristr( fontNameHint, "PingFang TC" ) )
+			kind = CJK_TC;
+		else if ( Q_stristr( fontNameHint, "Gothic" ) || Q_stristr( fontNameHint, "Meiryo" ) ||
+		          Q_stristr( fontNameHint, "Mincho" ) || Q_stristr( fontNameHint, "Hiragino" ) )
+			kind = CJK_JP;
+		else if ( Q_stristr( fontNameHint, "Gulim" ) || Q_stristr( fontNameHint, "Dotum" ) ||
+		          Q_stristr( fontNameHint, "Batang" ) || Q_stristr( fontNameHint, "Malgun" ) ||
+		          Q_stristr( fontNameHint, "Apple SD" ) )
+			kind = CJK_KR;
+		else if ( Q_stristr( fontNameHint, "SimSun" ) || Q_stristr( fontNameHint, "SimHei" ) ||
+		          Q_stristr( fontNameHint, "YaHei" ) || Q_stristr( fontNameHint, "FangSong" ) ||
+		          Q_stristr( fontNameHint, "KaiTi" ) || Q_stristr( fontNameHint, "PingFang" ) ||
+		          Q_stristr( fontNameHint, "STHeiti" ) )
+			kind = CJK_SC;
+		else if ( !Q_stricmp( lang, "tchinese" ) )
+			kind = CJK_TC;
+		else if ( !Q_stricmp( lang, "japanese" ) )
+			kind = CJK_JP;
+		else if ( !Q_stricmp( lang, "korean" ) )
+			kind = CJK_KR;
+	}
+	else
+	{
+		if ( !Q_stricmp( lang, "tchinese" ) ) kind = CJK_TC;
+		else if ( !Q_stricmp( lang, "japanese" ) ) kind = CJK_JP;
+		else if ( !Q_stricmp( lang, "korean" ) ) kind = CJK_KR;
+	}
+
+	static const char *const kPingFangPaths[] = {
+		"/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/Resources/Reserved/PingFangUI.ttc",
+		"/System/Library/Fonts/PingFang.ttc",
+		"/System/Library/Fonts/STHeiti Medium.ttc",
+		"/System/Library/Fonts/Hiragino Sans GB.ttc",
+	};
+	static const char *const kJapanesePaths[] = {
+		"/System/Library/Fonts/\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E\xE8\xA7\x92\xE3\x82\xB4\xE3\x82\xB7\xE3\x83\x83\xE3\x82\xAF W4.ttc",
+		"/System/Library/Fonts/\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E\xE8\xA7\x92\xE3\x82\xB4\xE3\x82\xB7\xE3\x83\x83\xE3\x82\xAF W3.ttc",
+		"/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/Resources/Reserved/PingFangUI.ttc",
+	};
+	static const char *const kKoreanPaths[] = {
+		"/System/Library/Fonts/AppleSDGothicNeo.ttc",
+		"/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/Resources/Reserved/PingFangUI.ttc",
+	};
+
+	*outFaceIndex = 0;
+	if ( kind == CJK_JP )
+	{
+		return MacFindExistingFontPath( kJapanesePaths, (int)( sizeof( kJapanesePaths ) / sizeof( kJapanesePaths[0] ) ), outPath );
+	}
+	if ( kind == CJK_KR )
+	{
+		return MacFindExistingFontPath( kKoreanPaths, (int)( sizeof( kKoreanPaths ) / sizeof( kKoreanPaths[0] ) ), outPath );
+	}
+	if ( MacFindExistingFontPath( kPingFangPaths, (int)( sizeof( kPingFangPaths ) / sizeof( kPingFangPaths[0] ) ), outPath ) )
+	{
+		// In PingFangUI.ttc: face 0 = PingFang SC, face 1 = PingFang TC
+		*outFaceIndex = ( kind == CJK_TC ) ? 1 : 0;
+		return true;
+	}
+	return false;
+}
+
+static bool MacIsWindowsCJKFontName( const char *name )
+{
+	if ( !name || !name[0] ) return false;
+	return Q_stristr( name, "SimSun" ) || Q_stristr( name, "SimHei" ) ||
+	       Q_stristr( name, "YaHei" ) || Q_stristr( name, "FangSong" ) ||
+	       Q_stristr( name, "KaiTi" ) || Q_stristr( name, "MingLiU" ) ||
+	       Q_stristr( name, "JhengHei" ) || Q_stristr( name, "DFKai" ) ||
+	       Q_stristr( name, "MS Gothic" ) || Q_stristr( name, "MS PGothic" ) ||
+	       Q_stristr( name, "MS Mincho" ) || Q_stristr( name, "Meiryo" ) ||
+	       Q_stristr( name, "Yu Gothic" ) || Q_stristr( name, "Gulim" ) ||
+	       Q_stristr( name, "Dotum" ) || Q_stristr( name, "Batang" ) ||
+	       Q_stristr( name, "Malgun" ) || Q_stristr( name, "PingFang" ) ||
+	       Q_stristr( name, "STHeiti" );
+}
+
+FT_Face CLinuxFont::ResolveFaceForChar( wchar_t ch )
+{
+	if ( !m_face )
+		return NULL;
+	if ( ch <= 0x00FF || FT_Get_Char_Index( m_face, ch ) != 0 )
+		return m_face;
+
+	if ( !m_cjkFallbackFace )
+	{
+		const char *cjkPath = NULL;
+		int faceIdx = 0;
+		if ( MacSelectCJKFont( m_szName.String(), &cjkPath, &faceIdx ) )
+		{
+			FT_Error err = FT_New_Face( FontManager().GetFontLibraryHandle(), cjkPath, faceIdx, &m_cjkFallbackFace );
+			if ( err && faceIdx != 0 )
+			{
+				err = FT_New_Face( FontManager().GetFontLibraryHandle(), cjkPath, 0, &m_cjkFallbackFace );
+			}
+			if ( !err && m_cjkFallbackFace )
+			{
+				int px = ( m_iHeightRequested > 0 ) ? m_iHeightRequested : ( ( m_iTall > 0 ) ? m_iTall : 14 );
+				FT_Set_Pixel_Sizes( m_cjkFallbackFace, 0, px );
+			}
+			else
+			{
+				m_cjkFallbackFace = NULL;
+			}
+		}
+	}
+
+	if ( m_cjkFallbackFace && FT_Get_Char_Index( m_cjkFallbackFace, ch ) != 0 )
+		return m_cjkFallbackFace;
+
+	return m_face;
+}
+#endif
 
 
 //-----------------------------------------------------------------------------
@@ -179,7 +336,7 @@ static FcPattern* FontMatch(const char* type, FcType vtype, const void* value,
                 fcvalue.u.s = (FcChar8*) value;
                 break;
             case FcTypeInteger:
-                fcvalue.u.i = (int) value;
+                fcvalue.u.i = (int)(intp) value;
                 break;
             default:
                 Assert(!"FontMatch unhandled type");
@@ -227,7 +384,19 @@ bool CLinuxFont::CreateFromMemory(const char *windowsFontName, void *data, int d
 	Assert( !m_bAdditive );
 
 	Assert( !m_faceValid );
-	FT_Error error = FT_New_Memory_Face( FontManager().GetFontLibraryHandle(), (FT_Byte *)data, datasize, 0, &m_face );
+	int faceIndex = 0;
+#ifdef OSX
+	if ( MacIsWindowsCJKFontName( windowsFontName ) )
+	{
+		const char *cjkPath = NULL;
+		MacSelectCJKFont( windowsFontName, &cjkPath, &faceIndex );
+	}
+#endif
+	FT_Error error = FT_New_Memory_Face( FontManager().GetFontLibraryHandle(), (FT_Byte *)data, datasize, faceIndex, &m_face );
+	if ( error && faceIndex != 0 )
+	{
+		error = FT_New_Memory_Face( FontManager().GetFontLibraryHandle(), (FT_Byte *)data, datasize, 0, &m_face );
+	}
 	if ( error ) 
 	{
 		// FT_Err_Unknown_File_Format?
@@ -402,6 +571,17 @@ bool CLinuxFont::CreateFromMemory(const char *windowsFontName, void *data, int d
 //-----------------------------------------------------------------------------
 char *CLinuxFont::GetFontFileName( const char *windowsFontName, int flags )
 {
+#ifdef OSX
+	if ( MacIsWindowsCJKFontName( windowsFontName ) )
+	{
+		const char *cjkPath = NULL;
+		int faceIdx = 0;
+		if ( MacSelectCJKFont( windowsFontName, &cjkPath, &faceIdx ) && cjkPath )
+		{
+			return strdup( cjkPath );
+		}
+	}
+#endif
 	bool bBold = false;
 	const char *pchFontName = windowsFontName;
 
@@ -448,21 +628,31 @@ void CLinuxFont::GetCharRGBA( wchar_t ch, int rgbaWide, int rgbaTall, unsigned c
 {
 	bool bShouldAntialias = m_bAntiAliased;
 
+#ifndef OSX
 	// filter out 
 	if ( ( ch > 0x00FF ) && !( m_iFlags & vgui::ISurface::FONTFLAG_CUSTOM ) )
 	{
 		bShouldAntialias = false;
 	}
-	
-	FT_Error error = FT_Load_Char( m_face, ch, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL ); 
+#endif
+
+#ifdef OSX
+	FT_Face activeFace = ResolveFaceForChar( ch );
+#else
+	FT_Face activeFace = m_face;
+#endif
+	if ( !activeFace )
+		return;
+
+	FT_Error error = FT_Load_Char( activeFace, ch, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL ); 
 	if ( error )
 	{
 		Msg( "Error in FT_Load_Char: ch:%x error:%x\n", ch, error );
 		return;
 	}
 
-	int glyph_index = FT_Get_Char_Index( m_face, ch );
-	error = FT_Load_Glyph( m_face, glyph_index, FT_LOAD_RENDER | FT_LOAD_FLAGS );
+	int glyph_index = FT_Get_Char_Index( activeFace, ch );
+	error = FT_Load_Glyph( activeFace, glyph_index, FT_LOAD_RENDER | FT_LOAD_FLAGS );
 	if ( error )
 	{
 		Msg( "Error in FL_Load_Glyph: glyph_index:%d error:%x\n", glyph_index, error );
@@ -470,7 +660,7 @@ void CLinuxFont::GetCharRGBA( wchar_t ch, int rgbaWide, int rgbaTall, unsigned c
 	}
 
 	int yBitmapStart = 0;
-	FT_GlyphSlot slot = m_face->glyph;
+	FT_GlyphSlot slot = activeFace->glyph;
 	int nSkipRows = ( m_iAscent - slot->bitmap_top );
 
 	if( nSkipRows < 0 )
@@ -484,9 +674,12 @@ void CLinuxFont::GetCharRGBA( wchar_t ch, int rgbaWide, int rgbaTall, unsigned c
 		return;
 	}
 
-	if ( m_face->glyph->bitmap.width == 0 )
+	if ( activeFace->glyph->bitmap.width == 0 )
 	{
-		Msg( "m_face->glyph->bitmap.width is 0 for ch:%d %s\n", ch, m_face->family_name ? m_face->family_name : "??" );
+		if ( ch > 32 && ch != 0x00A0 )
+		{
+			DevMsg( "m_face->glyph->bitmap.width is 0 for ch:%d %s\n", ch, activeFace->family_name ? activeFace->family_name : "??" );
+		}
 		return;
 	}
 
@@ -495,14 +688,14 @@ void CLinuxFont::GetCharRGBA( wchar_t ch, int rgbaWide, int rgbaTall, unsigned c
 
 	FT_Bitmap_New( &bitmap );
 
-	error = FT_Bitmap_Convert( ftLibrary, &m_face->glyph->bitmap, &bitmap, 1 );
+	error = FT_Bitmap_Convert( ftLibrary, &activeFace->glyph->bitmap, &bitmap, 1 );
 	if( error == 0 )
 	{
 		uint32 alpha_scale = 1;
-		int Width = Min( rgbaWide, bitmap.width );
+		int Width = Min( (unsigned int)rgbaWide, bitmap.width );
 		unsigned char *rgba = prgba + ( nSkipRows * rgbaWide * 4 );
 
-		switch( m_face->glyph->bitmap.pixel_mode )
+		switch( activeFace->glyph->bitmap.pixel_mode )
 		{
 		case FT_PIXEL_MODE_MONO: // 8-bit per pixel bitmap
 			alpha_scale *= 256;
@@ -548,7 +741,12 @@ void CLinuxFont::GetCharRGBA( wchar_t ch, int rgbaWide, int rgbaTall, unsigned c
 
 bool CLinuxFont::HasChar( wchar_t wch )
 {
+#ifdef OSX
+	FT_Face activeFace = ResolveFaceForChar( wch );
+	return activeFace && ( FT_Get_Char_Index( activeFace, wch ) != 0 );
+#else
 	return FT_Get_Char_Index( m_face, wch ) != 0;
+#endif
 }
 
 void CLinuxFont::GetKernedCharWidth( wchar_t ch, wchar_t chBefore, wchar_t chAfter, float &wide, float &abcA, float &abcC )
@@ -567,6 +765,14 @@ void CLinuxFont::GetKernedCharWidth( wchar_t ch, wchar_t chBefore, wchar_t chAft
 		return;
 	}
 
+#ifdef OSX
+	FT_Face activeFace = ResolveFaceForChar( ch );
+#else
+	FT_Face activeFace = m_face;
+#endif
+	if ( !activeFace )
+		return;
+
     FT_UInt       glyph_index;
 	FT_Bool       use_kerning;
 	FT_UInt       previous;
@@ -575,31 +781,31 @@ void CLinuxFont::GetKernedCharWidth( wchar_t ch, wchar_t chBefore, wchar_t chAft
 	iFxpPenX = 0;
 	wide = 0;
 
-	use_kerning = FT_HAS_KERNING( m_face );
+	use_kerning = FT_HAS_KERNING( activeFace );
 	previous    = chBefore;
 	
 	/* convert character code to glyph index */
-	glyph_index = FT_Get_Char_Index( m_face, ch );
+	glyph_index = FT_Get_Char_Index( activeFace, ch );
 	
 	/* retrieve kerning distance and move pen position */
 	if ( use_kerning && previous && glyph_index )
 	{
 		FT_Vector  delta;
 		 
-		FT_Get_Kerning( m_face, previous, glyph_index,
+		FT_Get_Kerning( activeFace, previous, glyph_index,
 						FT_KERNING_DEFAULT, &delta );
 		 
 		iFxpPenX += delta.x;
 	}
 	 
 	/* load glyph image into the slot (erase previous one) */
-	int error = FT_Load_Glyph( m_face, glyph_index, FT_LOAD_DEFAULT | FT_LOAD_FLAGS );
+	int error = FT_Load_Glyph( activeFace, glyph_index, FT_LOAD_DEFAULT | FT_LOAD_FLAGS );
 	if ( error )
 	{
 		Error( "Error in FL_Load_Glyph: glyph_index:%d ch:%x error:%x\n", glyph_index, ch, error );
 	}
 	 
-	FT_GlyphSlot slot = m_face->glyph;
+	FT_GlyphSlot slot = activeFace->glyph;
 	iFxpPenX += slot->advance.x;
 	 
 	if ( FIXED6_2INT(iFxpPenX) > wide )
@@ -632,14 +838,22 @@ void CLinuxFont::GetCharABCWidths(int ch, int &a, int &b, int &c)
 
 	a = b = c = 0;
 
-	FT_Error error = FT_Load_Char( m_face, ch, 0 ); 
+#ifdef OSX
+	FT_Face activeFace = ResolveFaceForChar( (wchar_t)ch );
+#else
+	FT_Face activeFace = m_face;
+#endif
+	if ( !activeFace )
+		return;
+
+	FT_Error error = FT_Load_Char( activeFace, ch, 0 ); 
 	if ( error )
 	{
 		Msg( "Error in FT_Load_Char: ch:%x error:%x\n", ch, error );
 		return;
 	}
 
-	FT_Glyph_Metrics metrics = m_face->glyph->metrics;
+	FT_Glyph_Metrics metrics = activeFace->glyph->metrics;
 
 	finder.abc.a = metrics.horiBearingX/64 - m_iBlur - m_iOutlineSize;
 	finder.abc.b = metrics.width/64 + ((m_iBlur + m_iOutlineSize) * 2) + m_iDropShadowOffset;

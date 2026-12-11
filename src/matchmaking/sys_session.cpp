@@ -137,7 +137,7 @@ bool CSysSessionBase::Update()
 		{
 			utlMemory.EnsureCapacity( uiSteamMsgSize );
 			if ( steamapicontext->SteamNetworking()->ReadP2PPacket( utlMemory.Base(), uiSteamMsgSize, &uiSteamMsgSize, &idRemote ) )
-				UnpackAndReceiveMessage( utlMemory.Base(), uiSteamMsgSize );
+				UnpackAndReceiveMessage( utlMemory.Base(), uiSteamMsgSize, true, idRemote.ConvertToUint64() );
 		}
 	}
 #endif
@@ -566,7 +566,7 @@ void CSysSessionBase::SendMessage( KeyValues *msg )
 	bool bCanReceive = !!Q_stricmp( "SysSession::Quit", msg->GetName() );
 	
 	if ( bCanReceive )
-		ReceiveMessage( msg );
+		ReceiveMessage( msg, true, m_xuidMachineId );
 #else
 	CUtlBuffer buf;
 	buf.ActivateByteSwapping( !CByteswap::IsMachineBigEndian() );
@@ -617,25 +617,24 @@ void CSysSessionBase::SendMessage( KeyValues *msg )
 			}
 
 			// Receive on our own side
-			ReceiveMessage( msg );
+			ReceiveMessage( msg, true, m_xuidMachineId );
 		}
 	}
 	else
 	{
-		ReceiveMessage( msg );
+		ReceiveMessage( msg, true, m_xuidMachineId );
 	}
 #endif
 }
 
-void CSysSessionBase::ReceiveMessage( KeyValues *msg )
+void CSysSessionBase::ReceiveMessage( KeyValues *msg, bool bValidated, XUID xuidSender )
 {
 	char const *szMsg = msg->GetName();
 
 	if ( !Q_stricmp( "SysSession::Quit", szMsg ) )
 	{
-		XUID xuidMachine = msg->GetUint64( "id" );
-		// assuming that xuidMachine and xuid of primary user are same
-		OnPlayerLeave( xuidMachine );
+		// Use validated sender identity instead of trusting spoofable payload field
+		OnPlayerLeave( xuidSender );
 	}
 	else if ( !Q_stricmp( "SysSession::Command", szMsg ) )
 	{
@@ -646,19 +645,28 @@ void CSysSessionBase::ReceiveMessage( KeyValues *msg )
 		char const *szRun = pCommand->GetString( "run", "" );
 		bool bRun = false;
 
-		if ( !Q_stricmp( szRun, "all" ) )
-			bRun = true;
-		else if ( !Q_stricmp( szRun, "host" ) && dynamic_cast< CSysSessionHost * >( this ) )
-			bRun = true;
-		else if ( !Q_stricmp( szRun, "clients" ) && dynamic_cast< CSysSessionClient * >( this ) )
-			bRun = true;
-		else if ( !Q_stricmp( szRun, "xuid" ) && m_xuidMachineId == pCommand->GetUint64( "runxuid" ) )
-			bRun = true;
+		if ( !Q_stricmp( szRun, "host" ) )
+			bRun = ( dynamic_cast< CSysSessionHost * >( this ) != NULL );
+		else if ( !bValidated || xuidSender == GetHostXuid() )
+		{
+			if ( !Q_stricmp( szRun, "all" ) )
+				bRun = true;
+			else if ( !Q_stricmp( szRun, "clients" ) && dynamic_cast< CSysSessionClient * >( this ) )
+				bRun = true;
+			else if ( !Q_stricmp( szRun, "xuid" ) && m_xuidMachineId == pCommand->GetUint64( "runxuid" ) )
+				bRun = true;
+		}
 
 		if ( bRun )
 		{
+			bool bHost = ( xuidSender == GetHostXuid() );
+			pCommand->SetBool( "_remote_host", bHost );
+			pCommand->SetUint64( "_remote_xuidsrc", xuidSender );
+
 			KeyValues *kv = new KeyValues( "mmF->SysSessionCommand" );
 			kv->SetPtr( "syssession", this );
+			kv->SetBool( "host", bHost );
+			kv->SetUint64( "xuidsrc", xuidSender );
 			
 			msg->RemoveSubKey( pCommand );
 			kv->AddSubKey( pCommand );
@@ -668,7 +676,7 @@ void CSysSessionBase::ReceiveMessage( KeyValues *msg )
 	}
 	else if ( !Q_stricmp( "SysSession::Voice", szMsg ) )
 	{
-		Voice_Playback( msg );
+		Voice_Playback( msg, xuidSender );
 	}
 }
 
@@ -676,7 +684,7 @@ void CSysSessionBase::ReceiveMessage( KeyValues *msg )
 
 void CSysSessionBase::OnX360NetPacket( KeyValues *msg )
 {
-	ReceiveMessage( msg );
+	ReceiveMessage( msg, true, 0ull );
 }
 
 void CSysSessionBase::OnX360NetDisconnected( XUID xuidRemote )
@@ -708,7 +716,7 @@ void CSysSessionBase::OnX360AllSessionMembersJoinLeave( KeyValues *kv )
 
 #else
 
-void CSysSessionBase::UnpackAndReceiveMessage( const void *pvBuffer, int numBytes )
+void CSysSessionBase::UnpackAndReceiveMessage( const void *pvBuffer, int numBytes, bool bValidated, XUID xuidSender )
 {
 	if ( numBytes <= 0 )
 		return;
@@ -734,12 +742,14 @@ void CSysSessionBase::UnpackAndReceiveMessage( const void *pvBuffer, int numByte
 
 		if ( pvData && nSize )
 		{
+			if ( nSize < 0 || nSize >= (int)sizeof( chBuffer2 ) )
+				return;
 			buf.Get( chBuffer2, nSize );
 			kvPtr->SetPtr( NULL, chBuffer2 );
 		}
 	}
 
-	ReceiveMessage( msg );
+	ReceiveMessage( msg, bValidated, xuidSender );
 }
 
 void CSysSessionBase::Steam_OnLobbyChatMsg( LobbyChatMsg_t *pLobbyChatMsg )
@@ -758,7 +768,7 @@ void CSysSessionBase::Steam_OnLobbyChatMsg( LobbyChatMsg_t *pLobbyChatMsg )
 		chBuffer, sizeof( chBuffer ),
 		&ecet );
 
-	UnpackAndReceiveMessage( chBuffer, numBytes );
+	UnpackAndReceiveMessage( chBuffer, numBytes, true, steamIDSender.ConvertToUint64() );
 }
 
 void CSysSessionBase::Steam_OnLobbyChatUpdate( LobbyChatUpdate_t *pLobbyChatUpdate )
@@ -1017,9 +1027,9 @@ void CSysSessionBase::Voice_CaptureAndTransmitLocalVoiceData()
 	}
 }
 
-void CSysSessionBase::Voice_Playback( KeyValues *msg )
+void CSysSessionBase::Voice_Playback( KeyValues *msg, XUID xuidSender )
 {
-	XUID xuid = msg->GetUint64( "xuid", 0ull );
+	XUID xuid = xuidSender;
 
 	const byte *pbVoiceData = ( const byte * ) msg->GetPtr( "Binary/ptr" );
 	unsigned int numBytes = msg->GetInt( "Binary/size" );
@@ -1683,7 +1693,7 @@ void CSysSessionHost::DestroyAfterMigrationFinished()
 
 #endif
 
-void CSysSessionHost::ReceiveMessage( KeyValues *msg )
+void CSysSessionHost::ReceiveMessage( KeyValues *msg, bool bValidated, XUID xuidSender )
 {
 	char const *szMsg = msg->GetName();
 
@@ -1696,19 +1706,20 @@ void CSysSessionHost::ReceiveMessage( KeyValues *msg )
 			XUID machineid = msg->GetUint64( "id" );
 			KeyValues *pSettings = msg->FindKey( "Settings" );
 
-			Process_RequestJoinData( machineid, pSettings );
+			if ( !bValidated || machineid == xuidSender )
+				Process_RequestJoinData( machineid, pSettings );
 		}
-		else if ( !Q_stricmp( "SysSession::VoiceStatus", szMsg ) )
+		else if ( bValidated && !Q_stricmp( "SysSession::VoiceStatus", szMsg ) )
 		{
-			Process_VoiceStatus( msg );
+			Process_VoiceStatus( msg, xuidSender );
 		}
-		else if ( !Q_stricmp( "SysSession::VoiceMutelist", szMsg ) )
+		else if ( bValidated && !Q_stricmp( "SysSession::VoiceMutelist", szMsg ) )
 		{
-			Process_VoiceMutelist( msg );
+			Process_VoiceMutelist( msg, xuidSender );
 		}
 		else
 		{
-			CSysSessionBase::ReceiveMessage( msg );
+			CSysSessionBase::ReceiveMessage( msg, bValidated, xuidSender );
 		}
 		return;
 	
@@ -2090,9 +2101,11 @@ bool CSysSessionHost::Process_RequestJoinData( XUID xuidClient, KeyValues *pSett
 	return true;
 }
 
-void CSysSessionHost::Process_VoiceStatus( KeyValues *msg )
+void CSysSessionHost::Process_VoiceStatus( KeyValues *msg, XUID xuidSender )
 {
 	XUID xuid = msg->GetUint64( "xuid" );
+	if ( xuid != xuidSender )
+		return;
 
 	KeyValues *pPlayer = SessionMembersFindPlayer( m_pSettings, xuid );
 	if ( !pPlayer )
@@ -2104,9 +2117,11 @@ void CSysSessionHost::Process_VoiceStatus( KeyValues *msg )
 	OnPlayerUpdated( pPlayer );
 }
 
-void CSysSessionHost::Process_VoiceMutelist( KeyValues *msg )
+void CSysSessionHost::Process_VoiceMutelist( KeyValues *msg, XUID xuidSender )
 {
 	XUID xuid = msg->GetUint64( "xuid" );
+	if ( xuid != xuidSender )
+		return;
 	
 	KeyValues *pMachine = NULL;
 	SessionMembersFindPlayer( m_pSettings, xuid, &pMachine );
@@ -2485,9 +2500,46 @@ void CSysSessionClient::XP2P_Interconnect()
 
 #endif
 
-void CSysSessionClient::ReceiveMessage( KeyValues *msg )
+static bool ValidateJoinDataMsg( KeyValues *msg )
+{
+	if ( !Q_stricmp( msg->GetName(), "SysSession::ReplyJoinData" ) )
+	{
+		if ( KeyValues *pSettings = msg->FindKey( "Settings" ) )
+		{
+			int numMachines = pSettings->GetInt( "Members/numMachines" );
+			if ( numMachines > 24 )
+				return false;
+			int numSlots = pSettings->GetInt( "Members/numSlots" );
+			if ( numSlots > 24 )
+				return false;
+			for ( int k = 0; k < numMachines; ++k )
+			{
+				if ( KeyValues *kvMachine = pSettings->FindKey( CFmtStr( "Members/machine%d", k ) ) )
+				{
+					if ( kvMachine->GetInt( "numPlayers" ) > 24 )
+						return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+void CSysSessionClient::ReceiveMessage( KeyValues *msg, bool bValidated, XUID xuidSender )
 {
 	char const *szMsg = msg->GetName();
+
+	if ( !ValidateJoinDataMsg( msg ) )
+	{
+		m_eState = STATE_FAIL;
+
+		KeyValues *kv = msg->MakeCopy();
+		kv->SetName( "mmF->SysSessionUpdate" );
+		kv->SetPtr( "syssession", this );
+		kv->SetString( "error", "Invalid Lobby Data" );
+		OnSessionEvent( kv );
+		return;
+	}
 
 	// Parse the message depending on our state
 	switch ( m_eState )
@@ -2495,7 +2547,7 @@ void CSysSessionClient::ReceiveMessage( KeyValues *msg )
 	case STATE_REQUESTING_JOIN_DATA:
 		if ( !Q_stricmp( szMsg, "SysSession::ReplyJoinData" ) )
 		{
-			if ( msg->GetUint64( "id" ) == m_xuidMachineId )
+			if ( msg->GetUint64( "id" ) == m_xuidMachineId && ( !bValidated || xuidSender == GetHostXuid() ) )
 			{
 				Process_ReplyJoinData_Our( msg );
 			}
@@ -2503,29 +2555,38 @@ void CSysSessionClient::ReceiveMessage( KeyValues *msg )
 		break;
 
 	case STATE_IDLE:
+		if ( !bValidated )
+			return;
 		if ( !Q_stricmp( szMsg, "SysSession::ReplyJoinData" ) )
 		{
-			Process_ReplyJoinData_Other( msg );
+			if ( xuidSender == GetHostXuid() )
+				Process_ReplyJoinData_Other( msg );
 		}
 		else if ( !Q_stricmp( szMsg, "SysSession::OnPlayerRemoved" ) )
 		{
-			FindAndRemovePlayerFromMembers( msg->GetUint64( "xuid" ) );
+			if ( xuidSender == GetHostXuid() )
+				FindAndRemovePlayerFromMembers( msg->GetUint64( "xuid" ) );
 		}
 		else if ( !Q_stricmp( szMsg, "SysSession::OnPlayerKicked" ) )
 		{
-			XUID xuid = msg->GetUint64( "xuid" );
-			if ( xuid == m_xuidMachineId )
-				Process_Kicked( msg );
-			else
-				FindAndRemovePlayerFromMembers( xuid );
+			if ( xuidSender == GetHostXuid() )
+			{
+				XUID xuid = msg->GetUint64( "xuid" );
+				if ( xuid == m_xuidMachineId )
+					Process_Kicked( msg );
+				else
+					FindAndRemovePlayerFromMembers( xuid );
+			}
 		}
 		else if ( !Q_stricmp( szMsg, "SysSession::OnPlayerUpdated" ) )
 		{
-			Process_OnPlayerUpdated( msg );
+			if ( xuidSender == GetHostXuid() )
+				Process_OnPlayerUpdated( msg );
 		}
 		else if ( !Q_stricmp( szMsg, "SysSession::OnMachineUpdated" ) )
 		{
-			Process_OnMachineUpdated( msg );
+			if ( xuidSender == GetHostXuid() )
+				Process_OnMachineUpdated( msg );
 		}
 #ifdef _X360
 		else if ( !Q_stricmp( szMsg, "SysSession::HostMigrated" ) )
@@ -2593,18 +2654,21 @@ void CSysSessionClient::ReceiveMessage( KeyValues *msg )
 #endif
 		else if ( !Q_stricmp( szMsg, "SysSession::OnUpdate" ) )
 		{
-			// Host is making changes to the session
-			m_pSettings->MergeFrom( msg );
+			if ( xuidSender == GetHostXuid() )
+			{
+				// Host is making changes to the session
+				m_pSettings->MergeFrom( msg );
 
-			// Take care of the updated properties on the client side
-			UpdateSessionProperties( msg->FindKey( "Update", false ) );
+				// Take care of the updated properties on the client side
+				UpdateSessionProperties( msg->FindKey( "Update", false ) );
 
-			// Broadcast the update to everybody interested
-			MatchSession_BroadcastSessionSettingsUpdate( msg );
+				// Broadcast the update to everybody interested
+				MatchSession_BroadcastSessionSettingsUpdate( msg );
+			}
 		}
 		else
 		{
-			CSysSessionBase::ReceiveMessage( msg );
+			CSysSessionBase::ReceiveMessage( msg, bValidated, xuidSender );
 		}
 		return;
 	}

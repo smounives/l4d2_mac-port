@@ -966,6 +966,21 @@ bool CVTFTexture::Unserialize( CUtlBuffer &buf, bool bHeaderOnly, int nSkipMipLe
 		Warning( "*** Encountered VTF invalid texture size!\n" );
 		return false;
 	}
+	if ( header.imageFormat < IMAGE_FORMAT_UNKNOWN || header.imageFormat >= NUM_IMAGE_FORMATS )
+	{
+		Warning( "*** Encountered VTF invalid image format!\n" );
+		return false;
+	}
+	if ( ( Q_log2( header.width ) + Q_log2( header.height ) + Q_log2( header.depth ) + Q_log2( header.numFrames ) ) > Q_log2( 0x2000000 ) )
+	{
+		DevWarning( "Asked for a large texture to be created (%d h x %d w x %d d x %d f). Ignoring.\n", header.width, header.height, header.depth, header.numFrames );
+		return false;
+	}
+	if ( header.numResources > 256 )
+	{
+		Warning( "*** Encountered VTF invalid number of resources!\n" );
+		return false;
+	}
 
 	m_nWidth = header.width;
 	m_nHeight = header.height;

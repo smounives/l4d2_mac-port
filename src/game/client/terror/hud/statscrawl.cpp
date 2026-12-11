@@ -24,6 +24,10 @@
 #include "vgui_int.h"
 #include "terrorgamerules.h"
 #include "c_rumble.h"
+#include "VGuiMatSurface/IMatSystemSurface.h"
+#include "inputsystem/iinputsystem.h"
+#include "../common/steam_input_shim.h"
+#include "../common/steam_glyph_loader.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -135,11 +139,18 @@ CStatsCrawl::CStatsCrawl( const char *pElementName ) : CHudElement( pElementName
 	SetProportional( true );
 
 	m_flTotalHeightInScreenHeights = 0.0f;
+	m_nSkipGlyphTexture = -1;
+	m_nSkipGlyphOrigin = -1;
 }
 
 //-----------------------------------------------------------------------------
 CStatsCrawl::~CStatsCrawl( void )
 {
+	if ( m_nSkipGlyphTexture > 0 && vgui::surface() )
+	{
+		vgui::surface()->DestroyTextureID( m_nSkipGlyphTexture );
+		m_nSkipGlyphTexture = -1;
+	}
 	g_pStatsCrawlPanel = NULL;
 }
 
@@ -1328,12 +1339,14 @@ void CStatsCrawl::DrawSkipLabels( void )
 		iRealPlayers++;
 	}
 
+	bool bSteamController = ( g_pInputSystem && g_pInputSystem->IsSteamControllerActive() );
+
 	if ( iRealPlayers <= 1 )
 	{
 		if ( m_bSkippedStats )
 			return;
 
-		if ( IsX360() )
+		if ( IsX360() || bSteamController )
 		{
 			pSkipText = g_pVGuiLocalize->FindSafe( "#L4D360UI_ReturnToLobby" ); // "Return to Lobby"
 		}
@@ -1344,7 +1357,7 @@ void CStatsCrawl::DrawSkipLabels( void )
 	}
 	else
 	{
-		if ( IsX360() )
+		if ( IsX360() || bSteamController )
 		{
 			pSkipText = g_pVGuiLocalize->FindSafe( "#L4D_vote_skip_outtro" );
 		}
@@ -1361,6 +1374,66 @@ void CStatsCrawl::DrawSkipLabels( void )
 
 	vgui::surface()->DrawSetTextPos( x, y );	
 	vgui::surface()->DrawUnicodeString( pSkipText );
+
+	if ( bSteamController )
+	{
+		int btnWide = 0, btnTall = 0;
+		vgui::surface()->GetTextSize( m_hButtonFont, L"A", btnWide, btnTall );
+
+		int eOrigin = g_pInputSystem->GetActionOriginForSlotAndCode( -1, STEAM_CONTROLLER_A );
+		if ( m_nSkipGlyphOrigin == -1 || m_nSkipGlyphOrigin != eOrigin )
+		{
+			if ( m_nSkipGlyphTexture > 0 )
+			{
+				vgui::surface()->DestroyTextureID( m_nSkipGlyphTexture );
+				m_nSkipGlyphTexture = -1;
+			}
+			m_nSkipGlyphOrigin = eOrigin;
+
+			ISteamInput006 *pSteamInput = GetSteamInputInterface();
+			if ( pSteamInput )
+			{
+				int iDesiredSize = btnTall;
+				int eSize = 0;
+				int iTargetResize = 32;
+				if ( iDesiredSize >= 33 )
+				{
+					if ( iDesiredSize < 129 )
+					{
+						iTargetResize = 128;
+						eSize = 1;
+					}
+					else
+					{
+						iTargetResize = 256;
+						eSize = 2;
+					}
+				}
+				const char *pszPngPath = pSteamInput->GetGlyphPNGForActionOrigin( eOrigin, eSize, 1 );
+				CUtlMemory<unsigned char> rgba;
+				int imgW = 0, imgH = 0;
+				int nResize = ( iDesiredSize < iTargetResize ) ? iDesiredSize : 0;
+				if ( pszPngPath && LoadPNGAsRGBA( pszPngPath, nResize, rgba, imgW, imgH ) && g_pMatSystemSurface )
+				{
+					m_nSkipGlyphTexture = vgui::surface()->CreateNewTextureID( true );
+					g_pMatSystemSurface->DrawSetTextureRGBAEx2( m_nSkipGlyphTexture, rgba.Base(), imgW, imgH, IMAGE_FORMAT_RGBA8888, true );
+				}
+			}
+		}
+
+		if ( m_nSkipGlyphTexture > 0 )
+		{
+			int centerY = y + tall / 2;
+			int x1 = x - 5;
+			int x0 = x1 - btnWide;
+			int y0 = centerY - btnTall / 2;
+			int y1 = centerY + btnTall / 2;
+			vgui::surface()->DrawSetTexture( m_nSkipGlyphTexture );
+			vgui::surface()->DrawSetColor( 255, 255, 255, 255 );
+			vgui::surface()->DrawTexturedRect( x0, y0, x1, y1 );
+			vgui::surface()->DrawSetTexture( 0 );
+		}
+	}
 
 #if defined( _X360 )
 

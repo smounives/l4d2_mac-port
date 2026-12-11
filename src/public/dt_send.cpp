@@ -255,7 +255,7 @@ void SendProxy_UInt16ToInt32( const SendProp *pProp, const void *pStruct, const 
 
 void SendProxy_UInt32ToInt32( const SendProp *pProp, const void *pStruct, const void *pData, DVariant *pOut, int iElement, int objectID)
 {
-	*((unsigned long*)&pOut->m_Int) = *((unsigned long*)pData);
+	*((uint32*)&pOut->m_Int) = *((const uint32*)pData);
 }
 
 void SendProxy_StringToString( const SendProp *pProp, const void *pStruct, const void *pData, DVariant *pOut, int iElement, int objectID)

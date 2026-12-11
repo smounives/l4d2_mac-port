@@ -367,7 +367,10 @@ void TextMessageParse( byte *pMemFile, int fileSize )
 
 	client_textmessage_t	textMessages[ MAX_MESSAGES ];
 	
-	int			i, nameHeapSize, textHeapSize, messageSize, nameOffset;
+	int			i, nameHeapSize, textHeapSize, messageSize;
+	// NOTE: this is a pointer delta, must be pointer-sized on 64-bit (truncating it
+	// to int corrupts every gMessageTable[].pName and crashes TextMessageGet).
+	ptrdiff_t	nameOffset;
 
 	lastNamePos = 0;
 	lineNumber = 0;

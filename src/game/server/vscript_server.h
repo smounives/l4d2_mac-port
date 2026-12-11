@@ -19,6 +19,7 @@ extern IScriptVM * g_pScriptVM;
 
 HSCRIPT VScriptServerCompileScript( const char *pszScriptName, bool bWarnMissing = false );
 bool VScriptServerRunScript( const char *pszScriptName, HSCRIPT hScope, bool bWarnMissing = false );
+void VScriptServerRunScriptForAllAddons( const char *pszScriptName, HSCRIPT hScope, bool bWarnMissing = false );
 inline bool VScriptServerRunScript( const char *pszScriptName, bool bWarnMissing = false ) { return VScriptServerRunScript( pszScriptName, NULL, bWarnMissing ); }
 bool VScriptServerReplaceClosures( const char *pszScriptName, HSCRIPT hScope, bool bWarnMissing = false );
 ISaveRestoreBlockHandler *GetVScriptSaveRestoreBlockHandler();

@@ -77,7 +77,7 @@ font_t *CFontAmalgam::GetFontForChar(int ch)
 {
 	for (int i = 0; i < m_Fonts.Count(); i++)
 	{
-#if defined(LINUX)
+#if defined(LINUX) || defined(OSX)
 		if ( ch >= m_Fonts[i].lowRange && ch <= m_Fonts[i].highRange && m_Fonts[i].pWin32Font->HasChar(ch))
 #else
 		if ( ch >= m_Fonts[i].lowRange && ch <= m_Fonts[i].highRange )

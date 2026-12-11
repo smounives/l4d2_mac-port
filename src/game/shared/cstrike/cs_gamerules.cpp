@@ -647,7 +647,7 @@ ConVar cl_autohelp(
 		if ( filesystem->FileExists( UTIL_VarArgs( "maps/cfg/%s.cfg", STRING(gpGlobals->mapname) ) ) )
 		{
 			// Execute a map specific cfg file - as in Day of Defeat
-			engine->ServerCommand( UTIL_VarArgs( "exec %s.cfg */maps\n", STRING(gpGlobals->mapname) ) );
+			engine->ServerCommand( UTIL_VarArgs( "exec \"%s.cfg\" */maps\n", STRING(gpGlobals->mapname) ) );
 		}
 
 #ifndef CLIENT_DLL

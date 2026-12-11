@@ -44,6 +44,11 @@ void CDirectorChallengeMode::AddEnumsToScope( void )
 	VScriptAddEnumToScope_( GetOuter()->m_Scripts[0], CDirectorScriptedEventManager::CUSTOM_STAGE_SETUP, "STAGE_SETUP" );
 	VScriptAddEnumToScope_( GetOuter()->m_Scripts[0], CDirectorScriptedEventManager::CUSTOM_STAGE_RESULTS, "STAGE_RESULTS" );
 
+	VScriptAddEnumToScope( GetOuter()->m_Scripts[0], HUD_PRINTNOTIFY );
+	VScriptAddEnumToScope( GetOuter()->m_Scripts[0], HUD_PRINTCONSOLE );
+	VScriptAddEnumToScope( GetOuter()->m_Scripts[0], HUD_PRINTTALK );
+	VScriptAddEnumToScope( GetOuter()->m_Scripts[0], HUD_PRINTCENTER );
+
 	VScriptAddEnumToScope_( GetOuter()->m_Scripts[0], HUD_SLOT_RIGHT_TOP, "HUD_RIGHT_TOP" );
 	VScriptAddEnumToScope_( GetOuter()->m_Scripts[0], HUD_SLOT_RIGHT_BOT, "HUD_RIGHT_BOT" );
 	VScriptAddEnumToScope_( GetOuter()->m_Scripts[0], HUD_SLOT_MID_TOP, "HUD_MID_TOP" );
@@ -326,7 +331,7 @@ void CDirectorChallengeMode::InitScriptsNonVirtual()
 
 	m_ScriptSpawnedEnts.RemoveAll();
 
-	GetOuter()->RunScript( "scriptedmode", GetScriptedModeLevel() );
+	GetOuter()->RunScript( "scriptedmode", GetScriptedModeLevel(), true );
 
 	m_bChallengeValid = false;
 	m_scriptQueryIndex = 1;
@@ -870,6 +875,21 @@ bool CDirectorChallengeMode::AllowWeaponSpawn( const CSWeaponID weapon ) const
 			if ( !(bool)retval )
 				return false;
 		}
+	}
+	return true;
+}
+
+//--------------------------------------------------------------------------------------------------------
+bool CDirectorChallengeMode::AllowFallenSurvivorItem( const CSWeaponID weapon ) const
+{
+	HSCRIPT hFunc = g_pScriptVM ? g_pScriptVM->LookupFunction( "AllowFallenSurvivorItem", GetOuter()->m_ScriptOptionsTable ) : NULL;
+	if ( hFunc )
+	{
+		g_pScriptVM->ReleaseFunction( hFunc );
+		ScriptVariant_t retval;
+		GetOuter()->m_ScriptOptionsTable.Call( "AllowFallenSurvivorItem", &retval, WeaponIDToClassname( weapon ) );
+		if ( !(bool)retval )
+			return false;
 	}
 	return true;
 }

@@ -55,9 +55,14 @@
 #include "materialsystem/imaterialvar.h"
 
 // use the JPEGLIB_USE_STDIO define so that we can read in jpeg's from outside the game directory tree.  For Spray Import.
+#ifdef OSX
+#include <stdio.h>
+#include <jpeglib.h>
+#else
 #define JPEGLIB_USE_STDIO
 #include "jpeglib/jpeglib.h"
 #undef JPEGLIB_USE_STDIO
+#endif
 
 #include <setjmp.h>
 

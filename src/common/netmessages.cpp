@@ -50,6 +50,58 @@ void CNetMessage::operator delete( void *pMem )
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+bool CNetMessage::BIncomingMessageForProcessing( double dblNetTime, int nMessageSize, INetMessage *pMsg )
+{
+	bool bNewBucket = false;
+	if ( m_RatelimitPolicy.m_bRateLimited )
+	{
+		if ( m_RatelimitPolicy.m_dblCurBucketTime == 0.0 ||
+			( dblNetTime - m_RatelimitPolicy.m_dblCurBucketTime ) > m_RatelimitPolicy.m_dblWindowSeconds ||
+			-m_RatelimitPolicy.m_dblWindowSeconds > ( dblNetTime - m_RatelimitPolicy.m_dblCurBucketTime ) )
+		{
+			bNewBucket = true;
+		}
+	}
+	else
+	{
+		bNewBucket = ( m_RatelimitPolicy.m_dblCurBucketTime != dblNetTime );
+	}
+
+	m_RatelimitPolicy.m_nTotalMessages++;
+	m_RatelimitPolicy.m_nTotalBytes += nMessageSize;
+
+	if ( bNewBucket )
+	{
+		m_RatelimitPolicy.m_dblPrevBucketTime = m_RatelimitPolicy.m_dblCurBucketTime;
+		m_RatelimitPolicy.m_nPrevBucketMessages = m_RatelimitPolicy.m_nCurBucketMessages;
+		m_RatelimitPolicy.m_nPrevBucketBytes = m_RatelimitPolicy.m_nCurBucketBytes;
+		m_RatelimitPolicy.m_dblCurBucketTime = dblNetTime;
+		m_RatelimitPolicy.m_nCurBucketMessages = 1;
+		m_RatelimitPolicy.m_nCurBucketBytes = nMessageSize;
+	}
+	else
+	{
+		m_RatelimitPolicy.m_nCurBucketMessages++;
+		m_RatelimitPolicy.m_nCurBucketBytes += nMessageSize;
+	}
+
+	if ( !m_RatelimitPolicy.m_bRateLimited )
+		return true;
+
+	if ( m_RatelimitPolicy.m_nMaxMessagesPerWindow > 0 && m_RatelimitPolicy.m_nCurBucketMessages > m_RatelimitPolicy.m_nMaxMessagesPerWindow )
+		return false;
+
+	if ( m_RatelimitPolicy.m_nMaxBytesPerWindow > 0 && m_RatelimitPolicy.m_nCurBucketBytes > m_RatelimitPolicy.m_nMaxBytesPerWindow )
+		return false;
+
+	return true;
+}
+
+void CNetMessage::SetRateLimitPolicy( const CNetMessageRatelimitPolicy &policy )
+{
+	m_RatelimitPolicy = policy;
+}
+
 static char s_text[1024];
 
 const char *CLC_VoiceData::ToString(void) const
@@ -552,7 +604,9 @@ bool Base_CmdKeyValues::ReadFromBuffer( bf_read &buffer )
 	m_pKeyValues->Clear();
 
 	int numBytes = buffer.ReadLong();
-	
+	if ( numBytes <= 0 || numBytes > buffer.GetNumBytesLeft() )
+		return false;
+
 	void *pvBuffer = stackalloc( numBytes );
 	buffer.ReadBits( pvBuffer, numBytes * 8 );
 
@@ -765,7 +819,7 @@ bool NET_SignonState::ReadFromBuffer( bf_read &buffer )
 	m_numServerPlayers = buffer.ReadLong();
 	
 	int numNetworkIdsBytes = buffer.ReadLong();
-	if ( numNetworkIdsBytes > (MAX_NETWORKID_LENGTH * ( ABSOLUTE_PLAYER_LIMIT + 1 )) )
+	if ( numNetworkIdsBytes < 0 || numNetworkIdsBytes > (MAX_NETWORKID_LENGTH * ( ABSOLUTE_PLAYER_LIMIT + 1 )) )
 		return false;
 
 	m_PlayersNetworkIds.SetCount( numNetworkIdsBytes );
@@ -775,7 +829,7 @@ bool NET_SignonState::ReadFromBuffer( bf_read &buffer )
 	}
 
 	int numMapnameBytes = buffer.ReadLong();
-	if ( numMapnameBytes > MAX_MAP_NAME )
+	if ( numMapnameBytes < 0 || numMapnameBytes > MAX_MAP_NAME )
 		return false;
 
 	m_Mapname.SetCount( numMapnameBytes );

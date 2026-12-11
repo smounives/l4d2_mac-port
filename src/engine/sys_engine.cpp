@@ -56,7 +56,7 @@ ConVar engine_no_focus_sleep( "engine_no_focus_sleep", "50", FCVAR_ARCHIVE );
 //-----------------------------------------------------------------------------
 // ConVars and ConCommands
 //-----------------------------------------------------------------------------
-ConVar fps_max( "fps_max", ( IsX360() ) ? "30" : "300", FCVAR_NONE, "Frame rate limiter" );
+ConVar fps_max( "fps_max", ( IsX360() ) ? "30" : "300", FCVAR_RELEASE, "Frame rate limiter" );
 
 static ConVar fps_max_splitscreen( "fps_max_splitscreen", ( IsX360() ) ? "20" : "300", 0, "Frame rate limiter, splitscreen" );
 static ConVar async_serialize( "async_serialize", "0", 0, "Force async reads to serialize for profiling" );

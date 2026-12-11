@@ -29,6 +29,50 @@
 //-----------------------------------------------------------------------------
 // RIFF reader/writers that use the file system
 //-----------------------------------------------------------------------------
+// Map 32-bit int handles exposed by IFileReadBinary/IFileWriteBinary cleanly to 64-bit FileHandle_t.
+static CThreadMutex s_FSIOHandleMutex;
+static CUtlVector<FileHandle_t> s_FSIOHandles;
+
+static int AllocFSIOHandle( FileHandle_t hFile )
+{
+	if ( hFile == FILESYSTEM_INVALID_HANDLE || !hFile )
+		return 0;
+	AUTO_LOCK( s_FSIOHandleMutex );
+	for ( int i = 0; i < s_FSIOHandles.Count(); ++i )
+	{
+		if ( s_FSIOHandles[i] == NULL )
+		{
+			s_FSIOHandles[i] = hFile;
+			return i + 1;
+		}
+	}
+	return s_FSIOHandles.AddToTail( hFile ) + 1;
+}
+
+static FileHandle_t LookupFSIOHandle( int file )
+{
+	if ( file <= 0 )
+		return NULL;
+	AUTO_LOCK( s_FSIOHandleMutex );
+	int idx = file - 1;
+	if ( !s_FSIOHandles.IsValidIndex( idx ) )
+		return NULL;
+	return s_FSIOHandles[idx];
+}
+
+static FileHandle_t ReleaseFSIOHandle( int file )
+{
+	if ( file <= 0 )
+		return NULL;
+	AUTO_LOCK( s_FSIOHandleMutex );
+	int idx = file - 1;
+	if ( !s_FSIOHandles.IsValidIndex( idx ) )
+		return NULL;
+	FileHandle_t hFile = s_FSIOHandles[idx];
+	s_FSIOHandles[idx] = NULL;
+	return hFile;
+}
+
 class CFSIOReadBinary : public IFileReadBinary
 {
 public:
@@ -67,47 +111,52 @@ IFileWriteBinary *g_pFSIOWriteBinary = &s_FSIoOut;
 //-----------------------------------------------------------------------------
 int CFSIOReadBinary::open( const char *pFileName )
 {
-	return (int)g_pFullFileSystem->Open( pFileName, "rb" );
+	return AllocFSIOHandle( g_pFullFileSystem->Open( pFileName, "rb" ) );
 }
 
 int CFSIOReadBinary::read( void *pOutput, int size, int file )
 {
-	if ( !file )
+	FileHandle_t hFile = LookupFSIOHandle( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFullFileSystem->Read( pOutput, size, (FileHandle_t)file );
+	return g_pFullFileSystem->Read( pOutput, size, hFile );
 }
 
 void CFSIOReadBinary::seek( int file, int pos )
 {
-	if ( !file )
+	FileHandle_t hFile = LookupFSIOHandle( file );
+	if ( !hFile )
 		return;
 
-	g_pFullFileSystem->Seek( (FileHandle_t)file, pos, FILESYSTEM_SEEK_HEAD );
+	g_pFullFileSystem->Seek( hFile, pos, FILESYSTEM_SEEK_HEAD );
 }
 
 unsigned int CFSIOReadBinary::tell( int file )
 {
-	if ( !file )
+	FileHandle_t hFile = LookupFSIOHandle( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFullFileSystem->Tell( (FileHandle_t)file );
+	return g_pFullFileSystem->Tell( hFile );
 }
 
 unsigned int CFSIOReadBinary::size( int file )
 {
-	if ( !file )
+	FileHandle_t hFile = LookupFSIOHandle( file );
+	if ( !hFile )
 		return 0;
 
-	return g_pFullFileSystem->Size( (FileHandle_t)file );
+	return g_pFullFileSystem->Size( hFile );
 }
 
 void CFSIOReadBinary::close( int file )
 {
-	if ( !file )
+	FileHandle_t hFile = ReleaseFSIOHandle( file );
+	if ( !hFile )
 		return;
 
-	g_pFullFileSystem->Close( (FileHandle_t)file );
+	g_pFullFileSystem->Close( hFile );
 }
 
 
@@ -117,27 +166,39 @@ void CFSIOReadBinary::close( int file )
 int CFSIOWriteBinary::create( const char *pFileName )
 {
 	g_pFullFileSystem->SetFileWritable( pFileName, true );
-	return (int)g_pFullFileSystem->Open( pFileName, "wb" );
+	return AllocFSIOHandle( g_pFullFileSystem->Open( pFileName, "wb" ) );
 }
 
 int CFSIOWriteBinary::write( void *pData, int size, int file )
 {
-	return g_pFullFileSystem->Write( pData, size, (FileHandle_t)file );
+	FileHandle_t hFile = LookupFSIOHandle( file );
+	if ( !hFile )
+		return 0;
+	return g_pFullFileSystem->Write( pData, size, hFile );
 }
 
 void CFSIOWriteBinary::close( int file )
 {
-	g_pFullFileSystem->Close( (FileHandle_t)file );
+	FileHandle_t hFile = ReleaseFSIOHandle( file );
+	if ( !hFile )
+		return;
+	g_pFullFileSystem->Close( hFile );
 }
 
 void CFSIOWriteBinary::seek( int file, int pos )
 {
-	g_pFullFileSystem->Seek( (FileHandle_t)file, pos, FILESYSTEM_SEEK_HEAD );
+	FileHandle_t hFile = LookupFSIOHandle( file );
+	if ( !hFile )
+		return;
+	g_pFullFileSystem->Seek( hFile, pos, FILESYSTEM_SEEK_HEAD );
 }
 
 unsigned int CFSIOWriteBinary::tell( int file )
 {
-	return g_pFullFileSystem->Tell( (FileHandle_t)file );
+	FileHandle_t hFile = LookupFSIOHandle( file );
+	if ( !hFile )
+		return 0;
+	return g_pFullFileSystem->Tell( hFile );
 }
 
 

@@ -2694,7 +2694,9 @@ void CHudCloseCaption::AddFileToCaptionDictionary( const char *filename )
 		char fullpath[MAX_PATH];
 		Q_snprintf( fullpath, sizeof( fullpath ), "%s%s", path, filename );
 		Q_FixSlashes( fullpath );
+#ifdef _WIN32
 		Q_strlower( fullpath );
+#endif
 
 		if ( IsX360() )
 		{

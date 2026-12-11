@@ -38,6 +38,9 @@
 #include "rumble_shared.h"
 #include "saverestoretypes.h"
 #include "fogcontroller.h"
+#ifdef TERROR
+#include "terror/terrornav.h"
+#endif
 #include "nav_mesh.h"
 #include "nextbotmanager.h"
 
@@ -76,6 +79,20 @@ ConVar ai_use_visibility_cache( "ai_use_visibility_cache", "1" );
 #else
 #define ShouldUseVisibilityCache() true
 #endif
+
+BEGIN_ENT_SCRIPTDESC( CBaseCombatCharacter, CBaseFlex, "Base combat characters." )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetLastKnownArea, "GetLastKnownArea", "Return the last nav area occupied - NULL if unknown" )
+END_SCRIPTDESC();
+
+HSCRIPT CBaseCombatCharacter::ScriptGetLastKnownArea( void ) const
+{
+#ifdef TERROR
+	TerrorNavArea *pArea = (TerrorNavArea *)GetLastKnownArea();
+	return pArea ? pArea->GetScriptInstance() : NULL;
+#else
+	return NULL;
+#endif
+}
 
 BEGIN_DATADESC( CBaseCombatCharacter )
 

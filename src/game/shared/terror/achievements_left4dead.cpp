@@ -9,8 +9,11 @@
 #include "baseachievement.h"
 
 #ifdef CLIENT_DLL
+#include <time.h>
 #include "clientterrorplayer.h"
+#include "playercollector.h"
 #include "c_l4d_gamestats.h"
+#include "vgui/ilocalize.h"
 #else
 #include "terrorplayer.h"
 #include "weapon_csbase.h"
@@ -3037,12 +3040,6 @@ protected:
 			SetFailed( false );
 			return;
 		}
-	}
-
-	virtual void OnLocalPlayerEvent( C_BasePlayer *localPlayer, const char* eventName, IGameEvent *eventObj )
-	{
-		if ( !TerrorGameRules()->IsSurvivalMode() )
-			return;
 
 		if ( !Q_stricmp( eventName, "non_melee_fired" ) )
 		{
@@ -3053,7 +3050,7 @@ protected:
 
 		if ( !Q_stricmp( eventName, "survival_goal_reached" ) )
 		{
-			C_TerrorPlayer *pLocalTerrorPlayer = (C_TerrorPlayer*)localPlayer;
+			C_TerrorPlayer *pLocalTerrorPlayer = C_TerrorPlayer::GetLocalTerrorPlayer();
 			if ( !pLocalTerrorPlayer || !pLocalTerrorPlayer->WasPresentAtSurvivalStart() )
 				return;
 
@@ -3066,11 +3063,11 @@ protected:
 			{
 				IncrementCount();
 			}
-		}	
+		}
 	}
 };
 DECLARE_L4D_ACHIEVEMENT( CAchievementGetMedalWithOnlyMelee, ACHIEVEMENT_L4D_SURVIVAL_GET_MEDAL_MELEE_ONLY, "ACH_SURVIVAL_GET_MEDAL_MELEE_ONLY", 
-	1, GAMERSCORE_15, 44, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+	1, GAMERSCORE_15, 44, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
 
 //-----------------------------------------------------------------------------
 // Purpose: 
@@ -4774,6 +4771,1491 @@ private:
 
 DECLARE_L4D_ACHIEVEMENT( CAchievementHelpChristmasPlayerSurvive, ACHIEVEMENT_L4D_HELP_FREE_CHRISTMAS_PLAYER_SURVIVE, "ACH_HELP_FREE_CHRISTMAS_PLAYER_SURVIVE", 
 1, GAMERSCORE_20, ACHIEVEMENT_L4D_HELP_FREE_CHRISTMAS_PLAYER_SURVIVE, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+// The Last Stand Update Achievements
+//-----------------------------------------------------------------------------
+
+//-----------------------------------------------------------------------------
+// Purpose: Base helper for earning all Survival bronze / silver / gold medals
+//-----------------------------------------------------------------------------
+class CAchievementEarnAllMedalsBase : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementEarnAllMedalsBase, CLeft4DeadAchievement );
+
+public:
+	~CAchievementEarnAllMedalsBase()
+	{
+		for ( int i = 0; i < ARRAYSIZE( m_pwchComponentDisplay ); ++i )
+		{
+			delete[] m_pwchComponentDisplay[i];
+			m_pwchComponentDisplay[i] = NULL;
+		}
+	}
+
+protected:
+	virtual void Init()
+	{
+		m_uiTimeRequired = 0;
+		m_iGoalID = -1;
+
+		static const char *s_szEvents[] = { "survival_round_start", "survival_goal_reached" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+
+		static const char *szComponents[] =
+		{
+			"survival_c1m2_streets",
+			"survival_c1m4_atrium",
+			"survival_c2m1_highway",
+			"survival_c2m4_barns",
+			"survival_c2m5_concert",
+			"survival_c3m1_plankcountry",
+			"survival_c3m3_shantytown",
+			"survival_c3m4_plantation",
+			"survival_c4m1_milltown_a",
+			"survival_c4m2_sugarmill_a",
+			"survival_c4m3_sugarmill_b",
+			"survival_c5m1_waterfront",
+			"survival_c5m2_park",
+			"survival_c5m3_cemetery",
+			"survival_c5m4_quarter",
+			"survival_c5m5_bridge",
+			"survival_c6m1_riverbank",
+			"survival_c6m2_bedlam",
+			"survival_c6m3_port",
+			"survival_c7m1_docks",
+			"survival_c7m2_barge",
+			"survival_c7m3_port",
+			"survival_c8m2_subway",
+			"survival_c8m3_sewers",
+			"survival_c8m4_interior",
+			"survival_c8m5_rooftop",
+			"survival_c9m1_alleys",
+			"survival_c9m2_lots",
+			"survival_c10m2_drainage",
+			"survival_c10m3_ranchhouse",
+			"survival_c10m4_mainstreet",
+			"survival_c10m5_houseboat",
+			"survival_c11m2_offices",
+			"survival_c11m3_garage",
+			"survival_c11m4_terminal",
+			"survival_c11m5_runway",
+			"survival_c12m2_traintunnel",
+			"survival_c12m3_bridge",
+			"survival_c12m5_cornfield",
+			"survival_c13m3_memorialbridge",
+			"survival_c13m4_cutthroatcreek",
+			"survival_c14m1_junkyard",
+			"survival_c14m2_lighthouse"
+		};
+
+		static const char *szComponentDisplay[] =
+		{
+			"#L4D360UI_LevelName_SURVIVAL_C1M2",
+			"#L4D360UI_LevelName_SURVIVAL_C1M4",
+			"#L4D360UI_LevelName_SURVIVAL_C2M1",
+			"#L4D360UI_LevelName_SURVIVAL_C2M4",
+			"#L4D360UI_LevelName_SURVIVAL_C2M5",
+			"#L4D360UI_LevelName_SURVIVAL_C3M1",
+			"#L4D360UI_LevelName_SURVIVAL_C3M3",
+			"#L4D360UI_LevelName_SURVIVAL_C3M4",
+			"#L4D360UI_LevelName_SURVIVAL_C4M1",
+			"#L4D360UI_LevelName_SURVIVAL_C4M2",
+			"#L4D360UI_LevelName_SURVIVAL_C4M3",
+			"#L4D360UI_LevelName_SURVIVAL_C5M1",
+			"#L4D360UI_LevelName_SURVIVAL_C5M2",
+			"#L4D360UI_LevelName_SURVIVAL_C5M3",
+			"#L4D360UI_LevelName_SURVIVAL_C5M4",
+			"#L4D360UI_LevelName_SURVIVAL_C5M5",
+			"#L4D360UI_LevelName_SURVIVAL_C6M1",
+			"#L4D360UI_LevelName_SURVIVAL_C6M2",
+			"#L4D360UI_LevelName_SURVIVAL_C6M3",
+			"#L4D360UI_LevelName_SURVIVAL_C7M1",
+			"#L4D360UI_LevelName_SCAVENGE_C7M2",
+			"#L4D360UI_LevelName_SURVIVAL_C7M3",
+			"#L4D360UI_LevelName_SURVIVAL_C8M2",
+			"#L4D360UI_LevelName_SURVIVAL_C8M3",
+			"#L4D360UI_LevelName_SURVIVAL_C8M4",
+			"#L4D360UI_LevelName_SURVIVAL_C8M5",
+			"#L4D360UI_LevelName_SURVIVAL_C9M1",
+			"#L4D360UI_LevelName_SURVIVAL_C9M2",
+			"#L4D360UI_LevelName_SURVIVAL_C10M2",
+			"#L4D360UI_LevelName_SURVIVAL_C10M3",
+			"#L4D360UI_LevelName_SURVIVAL_C10M4",
+			"#L4D360UI_LevelName_SURVIVAL_C10M5",
+			"#L4D360UI_LevelName_SCAVENGE_C11M2",
+			"#L4D360UI_LevelName_SCAVENGE_C11M3",
+			"#L4D360UI_LevelName_SCAVENGE_C11M4",
+			"#L4D360UI_LevelName_SCAVENGE_C11M5",
+			"#L4D360UI_LevelName_SURVIVAL_C12M2",
+			"#L4D360UI_LevelName_SCAVENGE_C12M3",
+			"#L4D360UI_LevelName_SCAVENGE_C12M5",
+			"#L4D360UI_LevelName_SURVIVAL_C13M3",
+			"#L4D360UI_LevelName_SURVIVAL_C13M4",
+			"#L4D360UI_LevelName_SURVIVAL_C14M1",
+			"#L4D360UI_LevelName_SURVIVAL_C14M2"
+		};
+
+		static const char *szCampaignDisplay[] =
+		{
+			"#L4D360UI_CampaignName_C1",
+			"#L4D360UI_CampaignName_C1",
+			"#L4D360UI_CampaignName_C2",
+			"#L4D360UI_CampaignName_C2",
+			"#L4D360UI_CampaignName_C2",
+			"#L4D360UI_CampaignName_C3",
+			"#L4D360UI_CampaignName_C3",
+			"#L4D360UI_CampaignName_C3",
+			"#L4D360UI_CampaignName_C4",
+			"#L4D360UI_CampaignName_C4",
+			"#L4D360UI_CampaignName_C4",
+			"#L4D360UI_CampaignName_C5",
+			"#L4D360UI_CampaignName_C5",
+			"#L4D360UI_CampaignName_C5",
+			"#L4D360UI_CampaignName_C5",
+			"#L4D360UI_CampaignName_C5",
+			"#L4D360UI_CampaignName_C6",
+			"#L4D360UI_CampaignName_C6",
+			"#L4D360UI_CampaignName_C6",
+			"#L4D360UI_CampaignName_C7",
+			"#L4D360UI_CampaignName_C7",
+			"#L4D360UI_CampaignName_C7",
+			"#L4D360UI_CampaignName_C8",
+			"#L4D360UI_CampaignName_C8",
+			"#L4D360UI_CampaignName_C8",
+			"#L4D360UI_CampaignName_C8",
+			"#L4D360UI_CampaignName_C9",
+			"#L4D360UI_CampaignName_C9",
+			"#L4D360UI_CampaignName_C10",
+			"#L4D360UI_CampaignName_C10",
+			"#L4D360UI_CampaignName_C10",
+			"#L4D360UI_CampaignName_C10",
+			"#L4D360UI_CampaignName_C11",
+			"#L4D360UI_CampaignName_C11",
+			"#L4D360UI_CampaignName_C11",
+			"#L4D360UI_CampaignName_C11",
+			"#L4D360UI_CampaignName_C12",
+			"#L4D360UI_CampaignName_C12",
+			"#L4D360UI_CampaignName_C12",
+			"#L4D360UI_CampaignName_C13",
+			"#L4D360UI_CampaignName_C13",
+			"#L4D360UI_CampaignName_C14",
+			"#L4D360UI_CampaignName_C14"
+		};
+
+		m_pszComponentNames = szComponents;
+		m_pszComponentDisplayNames = szComponentDisplay;
+		m_pszCampaignDisplayNames = szCampaignDisplay;
+		m_iNumComponents = ARRAYSIZE( szComponents );
+		V_memset( m_pwchComponentDisplay, 0, sizeof( m_pwchComponentDisplay ) );
+		SetGoal( m_iNumComponents );
+	}
+
+	virtual bool MustBeAliveToEarn( void )
+	{
+		return false;
+	}
+
+	virtual void OnLeaderboardUpdate( KeyValues *pKV )
+	{
+		for ( KeyValues *pSub = pKV->GetFirstTrueSubKey(); pSub; pSub = pSub->GetNextTrueSubKey() )
+		{
+			const char *pszKeyName = pSub->GetName();
+			KeyValues *pView = pKV->FindKey( pszKeyName );
+			if ( pView )
+			{
+				uint64 uiBestTime = pView->GetUint64( "besttime", 0 );
+				if ( ( (float)uiBestTime * 0.01f ) >= (float)m_uiTimeRequired )
+				{
+					OnComponentEvent( pszKeyName );
+				}
+			}
+		}
+	}
+
+	virtual const wchar_t *GetComponentDisplayLocalizedString( int iComponent )
+	{
+		if ( iComponent < 0 || iComponent >= ARRAYSIZE( m_pwchComponentDisplay ) )
+			return NULL;
+
+		if ( !m_pwchComponentDisplay[iComponent] )
+		{
+			const wchar_t *pwchCampaign = g_pVGuiLocalize->Find( m_pszCampaignDisplayNames[iComponent] );
+			const wchar_t *pwchLevel = g_pVGuiLocalize->Find( m_pszComponentDisplayNames[iComponent] );
+			if ( pwchCampaign && pwchLevel )
+			{
+				const int cchBuf = 128;
+				m_pwchComponentDisplay[iComponent] = new wchar_t[cchBuf];
+				g_pVGuiLocalize->ConstructString( m_pwchComponentDisplay[iComponent], cchBuf * sizeof( wchar_t ), L"%s1 - %s2", 2, pwchLevel, pwchCampaign );
+			}
+		}
+
+		return m_pwchComponentDisplay[iComponent];
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !CTerrorGameRules::IsSurvivalMode() || CTerrorGameRules::HasPlayerControlledZombies() )
+			return;
+
+		if ( !Q_stricmp( eventName, "survival_round_start" ) )
+		{
+			SetFailed( false );
+			return;
+		}
+
+		if ( !Q_stricmp( eventName, "survival_goal_reached" ) )
+		{
+			if ( event->GetInt( "id", 0 ) != m_iGoalID )
+				return;
+
+			C_TerrorPlayer *pLocalPlayer = C_TerrorPlayer::GetLocalTerrorPlayer();
+			if ( !pLocalPlayer || !pLocalPlayer->WasPresentAtSurvivalStart() || IsFailed() )
+				return;
+
+			const char *pszGoalName = event->GetString( "goalname", "" );
+			if ( !Q_stricmp( pszGoalName, "nomedal" ) || !Q_stricmp( pszGoalName, "medal" ) )
+			{
+				char szComponent[MAX_PATH];
+				V_snprintf( szComponent, sizeof( szComponent ), "survival_%s", engine->GetLevelNameShort() );
+				OnComponentEvent( szComponent );
+			}
+		}
+	}
+
+	const char **m_pszCampaignDisplayNames;
+	wchar_t *m_pwchComponentDisplay[43];
+	uint64 m_uiTimeRequired;
+	int m_iGoalID;
+};
+
+//-----------------------------------------------------------------------------
+class CAchievementGetBronzeMedal : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementGetBronzeMedal, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "survival_goal_reached", "survival_round_start" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return false; }
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !CTerrorGameRules::IsSurvivalMode() )
+			return;
+
+		if ( !Q_stricmp( eventName, "survival_round_start" ) )
+		{
+			SetFailed( false );
+			return;
+		}
+
+		if ( !Q_stricmp( eventName, "survival_goal_reached" ) )
+		{
+			C_TerrorPlayer *pLocalPlayer = C_TerrorPlayer::GetLocalTerrorPlayer();
+			if ( !pLocalPlayer || !pLocalPlayer->WasPresentAtSurvivalStart() || IsFailed() )
+				return;
+
+			if ( event->GetInt( "id", 0 ) != 0 )
+				return;
+
+			const char *pszGoalName = event->GetString( "goalname", "" );
+			if ( !Q_stricmp( pszGoalName, "nomedal" ) || !Q_stricmp( pszGoalName, "medal" ) )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementGetBronzeMedal, ACHIEVEMENT_L4D_SURVIVAL_BRONZE_MEDAL, "ACH_SURVIVAL_BRONZE_MEDAL",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_SURVIVAL_BRONZE_MEDAL, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementGetSilverMedal : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementGetSilverMedal, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "survival_goal_reached", "survival_round_start" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return false; }
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !CTerrorGameRules::IsSurvivalMode() )
+			return;
+
+		if ( !Q_stricmp( eventName, "survival_round_start" ) )
+		{
+			SetFailed( false );
+			return;
+		}
+
+		if ( !Q_stricmp( eventName, "survival_goal_reached" ) )
+		{
+			C_TerrorPlayer *pLocalPlayer = C_TerrorPlayer::GetLocalTerrorPlayer();
+			if ( !pLocalPlayer || !pLocalPlayer->WasPresentAtSurvivalStart() || IsFailed() )
+				return;
+
+			if ( event->GetInt( "id", 0 ) != 1 )
+				return;
+
+			const char *pszGoalName = event->GetString( "goalname", "" );
+			if ( !Q_stricmp( pszGoalName, "nomedal" ) || !Q_stricmp( pszGoalName, "medal" ) )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementGetSilverMedal, ACHIEVEMENT_L4D_SURVIVAL_SILVER_MEDAL, "ACH_SURVIVAL_SILVER_MEDAL",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_SURVIVAL_SILVER_MEDAL, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementGetGoldMedal : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementGetGoldMedal, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "survival_goal_reached", "survival_round_start" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return false; }
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !CTerrorGameRules::IsSurvivalMode() )
+			return;
+
+		if ( !Q_stricmp( eventName, "survival_round_start" ) )
+		{
+			SetFailed( false );
+			return;
+		}
+
+		if ( !Q_stricmp( eventName, "survival_goal_reached" ) )
+		{
+			C_TerrorPlayer *pLocalPlayer = C_TerrorPlayer::GetLocalTerrorPlayer();
+			if ( !pLocalPlayer || !pLocalPlayer->WasPresentAtSurvivalStart() || IsFailed() )
+				return;
+
+			if ( event->GetInt( "id", 0 ) != 2 )
+				return;
+
+			const char *pszGoalName = event->GetString( "goalname", "" );
+			if ( !Q_stricmp( pszGoalName, "nomedal" ) || !Q_stricmp( pszGoalName, "medal" ) )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementGetGoldMedal, ACHIEVEMENT_L4D_SURVIVAL_GOLD_MEDAL, "ACH_SURVIVAL_GOLD_MEDAL",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_SURVIVAL_GOLD_MEDAL, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementSurviveXMinutesSurvival : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementSurviveXMinutesSurvival, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "survival_at_30min", "survival_round_start" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return false; }
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !Q_stricmp( eventName, "survival_round_start" ) )
+		{
+			SetFailed( false );
+			return;
+		}
+
+		if ( !CTerrorGameRules::HasPlayerControlledZombies() && !Q_stricmp( eventName, "survival_at_30min" ) )
+		{
+			C_TerrorPlayer *pLocalPlayer = C_TerrorPlayer::GetLocalTerrorPlayer();
+			if ( pLocalPlayer && pLocalPlayer->WasPresentAtSurvivalStart() && !IsFailed() )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementSurviveXMinutesSurvival, ACHIEVEMENT_L4D_SURVIVAL_X_MINUTES, "ACH_SURVIVAL_X_MINUTES",
+	1, GAMERSCORE_0, 97, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementSurviveLighthouse : public CAchievementSurviveCampaign
+{
+	DECLARE_CLASS( CAchievementSurviveLighthouse, CAchievementSurviveCampaign );
+
+public:
+	CAchievementSurviveLighthouse()
+	{
+		m_strFinaleMapName = "c14m2_lighthouse";
+	}
+
+	virtual void Init()
+	{
+		BaseClass::Init();
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementSurviveLighthouse, ACHIEVEMENT_L4D_SURVIVE_LIGHTHOUSE, "ACH_SURVIVE_LIGHTHOUSE",
+	1, GAMERSCORE_0, 81, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementSurviveLighthouseExpertRealism : public CAchievementSurviveCampaign
+{
+	DECLARE_CLASS( CAchievementSurviveLighthouseExpertRealism, CAchievementSurviveCampaign );
+
+public:
+	CAchievementSurviveLighthouseExpertRealism()
+	{
+		m_strFinaleMapName = "c14m2_lighthouse";
+	}
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "finale_win" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnDifficultyChanged( int iNewDifficulty, int oldDifficulty )
+	{
+		SetFailed( true );
+	}
+
+	virtual void OnCampaignEnd( const char *pcMapName, int nDifficulty )
+	{
+		if ( !CTerrorGameRules::IsRealismMode() )
+			return;
+
+		C_TerrorPlayer *pTerrorPlayer = ToTerrorPlayer( C_BasePlayer::GetLocalPlayer() );
+		if ( ( DIFFICULTY_IMPOSSIBLE == nDifficulty ) && pTerrorPlayer && !IsFailed() && pTerrorPlayer->IsAlive() && !pTerrorPlayer->IsIncapacitated() &&
+			V_strncmp( pcMapName, m_strFinaleMapName, V_strlen( m_strFinaleMapName ) ) == 0 )
+		{
+			IncrementCount();
+		}
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return true; }
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementSurviveLighthouseExpertRealism, ACHIEVEMENT_L4D_SURVIVE_LIGHTHOUSE_EXPERT_REALISM, "ACH_SURVIVE_LIGHTHOUSE_EXPERT_REALISM",
+	1, GAMERSCORE_0, 82, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementReviveWithActiveTank : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementReviveWithActiveTank, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "revive_success" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		C_BasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer();
+		if ( !pLocalPlayer || V_strcmp( eventName, "revive_success" ) != 0 )
+			return;
+
+		if ( pLocalPlayer->GetUserID() != event->GetInt( "userid", 0 ) )
+			return;
+
+		PlayerCollector tanks( TEAM_ZOMBIE, PlayerCollector::ALIVE, ZOMBIE_TANK );
+		ForEachPlayer( tanks );
+
+		for ( int i = 0; i < tanks.m_playerVector.Count(); ++i )
+		{
+			C_TerrorPlayer *pTank = tanks.m_playerVector[i];
+			if ( pTank && pTank->GetAbsOrigin().DistToSqr( pLocalPlayer->GetAbsOrigin() ) <= 1000000.0f )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementReviveWithActiveTank, ACHIEVEMENT_L4D_REVIVE_WITH_ACTIVE_TANK, "ACH_REVIVE_WITH_ACTIVE_TANK",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_REVIVE_WITH_ACTIVE_TANK, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementVSSpitOnXGasCans : public CLeft4DeadCompetitiveAchievement
+{
+	DECLARE_CLASS( CAchievementVSSpitOnXGasCans, CLeft4DeadCompetitiveAchievement );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		static const char *s_szEvents[] = { "scavenge_gas_can_destroyed" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void ReadProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 const *pTitleData = ( TitleData2 const * ) pPlayer->GetPlayerTitleData( 1 );
+		SetCount( pTitleData->iCountVsSpitOnGasCans );
+		BaseClass::ReadProgress( pPlayer );
+	}
+
+	virtual bool WriteProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 tdNew;
+		tdNew.iCountVsSpitOnGasCans = GetCount();
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCountVsSpitOnGasCans, offsetof( TitleData2, iCountVsSpitOnGasCans ), sizeof( tdNew.iCountVsSpitOnGasCans ) );
+		return BaseClass::WriteProgress( pPlayer );
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementVSSpitOnXGasCans, ACHIEVEMENT_L4D_VS_SPIT_ON_GAS_CANS, "ACH_VS_SPIT_ON_GAS_CANS",
+	20, GAMERSCORE_0, ACHIEVEMENT_L4D_VS_SPIT_ON_GAS_CANS, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_ZOMBIE, ACH_GAME_MODE_VERSUS, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementVsSpitOnChargedPlayer : public CLeft4DeadCompetitiveAchievement
+{
+	DECLARE_CLASS( CAchievementVsSpitOnChargedPlayer, CLeft4DeadCompetitiveAchievement );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		static const char *s_szEvents[] = { "spit_burst", "entered_spit", "charger_pummel_start", "charger_pummel_end" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void ResetState()
+	{
+		m_victimList.RemoveAll();
+		m_bSpitActive = false;
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !Q_stricmp( eventName, "charger_pummel_start" ) )
+		{
+			int iVictim = event->GetInt( "victim", 0 );
+			if ( !m_victimList.HasElement( iVictim ) )
+			{
+				m_victimList.AddToTail( iVictim );
+			}
+		}
+		else if ( !Q_stricmp( eventName, "charger_pummel_end" ) )
+		{
+			m_victimList.FindAndRemove( event->GetInt( "victim", 0 ) );
+		}
+		else if ( !Q_stricmp( eventName, "spit_burst" ) )
+		{
+			int iUserID = event->GetInt( "userid", 0 );
+			C_BasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer();
+			m_bSpitActive = ( pLocalPlayer && pLocalPlayer->GetUserID() == iUserID );
+		}
+		else if ( !Q_stricmp( eventName, "entered_spit" ) && m_bSpitActive )
+		{
+			if ( m_victimList.HasElement( event->GetInt( "userid", 0 ) ) )
+			{
+				IncrementCount();
+			}
+		}
+	}
+
+private:
+	bool m_bSpitActive;
+	CUtlVector<int> m_victimList;
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementVsSpitOnChargedPlayer, ACHIEVEMENT_L4D_VS_SPIT_ON_CHARGED_PLAYER, "ACH_VS_SPIT_ON_CHARGED_PLAYER",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_VS_SPIT_ON_CHARGED_PLAYER, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_ZOMBIE, ACH_GAME_MODE_VERSUS, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementVsSpitOnPouncedPlayer : public CLeft4DeadCompetitiveAchievement
+{
+	DECLARE_CLASS( CAchievementVsSpitOnPouncedPlayer, CLeft4DeadCompetitiveAchievement );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		static const char *s_szEvents[] = { "spit_burst", "entered_spit", "lunge_pounce", "pounce_stopped" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void ResetState()
+	{
+		m_victimList.RemoveAll();
+		m_bSpitActive = false;
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !Q_stricmp( eventName, "lunge_pounce" ) )
+		{
+			int iVictim = event->GetInt( "victim", 0 );
+			if ( !m_victimList.HasElement( iVictim ) )
+			{
+				m_victimList.AddToTail( iVictim );
+			}
+		}
+		else if ( !Q_stricmp( eventName, "pounce_stopped" ) )
+		{
+			m_victimList.FindAndRemove( event->GetInt( "victim", 0 ) );
+		}
+		else if ( !Q_stricmp( eventName, "spit_burst" ) )
+		{
+			int iUserID = event->GetInt( "userid", 0 );
+			C_BasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer();
+			m_bSpitActive = ( pLocalPlayer && pLocalPlayer->GetUserID() == iUserID );
+		}
+		else if ( !Q_stricmp( eventName, "entered_spit" ) && m_bSpitActive )
+		{
+			if ( m_victimList.HasElement( event->GetInt( "userid", 0 ) ) )
+			{
+				IncrementCount();
+			}
+		}
+	}
+
+private:
+	bool m_bSpitActive;
+	CUtlVector<int> m_victimList;
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementVsSpitOnPouncedPlayer, ACHIEVEMENT_L4D_VS_SPIT_ON_POUNCED_PLAYER, "ACH_VS_SPIT_ON_POUNCED_PLAYER",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_VS_SPIT_ON_POUNCED_PLAYER, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_ZOMBIE, ACH_GAME_MODE_VERSUS, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementVsBilePlayerNoLineOfSight : public CLeft4DeadCompetitiveAchievement
+{
+	DECLARE_CLASS( CAchievementVsBilePlayerNoLineOfSight, CLeft4DeadCompetitiveAchievement );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		static const char *s_szEvents[] = { "player_now_it" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		C_BasePlayer *pAttacker = UTIL_PlayerByUserId( event->GetInt( "attacker", 0 ) );
+		if ( !pAttacker || !pAttacker->IsPlayer() )
+			return;
+
+		C_BasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer();
+		if ( !pLocalPlayer || pLocalPlayer->GetUserID() != pAttacker->GetUserID() )
+			return;
+
+		if ( event->GetBool( "exploded", false ) )
+			return;
+
+		C_BasePlayer *pVictim = UTIL_PlayerByUserId( event->GetInt( "userid", 0 ) );
+		if ( !pVictim || !pVictim->IsPlayer() )
+			pVictim = NULL;
+
+		if ( !pAttacker->IsAbleToSee( pVictim, C_BaseCombatCharacter::USE_FOV ) )
+		{
+			IncrementCount();
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementVsBilePlayerNoLineOfSight, ACHIEVEMENT_L4D_VS_BILE_PLAYER_NO_LINE_OF_SIGHT, "ACH_VS_BILE_PLAYER_NO_LINE_OF_SIGHT",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_VS_BILE_PLAYER_NO_LINE_OF_SIGHT, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_ZOMBIE, ACH_GAME_MODE_VERSUS, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementVsChargerInstantKill : public CLeft4DeadCompetitiveAchievement
+{
+	DECLARE_CLASS( CAchievementVsChargerInstantKill, CLeft4DeadCompetitiveAchievement );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		static const char *s_szEvents[] = { "charger_carry_kill" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnLocalPlayerEvent( C_BasePlayer *localPlayer, const char *eventName, IGameEvent *eventObj )
+	{
+		IncrementCount();
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementVsChargerInstantKill, ACHIEVEMENT_L4D_VS_CHARGER_INSTANT_KILL, "ACH_VS_CHARGER_INSTANT_KILL",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_VS_CHARGER_INSTANT_KILL, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_ZOMBIE, ACH_GAME_MODE_VERSUS, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementRescueXPlayersTogether : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementRescueXPlayersTogether, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "survivor_rescued" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+		m_iLastDoorIdx = 0;
+		m_iRescueCount = 0;
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		C_BasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer();
+		if ( !pLocalPlayer || Q_stricmp( eventName, "survivor_rescued" ) != 0 )
+			return;
+
+		if ( pLocalPlayer->GetUserID() != event->GetInt( "rescuer", 0 ) )
+			return;
+
+		int iDoorIdx = event->GetInt( "dooridx", 0 );
+		if ( iDoorIdx == m_iLastDoorIdx )
+		{
+			if ( ++m_iRescueCount == 3 )
+			{
+				IncrementCount();
+			}
+		}
+		else
+		{
+			m_iLastDoorIdx = iDoorIdx;
+			m_iRescueCount = 1;
+		}
+	}
+
+private:
+	int m_iLastDoorIdx;
+	int m_iRescueCount;
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementRescueXPlayersTogether, ACHIEVEMENT_L4D_RESCUE_X_PLAYERS_TOGETHER, "ACH_RESCUE_X_PLAYERS_TOGETHER",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_RESCUE_X_PLAYERS_TOGETHER, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementFreeSelfFromSmokerWithMelee : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementFreeSelfFromSmokerWithMelee, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "tongue_pull_stopped" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnLocalPlayerEvent( C_BasePlayer *localPlayer, const char *eventName, IGameEvent *eventObj )
+	{
+		if ( eventObj->GetInt( "victim", 0 ) == eventObj->GetInt( "userid", 0 ) &&
+			eventObj->GetInt( "release_type", 0 ) == 4 &&
+			eventObj->GetInt( "damage_type", 0 ) == 4 )
+		{
+			IncrementCount();
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementFreeSelfFromSmokerWithMelee, ACHIEVEMENT_L4D_FREE_SELF_FROM_SMOKER_WITH_MELEE, "ACH_FREE_SELF_FROM_SMOKER_WITH_MELEE",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_FREE_SELF_FROM_SMOKER_WITH_MELEE, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementKillLeapingHunterWithShotgun : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementKillLeapingHunterWithShotgun, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "pounce_attempt_stopped" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnLocalPlayerEvent( C_BasePlayer *localPlayer, const char *eventName, IGameEvent *eventObj )
+	{
+		int id = eventObj->GetInt( "weaponid", 0 );
+		if ( id == WEAPON_PUMPSHOTGUN || id == WEAPON_AUTOSHOTGUN || id == WEAPON_SHOTGUN_CHROME || id == WEAPON_SHOTGUN_SPAS )
+		{
+			IncrementCount();
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementKillLeapingHunterWithShotgun, ACHIEVEMENT_L4D_KILL_LEAPING_HUNTER_WITH_SHOTGUN, "ACH_KILL_LEAPING_HUNTER_WITH_SHOTGUN",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_KILL_LEAPING_HUNTER_WITH_SHOTGUN, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementDestroyTankRock : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementDestroyTankRock, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "tank_rock_killed" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnLocalPlayerEvent( C_BasePlayer *localPlayer, const char *eventName, IGameEvent *eventObj )
+	{
+		IncrementCount();
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementDestroyTankRock, ACHIEVEMENT_L4D_DESTROY_TANK_ROCK, "ACH_DESTROY_TANK_ROCK",
+	1, GAMERSCORE_0, 92, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementOneShotKillWitchBride : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementOneShotKillWitchBride, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "witch_killed" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnLocalPlayerEvent( C_BasePlayer *localPlayer, const char *eventName, IGameEvent *eventObj )
+	{
+		if ( eventObj->GetBool( "oneshot", false ) && eventObj->GetBool( "bride", false ) && GetDifficulty() == DIFFICULTY_IMPOSSIBLE )
+		{
+			IncrementCount();
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementOneShotKillWitchBride, ACHIEVEMENT_L4D_ONE_SHOT_KILL_WITCH_BRIDE, "ACH_ONE_SHOT_KILL_WITCH_BRIDE",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_ONE_SHOT_KILL_WITCH_BRIDE, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementPounceForXDamage : public CLeft4DeadCompetitiveAchievement
+{
+	DECLARE_CLASS( CAchievementPounceForXDamage, CLeft4DeadCompetitiveAchievement );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		static const char *s_szEvents[] = { "lunge_pounce" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnLocalPlayerEvent( C_BasePlayer *localPlayer, const char *eventName, IGameEvent *eventObj )
+	{
+		if ( eventObj->GetInt( "damage", 0 ) >= 25 )
+		{
+			IncrementCount();
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementPounceForXDamage, ACHIEVEMENT_L4D_CAUSE_X_POUNCE_DAMAGE, "ACH_CAUSE_X_POUNCE_DAMAGE",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_CAUSE_X_POUNCE_DAMAGE, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_ZOMBIE, ACH_GAME_MODE_VERSUS, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementKillXJockeysWithMelee : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementKillXJockeysWithMelee, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "jockey_killed" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		C_BasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer();
+		if ( pLocalPlayer && pLocalPlayer->GetUserID() == event->GetInt( "attacker", 0 ) )
+		{
+			const char *pszWeapon = event->GetString( "weapon", "" );
+			if ( !Q_stricmp( pszWeapon, "shovel" ) || !Q_stricmp( pszWeapon, "pitchfork" ) )
+			{
+				IncrementCount();
+			}
+		}
+	}
+
+	virtual void ReadProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 const *pTitleData = ( TitleData2 const * ) pPlayer->GetPlayerTitleData( 1 );
+		SetCount( pTitleData->iCountKillXJockeysWithMelee );
+		BaseClass::ReadProgress( pPlayer );
+	}
+
+	virtual bool WriteProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 tdNew;
+		tdNew.iCountKillXJockeysWithMelee = GetCount();
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCountKillXJockeysWithMelee, offsetof( TitleData2, iCountKillXJockeysWithMelee ), sizeof( tdNew.iCountKillXJockeysWithMelee ) );
+		return BaseClass::WriteProgress( pPlayer );
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementKillXJockeysWithMelee, ACHIEVEMENT_L4D_KILL_X_JOCKEYS_WITH_MELEE, "ACH_KILL_X_JOCKEYS_WITH_MELEE",
+	20, GAMERSCORE_0, ACHIEVEMENT_L4D_KILL_X_JOCKEYS_WITH_MELEE, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementKillXInfectedLifetime : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementKillXInfectedLifetime, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "infected_death" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !Q_stricmp( eventName, "infected_death" ) )
+		{
+			C_BasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer();
+			if ( pLocalPlayer && pLocalPlayer->GetUserID() == event->GetInt( "attacker", 0 ) )
+			{
+				IncrementCount();
+			}
+		}
+	}
+
+	virtual void ReadProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 const *pTitleData = ( TitleData2 const * ) pPlayer->GetPlayerTitleData( 1 );
+		SetCount( pTitleData->iCountKillXInfectedLifetime );
+		BaseClass::ReadProgress( pPlayer );
+	}
+
+	virtual bool WriteProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 tdNew;
+		tdNew.iCountKillXInfectedLifetime = GetCount();
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCountKillXInfectedLifetime, offsetof( TitleData2, iCountKillXInfectedLifetime ), sizeof( tdNew.iCountKillXInfectedLifetime ) );
+		return BaseClass::WriteProgress( pPlayer );
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementKillXInfectedLifetime, ACHIEVEMENT_L4D_KILL_X_INFECTED_LIFETIME, "ACH_KILL_X_INFECTED_LIFETIME",
+	53599, GAMERSCORE_0, 99, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementKillWitchMeleeOnly : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementKillWitchMeleeOnly, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "witch_spawn", "witch_killed", "player_incapacitated", "player_death" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnLevelBegin( void )
+	{
+		m_witchesWithoutIncap.RemoveAll();
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !Q_stricmp( eventName, "witch_spawn" ) )
+		{
+			int iWitchID = event->GetInt( "witchid", 0 );
+			if ( !m_witchesWithoutIncap.HasElement( iWitchID ) )
+			{
+				m_witchesWithoutIncap.AddToTail( iWitchID );
+			}
+		}
+		else if ( !Q_stricmp( eventName, "player_incapacitated" ) || !Q_stricmp( eventName, "player_death" ) )
+		{
+			m_witchesWithoutIncap.FindAndRemove( event->GetInt( "attackerentid", 0 ) );
+		}
+		else if ( !Q_stricmp( eventName, "witch_killed" ) )
+		{
+			int iWitchID = event->GetInt( "witchid", 0 );
+			if ( m_witchesWithoutIncap.HasElement( iWitchID ) && event->GetBool( "melee_only", false ) )
+			{
+				C_BasePlayer *pKiller = UTIL_PlayerByUserId( event->GetInt( "userid", 0 ) );
+				if ( pKiller && pKiller->IsPlayer() )
+				{
+					IncrementCount();
+				}
+			}
+		}
+	}
+
+private:
+	CUtlVector<int> m_witchesWithoutIncap;
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementKillWitchMeleeOnly, ACHIEVEMENT_L4D_KILL_WITCH_MELEE_ONLY, "ACH_KILL_WITCH_MELEE_ONLY",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_KILL_WITCH_MELEE_ONLY, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementBeatConcertFromStage : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementBeatConcertFromStage, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "finale_start", "player_left_concert_stage", "finale_vehicle_incoming" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return false; }
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !Q_stricmp( eventName, "finale_start" ) )
+		{
+			SetFailed( false );
+		}
+		else if ( !Q_stricmp( eventName, "player_left_concert_stage" ) )
+		{
+			C_BasePlayer *pPlayer = UTIL_PlayerByUserId( event->GetInt( "userid", 0 ) );
+			if ( pPlayer && !pPlayer->IsBot() && IsASurvivorTeam( pPlayer->GetTeamNumber() ) )
+			{
+				SetFailed( true );
+			}
+		}
+		else if ( !Q_stricmp( eventName, "finale_vehicle_incoming" ) )
+		{
+			if ( !Q_stricmp( event->GetString( "campaign", "" ), "L4D2C2" ) && !IsFailed() )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementBeatConcertFromStage, ACHIEVEMENT_L4D_CONCERT_FINALE_DONT_LEAVE_STAGE, "ACH_CONCERT_FINALE_DONT_LEAVE_STAGE",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_CONCERT_FINALE_DONT_LEAVE_STAGE, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementBeatAtriumBeforeFirstTank : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementBeatAtriumBeforeFirstTank, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "finale_start", "finale_win", "tank_spawn" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return true; }
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !m_pAchievementMgr || Q_stricmp( m_pAchievementMgr->GetMapName(), "c1m4_atrium" ) != 0 )
+			return;
+
+		if ( !Q_stricmp( eventName, "finale_start" ) )
+		{
+			SetFailed( false );
+		}
+		else if ( !Q_stricmp( eventName, "tank_spawn" ) )
+		{
+			SetFailed( true );
+		}
+		else if ( !Q_stricmp( eventName, "finale_win" ) )
+		{
+			if ( !IsFailed() )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementBeatAtriumBeforeFirstTank, ACHIEVEMENT_L4D_ESCAPE_MALL_FINALE_NO_TANKS, "ACH_ESCAPE_MALL_FINALE_NO_TANKS",
+	1, GAMERSCORE_0, 101, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementLastStandTimed : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementLastStandTimed, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "player_left_safe_area", "finale_vehicle_leaving", "player_death" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+		m_flTotalTime = 0.0f;
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return true; }
+
+	virtual void OnCampaignBegin()
+	{
+		BaseClass::OnCampaignBegin();
+		m_flTotalTime = 0.0f;
+		m_bStopped = false;
+	}
+
+	virtual void OnLevelEnd()
+	{
+		if ( !m_bStopped )
+		{
+			m_flTotalTime += gpGlobals->curtime - m_flStartTime;
+		}
+	}
+
+	virtual void OnCampaignEnd( const char *pcMapName, int nDifficulty )
+	{
+		if ( !IsFailed() && !CTerrorGameRules::HasPlayerControlledZombies() &&
+			V_strcmp( "c14m2_lighthouse", pcMapName ) == 0 && m_flTotalTime < 780.0f )
+		{
+			IncrementCount();
+		}
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !Q_stricmp( eventName, "player_death" ) )
+		{
+			C_BasePlayer *pVictim = UTIL_PlayerByUserId( event->GetInt( "userid", 0 ) );
+			if ( pVictim && pVictim->IsPlayer() && pVictim->GetTeamNumber() == TEAM_SURVIVOR )
+			{
+				SetFailed( true );
+			}
+		}
+		else if ( !Q_stricmp( eventName, "player_left_safe_area" ) )
+		{
+			m_flStartTime = gpGlobals->curtime;
+		}
+		else if ( !Q_stricmp( eventName, "finale_vehicle_leaving" ) )
+		{
+			m_flTotalTime += gpGlobals->curtime - m_flStartTime;
+			m_bStopped = true;
+			if ( event->GetInt( "survivorcount", 0 ) <= 3 )
+			{
+				SetFailed( true );
+			}
+		}
+	}
+
+private:
+	float m_flTotalTime;
+	float m_flStartTime;
+	bool m_bStopped;
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementLastStandTimed, ACHIEVEMENT_L4D_LAST_STAND_TIMED, "ACH_LAST_STAND_TIMED",
+	1, GAMERSCORE_0, 102, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementCollectGoldenCrowbars : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementCollectGoldenCrowbars, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "golden_crowbar_pickup" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+
+		static const char *szComponents[] =
+		{
+			"c7m1_docks",
+			"c7m2_barge",
+			"c7m3_port",
+			"c8m2_subway",
+			"c8m3_sewers",
+			"c8m4_interior",
+			"c8m5_rooftop",
+			"c9m1_alleys",
+			"c9m2_lots",
+			"c10m2_drainage",
+			"c10m3_ranchhouse",
+			"c10m4_mainstreet",
+			"c10m5_houseboat",
+			"c11m2_offices",
+			"c11m3_garage",
+			"c11m4_terminal",
+			"c11m5_runway",
+			"c12m2_traintunnel",
+			"c12m3_bridge",
+			"c12m5_cornfield",
+			"c14m1_junkyard",
+			"c14m2_lighthouse"
+		};
+
+		static const char *szComponentDisplay[] =
+		{
+			"#L4D360UI_LevelName_SURVIVAL_C7M1",
+			"#L4D360UI_LevelName_SCAVENGE_C7M2",
+			"#L4D360UI_LevelName_SURVIVAL_C7M3",
+			"#L4D360UI_LevelName_SURVIVAL_C8M2",
+			"#L4D360UI_LevelName_SURVIVAL_C8M3",
+			"#L4D360UI_LevelName_SURVIVAL_C8M4",
+			"#L4D360UI_LevelName_SURVIVAL_C8M5",
+			"#L4D360UI_LevelName_SURVIVAL_C9M1",
+			"#L4D360UI_LevelName_SURVIVAL_C9M2",
+			"#L4D360UI_LevelName_SURVIVAL_C10M2",
+			"#L4D360UI_LevelName_SURVIVAL_C10M3",
+			"#L4D360UI_LevelName_SURVIVAL_C10M4",
+			"#L4D360UI_LevelName_SURVIVAL_C10M5",
+			"#L4D360UI_LevelName_SCAVENGE_C11M2",
+			"#L4D360UI_LevelName_SCAVENGE_C11M3",
+			"#L4D360UI_LevelName_SCAVENGE_C11M4",
+			"#L4D360UI_LevelName_SCAVENGE_C11M5",
+			"#L4D360UI_LevelName_SURVIVAL_C12M2",
+			"#L4D360UI_LevelName_SCAVENGE_C12M3",
+			"#L4D360UI_LevelName_SCAVENGE_C12M5",
+			"#L4D360UI_LevelName_SURVIVAL_C14M1",
+			"#L4D360UI_LevelName_SURVIVAL_C14M2"
+		};
+
+		m_pszComponentNames = szComponents;
+		m_pszComponentDisplayNames = szComponentDisplay;
+		m_iNumComponents = ARRAYSIZE( szComponents );
+		SetGoal( m_iNumComponents );
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		OnComponentEvent( engine->GetLevelNameShort() );
+	}
+
+	virtual void ReadProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 const *pTitleData = ( TitleData2 const * ) pPlayer->GetPlayerTitleData( 1 );
+		SetCount( pTitleData->iCountCollectGoldenCrowbars );
+		SetComponentBits( pTitleData->iCompCollectGoldenCrowbars );
+		BaseClass::ReadProgress( pPlayer );
+	}
+
+	virtual bool WriteProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 tdNew;
+		tdNew.iCountCollectGoldenCrowbars = GetCount();
+		tdNew.iCompCollectGoldenCrowbars = (uint32)GetComponentBits();
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCountCollectGoldenCrowbars, offsetof( TitleData2, iCountCollectGoldenCrowbars ), sizeof( tdNew.iCountCollectGoldenCrowbars ) );
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCompCollectGoldenCrowbars, offsetof( TitleData2, iCompCollectGoldenCrowbars ), sizeof( tdNew.iCompCollectGoldenCrowbars ) );
+		return BaseClass::WriteProgress( pPlayer );
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementCollectGoldenCrowbars, ACHIEVEMENT_L4D_COLLECT_GOLDEN_CROWBARS, "ACH_COLLECT_GOLDEN_CROWBARS",
+	22, GAMERSCORE_0, 83, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_HAS_COMPONENTS, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementFindLighthouseHiddenRoom : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementFindLighthouseHiddenRoom, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "break_breakable" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( m_pAchievementMgr && !Q_stricmp( m_pAchievementMgr->GetMapName(), "c14m1_junkyard" ) )
+		{
+			if ( event->GetInt( "achievement", 0 ) == ACHIEVEMENT_L4D_FIND_LIGHTHOUSE_HIDDEN_ROOM )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementFindLighthouseHiddenRoom, ACHIEVEMENT_L4D_FIND_LIGHTHOUSE_HIDDEN_ROOM, "ACH_FIND_LIGHTHOUSE_HIDDEN_ROOM",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_FIND_LIGHTHOUSE_HIDDEN_ROOM, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementEarnAllBronzeMedals : public CAchievementEarnAllMedalsBase
+{
+	DECLARE_CLASS( CAchievementEarnAllBronzeMedals, CAchievementEarnAllMedalsBase );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		m_iGoalID = 0;
+		m_uiTimeRequired = 240;
+	}
+
+	virtual void ReadProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 const *pTitleData = ( TitleData2 const * ) pPlayer->GetPlayerTitleData( 1 );
+		SetCount( pTitleData->iCountEarnAllBronzeMedals );
+		SetComponentBits( pTitleData->iCompEarnAllBronzeMedals );
+		BaseClass::ReadProgress( pPlayer );
+	}
+
+	virtual bool WriteProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 tdNew;
+		tdNew.iCountEarnAllBronzeMedals = GetCount();
+		tdNew.iCompEarnAllBronzeMedals = GetComponentBits();
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCountEarnAllBronzeMedals, offsetof( TitleData2, iCountEarnAllBronzeMedals ), sizeof( tdNew.iCountEarnAllBronzeMedals ) );
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCompEarnAllBronzeMedals, offsetof( TitleData2, iCompEarnAllBronzeMedals ), sizeof( tdNew.iCompEarnAllBronzeMedals ) );
+		return BaseClass::WriteProgress( pPlayer );
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementEarnAllBronzeMedals, ACHIEVEMENT_L4D_EARN_ALL_BRONZE_MEDALS, "ACH_EARN_ALL_BRONZE_MEDALS",
+	43, GAMERSCORE_0, ACHIEVEMENT_L4D_EARN_ALL_BRONZE_MEDALS, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_HAS_COMPONENTS, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementEarnAllSilverMedals : public CAchievementEarnAllMedalsBase
+{
+	DECLARE_CLASS( CAchievementEarnAllSilverMedals, CAchievementEarnAllMedalsBase );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		m_iGoalID = 1;
+		m_uiTimeRequired = 420;
+	}
+
+	virtual void ReadProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 const *pTitleData = ( TitleData2 const * ) pPlayer->GetPlayerTitleData( 1 );
+		SetCount( pTitleData->iCountEarnAllSilverMedals );
+		SetComponentBits( pTitleData->iCompEarnAllSilverMedals );
+		BaseClass::ReadProgress( pPlayer );
+	}
+
+	virtual bool WriteProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 tdNew;
+		tdNew.iCountEarnAllSilverMedals = GetCount();
+		tdNew.iCompEarnAllSilverMedals = GetComponentBits();
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCountEarnAllSilverMedals, offsetof( TitleData2, iCountEarnAllSilverMedals ), sizeof( tdNew.iCountEarnAllSilverMedals ) );
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCompEarnAllSilverMedals, offsetof( TitleData2, iCompEarnAllSilverMedals ), sizeof( tdNew.iCompEarnAllSilverMedals ) );
+		return BaseClass::WriteProgress( pPlayer );
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementEarnAllSilverMedals, ACHIEVEMENT_L4D_EARN_ALL_SILVER_MEDALS, "ACH_EARN_ALL_SILVER_MEDALS",
+	43, GAMERSCORE_0, ACHIEVEMENT_L4D_EARN_ALL_SILVER_MEDALS, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_HAS_COMPONENTS, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementEarnAllGoldMedals : public CAchievementEarnAllMedalsBase
+{
+	DECLARE_CLASS( CAchievementEarnAllGoldMedals, CAchievementEarnAllMedalsBase );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		m_iGoalID = 2;
+		m_uiTimeRequired = 600;
+	}
+
+	virtual void ReadProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 const *pTitleData = ( TitleData2 const * ) pPlayer->GetPlayerTitleData( 1 );
+		SetCount( pTitleData->iCountEarnAllGoldMedals );
+		SetComponentBits( pTitleData->iCompEarnAllGoldMedals );
+		BaseClass::ReadProgress( pPlayer );
+	}
+
+	virtual bool WriteProgress( IPlayerLocal *pPlayer )
+	{
+		TitleData2 tdNew;
+		tdNew.iCountEarnAllGoldMedals = GetCount();
+		tdNew.iCompEarnAllGoldMedals = GetComponentBits();
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCountEarnAllGoldMedals, offsetof( TitleData2, iCountEarnAllGoldMedals ), sizeof( tdNew.iCountEarnAllGoldMedals ) );
+		pPlayer->UpdatePlayerTitleData( 1, &tdNew.iCompEarnAllGoldMedals, offsetof( TitleData2, iCompEarnAllGoldMedals ), sizeof( tdNew.iCompEarnAllGoldMedals ) );
+		return BaseClass::WriteProgress( pPlayer );
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementEarnAllGoldMedals, ACHIEVEMENT_L4D_EARN_ALL_GOLD_MEDALS, "ACH_EARN_ALL_GOLD_MEDALS",
+	43, GAMERSCORE_0, ACHIEVEMENT_L4D_EARN_ALL_GOLD_MEDALS, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_HAS_COMPONENTS, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementSurviveXMinutesVersusSurvival : public CLeft4DeadCompetitiveAchievement
+{
+	DECLARE_CLASS( CAchievementSurviveXMinutesVersusSurvival, CLeft4DeadCompetitiveAchievement );
+
+protected:
+	virtual void Init()
+	{
+		BaseClass::Init();
+		static const char *s_szEvents[] = { "survival_at_10min", "survival_round_start" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return false; }
+
+	virtual void OnEvent( const char *eventName, IGameEvent *event )
+	{
+		if ( !Q_stricmp( eventName, "survival_round_start" ) )
+		{
+			SetFailed( false );
+			return;
+		}
+
+		if ( CTerrorGameRules::HasPlayerControlledZombies() && !Q_stricmp( eventName, "survival_at_10min" ) )
+		{
+			C_TerrorPlayer *pLocalPlayer = C_TerrorPlayer::GetLocalTerrorPlayer();
+			if ( pLocalPlayer && pLocalPlayer->WasPresentAtSurvivalStart() && pLocalPlayer->GetVersusTeam() != TEAM_ZOMBIE && !IsFailed() )
+			{
+				IncrementCount();
+			}
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementSurviveXMinutesVersusSurvival, ACHIEVEMENT_L4D_SURVIVAL_VERSUS_X_MINUTES, "ACH_SURVIVAL_VERSUS_X_MINUTES",
+	1, GAMERSCORE_0, 97, AWARD_ID_NONE, ACH_SAVE_GLOBAL, TEAM_SURVIVOR, ACH_GAME_MODE_SURVIVAL, ACH_DLC_REQUIRED_BASE );
+
+//-----------------------------------------------------------------------------
+class CAchievementGlobalGnomeAlone : public CLeft4DeadAchievement
+{
+	DECLARE_CLASS( CAchievementGlobalGnomeAlone, CLeft4DeadAchievement );
+
+protected:
+	virtual void Init()
+	{
+		static const char *s_szEvents[] = { "player_spawn" };
+		m_pszEventNames = s_szEvents;
+		m_iNumEvents = ARRAYSIZE( s_szEvents );
+	}
+
+	virtual bool MustBeAliveToEarn( void ) { return false; }
+
+	virtual void OnLocalPlayerEvent( C_BasePlayer *localPlayer, const char *eventName, IGameEvent *eventObj )
+	{
+		if ( !IsAchieved() && time( NULL ) >= 0x5FB75459 )
+		{
+			IncrementCount();
+		}
+	}
+};
+DECLARE_L4D_ACHIEVEMENT( CAchievementGlobalGnomeAlone, ACHIEVEMENT_L4D_GLOBAL_GNOME_ALONE, "GLOBAL_GNOME_ALONE",
+	1, GAMERSCORE_0, ACHIEVEMENT_L4D_GLOBAL_GNOME_ALONE, AWARD_ID_NONE, ACH_SAVE_GLOBAL | ACH_FILTER_LOCAL_PLAYER_EVENTS, TEAM_ANY, ACH_GAME_MODE_COOP, ACH_DLC_REQUIRED_BASE );
 
 #endif
 

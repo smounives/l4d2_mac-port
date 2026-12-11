@@ -204,6 +204,94 @@ public:
 #endif
 	}
 private:
+	int m_nBUMP;
+#ifdef _DEBUG
+	bool m_bBUMP;
+#endif
+public:
+	void SetBUMP( int i )
+	{
+		Assert( i >= 0 && i <= 0 );
+		m_nBUMP = i;
+#ifdef _DEBUG
+		m_bBUMP = true;
+#endif
+	}
+	void SetBUMP( bool i )
+	{
+		Assert( ( i ? 1 : 0 ) >= 0 && ( i ? 1 : 0 ) <= 0 );
+		m_nBUMP = i ? 1 : 0;
+#ifdef _DEBUG
+		m_bBUMP = true;
+#endif
+	}
+private:
+	int m_nDISABLEVARIATION;
+#ifdef _DEBUG
+	bool m_bDISABLEVARIATION;
+#endif
+public:
+	void SetDISABLEVARIATION( int i )
+	{
+		Assert( i >= 0 && i <= 1 );
+		m_nDISABLEVARIATION = i;
+#ifdef _DEBUG
+		m_bDISABLEVARIATION = true;
+#endif
+	}
+	void SetDISABLEVARIATION( bool i )
+	{
+		Assert( ( i ? 1 : 0 ) >= 0 && ( i ? 1 : 0 ) <= 1 );
+		m_nDISABLEVARIATION = i ? 1 : 0;
+#ifdef _DEBUG
+		m_bDISABLEVARIATION = true;
+#endif
+	}
+private:
+	int m_nHALFLAMBERT;
+#ifdef _DEBUG
+	bool m_bHALFLAMBERT;
+#endif
+public:
+	void SetHALFLAMBERT( int i )
+	{
+		Assert( i >= 0 && i <= 0 );
+		m_nHALFLAMBERT = i;
+#ifdef _DEBUG
+		m_bHALFLAMBERT = true;
+#endif
+	}
+	void SetHALFLAMBERT( bool i )
+	{
+		Assert( ( i ? 1 : 0 ) >= 0 && ( i ? 1 : 0 ) <= 0 );
+		m_nHALFLAMBERT = i ? 1 : 0;
+#ifdef _DEBUG
+		m_bHALFLAMBERT = true;
+#endif
+	}
+private:
+	int m_nSHINYBLOOD;
+#ifdef _DEBUG
+	bool m_bSHINYBLOOD;
+#endif
+public:
+	void SetSHINYBLOOD( int i )
+	{
+		Assert( i >= 0 && i <= 1 );
+		m_nSHINYBLOOD = i;
+#ifdef _DEBUG
+		m_bSHINYBLOOD = true;
+#endif
+	}
+	void SetSHINYBLOOD( bool i )
+	{
+		Assert( ( i ? 1 : 0 ) >= 0 && ( i ? 1 : 0 ) <= 1 );
+		m_nSHINYBLOOD = i ? 1 : 0;
+#ifdef _DEBUG
+		m_bSHINYBLOOD = true;
+#endif
+	}
+private:
 	int m_nDOPIXELFOG;
 #ifdef _DEBUG
 	bool m_bDOPIXELFOG;
@@ -213,6 +301,22 @@ public:
 	{
 		Assert( i >= 0 && i <= 0 );
 		m_nDOPIXELFOG = i;
+#ifdef _DEBUG
+		m_bBUMP = false;
+#endif // _DEBUG
+		m_nBUMP = 0;
+#ifdef _DEBUG
+		m_bDISABLEVARIATION = false;
+#endif // _DEBUG
+		m_nDISABLEVARIATION = 0;
+#ifdef _DEBUG
+		m_bHALFLAMBERT = false;
+#endif // _DEBUG
+		m_nHALFLAMBERT = 0;
+#ifdef _DEBUG
+		m_bSHINYBLOOD = false;
+#endif // _DEBUG
+		m_nSHINYBLOOD = 0;
 #ifdef _DEBUG
 		m_bDOPIXELFOG = true;
 #endif
@@ -271,13 +375,13 @@ public:
 		// Asserts to make sure that we aren't using any skipped combinations.
 		// Asserts to make sure that we are setting all of the combination vars.
 #ifdef _DEBUG
-		bool bAllStaticVarsDefined = m_bFLASHLIGHT && m_bFLASHLIGHTDEPTHFILTERMODE && m_bDETAILTEXTURE && m_bWOUNDED && m_bDEPTHONLY && m_bBURNDETAILTEXTURE && m_bEYEGLOW && m_bTRANSLUCENT && m_bDOPIXELFOG;
+		bool bAllStaticVarsDefined = m_bFLASHLIGHT && m_bFLASHLIGHTDEPTHFILTERMODE && m_bDETAILTEXTURE && m_bWOUNDED && m_bDEPTHONLY && m_bBURNDETAILTEXTURE && m_bEYEGLOW && m_bTRANSLUCENT && m_bBUMP && m_bDISABLEVARIATION && m_bHALFLAMBERT && m_bSHINYBLOOD && m_bDOPIXELFOG;
 		Assert( bAllStaticVarsDefined );
 #endif // _DEBUG
-		return ( 5 * m_nFLASHLIGHT ) + ( 10 * m_nFLASHLIGHTDEPTHFILTERMODE ) + ( 10 * m_nDETAILTEXTURE ) + ( 20 * m_nWOUNDED ) + ( 40 * m_nDEPTHONLY ) + ( 80 * m_nBURNDETAILTEXTURE ) + ( 160 * m_nEYEGLOW ) + ( 160 * m_nTRANSLUCENT ) + ( 320 * m_nDOPIXELFOG ) + 0;
+		return ( 5 * m_nFLASHLIGHT ) + ( 10 * m_nFLASHLIGHTDEPTHFILTERMODE ) + ( 10 * m_nDETAILTEXTURE ) + ( 20 * m_nWOUNDED ) + ( 40 * m_nDEPTHONLY ) + ( 80 * m_nBURNDETAILTEXTURE ) + ( 160 * m_nEYEGLOW ) + ( 160 * m_nTRANSLUCENT ) + ( 320 * m_nBUMP ) + ( 320 * m_nDISABLEVARIATION ) + ( 640 * m_nHALFLAMBERT ) + ( 640 * m_nSHINYBLOOD ) + ( 1280 * m_nDOPIXELFOG ) + 0;
 	}
 };
-#define shaderStaticTest_infected_ps20 psh_forgot_to_set_static_FLASHLIGHT + psh_forgot_to_set_static_FLASHLIGHTDEPTHFILTERMODE + psh_forgot_to_set_static_DETAILTEXTURE + psh_forgot_to_set_static_WOUNDED + psh_forgot_to_set_static_DEPTHONLY + psh_forgot_to_set_static_BURNDETAILTEXTURE + psh_forgot_to_set_static_TRANSLUCENT + 0
+#define shaderStaticTest_infected_ps20 psh_forgot_to_set_static_FLASHLIGHT + psh_forgot_to_set_static_FLASHLIGHTDEPTHFILTERMODE + psh_forgot_to_set_static_DETAILTEXTURE + psh_forgot_to_set_static_WOUNDED + psh_forgot_to_set_static_DEPTHONLY + psh_forgot_to_set_static_BURNDETAILTEXTURE + psh_forgot_to_set_static_TRANSLUCENT + psh_forgot_to_set_static_BUMP + psh_forgot_to_set_static_DISABLEVARIATION + psh_forgot_to_set_static_HALFLAMBERT + psh_forgot_to_set_static_SHINYBLOOD + 0
 class infected_ps20_Dynamic_Index
 {
 private:
@@ -383,7 +487,7 @@ static const ShaderComboInformation_t s_DynamicComboArray_infected_ps20[3] =
 	{ "FLASHLIGHTSHADOWS", 0, 0 },
 };
 
-static const ShaderComboInformation_t s_StaticComboArray_infected_ps20[9] = 
+static const ShaderComboInformation_t s_StaticComboArray_infected_ps20[13] = 
 {
 	{ "FLASHLIGHT", 0, 1 },
 	{ "FLASHLIGHTDEPTHFILTERMODE", 0, 0 },
@@ -393,11 +497,15 @@ static const ShaderComboInformation_t s_StaticComboArray_infected_ps20[9] =
 	{ "BURNDETAILTEXTURE", 0, 1 },
 	{ "EYEGLOW", 0, 0 },
 	{ "TRANSLUCENT", 0, 1 },
+	{ "BUMP", 0, 0 },
+	{ "DISABLEVARIATION", 0, 1 },
+	{ "HALFLAMBERT", 0, 0 },
+	{ "SHINYBLOOD", 0, 1 },
 	{ "DOPIXELFOG", 0, 0 },
 };
 static const ShaderComboSemantics_t infected_ps20_combos =
 {
-	"infected_ps20", s_DynamicComboArray_infected_ps20, 3, s_StaticComboArray_infected_ps20, 9 
+	"infected_ps20", s_DynamicComboArray_infected_ps20, 3, s_StaticComboArray_infected_ps20, 13 
 };
 
 class ConstructMe_infected_ps20

@@ -78,6 +78,7 @@ public:
 	void	SetOriginalSpawnOrigin( const Vector& origin ) { m_vOriginalSpawnOrigin = origin; }
 	void	SetOriginalSpawnAngles( const QAngle& angles ) { m_vOriginalSpawnAngles = angles; }
 	virtual bool CreateItemVPhysicsObject( void );
+	void			ConstrainItem( void );
 	bool	ItemCanBeTouchedByPlayer( CBasePlayer *pPlayer );
 	bool	WillActivateWhenAtRest( void ) const { return m_bActivateWhenAtRest; }
 

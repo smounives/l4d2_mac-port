@@ -15,6 +15,8 @@ public:
 	DECLARE_CLASS( C_WeaponSpawn, CBaseAnimating );
 	DECLARE_CLIENTCLASS();
 
+	C_WeaponSpawn() : m_flGlowRange( 0.0f ) {}
+
 	virtual CStudioHdr *OnNewModel( void );
 
 	virtual bool InSameTeam( C_BaseEntity *other ) { return true; }
@@ -31,6 +33,7 @@ private:
 	bool DoesLocalPlayerNeedAmmo( void );
 
 	CNetworkVar( int, m_weaponID );
+	CNetworkVar( float, m_flGlowRange );
 };
 
 

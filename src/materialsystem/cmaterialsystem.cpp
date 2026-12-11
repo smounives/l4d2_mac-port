@@ -1742,7 +1742,7 @@ static ConVar mat_vsync(			"mat_vsync", "1", 0, "Force sync to vertical retrace"
 #ifdef _X360 // The code that reads this out of moddefaults.txt is #if'd out for the 360, so force aniso to 2 here.
 	static ConVar mat_forceaniso( "mat_forceaniso", "2" ); // 0 = Bilinear, 1 = Trilinear, 2+ = Aniso
 #elif defined ( OSX )
-	static ConVar mat_forceaniso( "mat_forceaniso", "1", 0, "Filtering level", true, 0, true, 8 ); // 0 = Bilinear, 1 = Trilinear, 2+ = Aniso
+	static ConVar mat_forceaniso( "mat_forceaniso", "1", 0, "Filtering level", true, 0, true, 16 ); // 0 = Bilinear, 1 = Trilinear, 2+ = Aniso
 #else
 	static ConVar mat_forceaniso( "mat_forceaniso", "1" ); // 0 = Bilinear, 1 = Trilinear, 2+ = Aniso
 #endif
@@ -2645,6 +2645,14 @@ ITexture *CMaterialSystem::FindTexture( char const *pTextureName, const char *pT
 {
  	ITextureInternal *pTexture = TextureManager()->FindOrLoadTexture( pTextureName, pTextureGroupName, nAdditionalCreationFlags );
 	Assert( pTexture );
+	if ( !pTexture )
+	{
+		if ( bComplain )
+		{
+			DevWarning( "Failed to create texture '%s', will replace with error texture at usage time.\n", pTextureName );
+		}
+		return NULL;
+	}
 	if ( pTexture->IsError() )
 	{
 		if ( IsPC() )

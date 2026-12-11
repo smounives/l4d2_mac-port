@@ -50,6 +50,7 @@
 
 #include "inputsystem/buttoncode.h"
 #include "inputsystem/analogcode.h"
+#include "../common/steam_input_shim.h"
 #include "bitvec.h"
 #include "tier1/utlvector.h"
 #include "tier1/utlflags.h"
@@ -95,7 +96,7 @@ public:
 	virtual void EnableJoystickInput( int nJoystick, bool bEnable );
 	virtual void EnableJoystickDiagonalPOV( int nJoystick, bool bEnable );
 	virtual void SampleDevices( void );
-	virtual void SetRumble( float fLeftMotor, float fRightMotor, int userId );
+	virtual void SetRumble( float fLeftMotor, float fRightMotor, int userId = INVALID_USER_ID, bool bForceControllerIndex = false );
 	virtual void StopRumble( int userId = INVALID_USER_ID );
 	virtual void ResetInputState( void );
 	virtual void SetPrimaryUserId( int userId );
@@ -110,6 +111,21 @@ public:
 	virtual int GetPollCount() const;
 	virtual void SetCursorPosition( int x, int y );
 	bool GetRawMouseAccumulators( int& accumX, int& accumY );
+
+	// Steam Input / Steam Controller parity
+	virtual int GetNumSteamControllersConnected();
+	virtual bool IsSteamControllerActive();
+	virtual bool IsSteamControllerConnected();
+	virtual void PulseHapticOnSteamController( uint32 nControllerIndex, ESteamControllerPad ePad, unsigned short usDurationMicroSec );
+	virtual int GetSteamControllerIndexForSlot( int nSlot );
+	virtual int GetControllerTypeForSlot( int nSlot );
+	virtual bool GetRadialMenuStickValues( int nSlot, float &fX, float &fY );
+	virtual void SetActiveInputType( EActiveInputType_t eType, uint64 hController );
+	virtual void ActivateSteamControllerActionSetForSlot( uint64 nSlot, GameActionSet_t eActionSet );
+	virtual uint64 GetActionSetHandle( GameActionSet_t eActionSet );
+	virtual int GetActionOriginForSlotAndCode( int nSlot, ButtonCode_t code );
+	virtual uint64 GetActiveSteamInputHandle();
+	virtual bool IsXinputControllerActive();
 
 	// Windows proc
 	LRESULT WindowProc( HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam );
@@ -266,6 +282,11 @@ public:
 	// Sets rumble values for an Xbox controller
 	void SetXDeviceRumble( float fLeftMotor, float fRightMotor, int userId );
 
+	// Steam Input helpers
+	bool InitializeSteamControllers();
+	void PollSteamControllers();
+	void SetSteamInputRumble( float fLeftMotor, float fRightMotor, int userId, bool bSkipSlotCheck );
+
 	// Posts an Xbox key event, ignoring key repeats 
 	void PostXKeyEvent( int nUserId, xKey_t xKey, int nSample );
 
@@ -404,6 +425,17 @@ public:
 
 	CSysModule   *m_pXInputDLL;
 	CSysModule   *m_pRawInputDLL;
+
+	// Steam Input / Steam Controller state
+	uint32 m_unNumSteamControllersConnected;
+	uint64 m_hActiveSteamInputHandle;
+	int m_eControllerType[STEAM_INPUT_MAX_COUNT];
+	EActiveInputType_t m_eActiveInputType;
+	bool m_bSteamControllerConnected;
+	float m_flRadialMenuStick[STEAM_INPUT_MAX_COUNT][2];
+	int m_nSteamControllerSlot[MAX_STEAM_CONTROLLERS];
+	int m_nSteamControllerIndex[MAX_STEAM_CONTROLLERS];
+	bool m_bSteamControllerSlotActive[MAX_STEAM_CONTROLLERS];
 };
 
 #endif // INPUTSYSTEM_H

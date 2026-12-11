@@ -18,6 +18,7 @@
 #include "tier0/vcrmode.h"
 #include "tier0/etwprof.h"
 #include "tier0/vprof.h"
+#include "tier0/fasttimer.h"
 #if defined( _X360 )
 #include "xbox/xbox_console.h"
 #endif
@@ -51,8 +52,254 @@ static ConVar net_maxfilesize( "net_maxfilesize", "16", 0, "Maximum allowed file
 static ConVar net_compresspackets( "net_compresspackets", "1", FCVAR_DEVELOPMENTONLY, "Use lz compression on game packets." );
 static ConVar net_compresspackets_minsize( "net_compresspackets_minsize", "1000", FCVAR_DEVELOPMENTONLY, "Don't bother compressing packets below this size." );
 static ConVar net_maxcleartime( "net_maxcleartime", "4.0", 0, "Max # of seconds we can wait for next packets to be sent based on rate setting (0 == no limit)." );
+static ConVar net_chan_stats_lru( "net_chan_stats_lru", "3", FCVAR_RELEASE, "Netchannel statistics LRU accumulation buffer size" );
+static ConVar net_chan_stats_dump( "net_chan_stats_dump", "0", FCVAR_RELEASE, "Netchannel statistics will dump in the logs upon request" );
+static ConVar net_chan_stats_dump_top_msgs( "net_chan_stats_dump_top_msgs", "5", FCVAR_RELEASE, "Netchannel statistics will dump so many top messages in each category" );
+static ConVar net_chan_limit_msec( "net_chan_limit_msec", "0", FCVAR_RELEASE, "Netchannel processing is limited to so many milliseconds, abort connection if exceeding budget" );
+static ConVar net_chan_limit_in_debug_session( "net_chan_limit_in_debug_session", "0", 0, "Netchannel processing can be limited in debug session to test actual disconnects" );
+static ConVar net_chan_limit_disabled( "net_chan_limit_disabled", "0", 0, "Disable netchannel processing limits" );
 
 ConVar ZombieNetworkCompression( "z_network_compression", "1", 0, "Enables bz2 compression" );
+
+static bool BShouldSpewNetChanOverflow()
+{
+	static int s_nBadPacketBatchCount = 0;
+	static double s_flTimeLastBackPacketBatchStart = 0.0;
+	double flNow = Plat_FloatTime();
+	if ( flNow > s_flTimeLastBackPacketBatchStart + 5.0 )
+	{
+		s_nBadPacketBatchCount = 0;
+		s_flTimeLastBackPacketBatchStart = flNow;
+	}
+	if ( s_nBadPacketBatchCount > 4 )
+		return false;
+	s_nBadPacketBatchCount++;
+	return true;
+}
+
+static CNetChan *g_pNetChannelProcessingActivePacket = NULL;
+
+void CNetChan::MapPerMessageProcessingStats_t::AccumulateSingleEntry( uint64 key, const MessageProcessingStats_t &entry )
+{
+	int idx = Find( key );
+	if ( idx == InvalidIndex() )
+	{
+		Insert( key, entry );
+	}
+	else
+	{
+		Element( idx ).m_ullCpuUsec += entry.m_ullCpuUsec;
+		Element( idx ).m_nCount += entry.m_nCount;
+		Element( idx ).m_nBytes += entry.m_nBytes;
+	}
+}
+
+void CNetChan::MapPerMessageProcessingStats_t::DumpSocketProcessingStats( double dblWindowSeconds ) const
+{
+	int nTop = net_chan_stats_dump_top_msgs.GetInt();
+	Msg( " %u message types recorded%s\n", Count(), ( nTop < 1 ) ? ", detailed dump disabled" : "" );
+	if ( nTop < 1 || Count() == 0 )
+		return;
+
+	struct StatsSortMap_t : public CUtlMap<uint64, int, int>
+	{
+		StatsSortMap_t() : CUtlMap<uint64, int, int>( 0, 0, DefLessFunc( uint64 ) ) {}
+	};
+	StatsSortMap_t maps[5];
+
+	const MapPerMessageProcessingStats_t &self = *this;
+	FOR_EACH_MAP_FAST( self, idx )
+	{
+		const MessageProcessingStats_t &st = Element( idx );
+		uint64 nCount = st.m_nCount;
+		uint64 nCpuPerMsg = nCount ? ( st.m_ullCpuUsec / nCount ) : 0;
+		uint64 nBytesPerMsg = nCount ? ( ((uint64)st.m_nBytes << 20) / nCount ) : 0;
+		maps[0].Insert( nCount, idx );
+		maps[1].Insert( st.m_ullCpuUsec, idx );
+		maps[2].Insert( nCpuPerMsg, idx );
+		maps[3].Insert( st.m_nBytes, idx );
+		maps[4].Insert( nBytesPerMsg, idx );
+	}
+
+	static const char *s_szCats[5] = { "Messages", "CPU cost", "CPU/msg", "Traffic", "Bytes/msg" };
+	const char *pszFmt = ( dblWindowSeconds > 1.0 )
+		? "   %u:%u  ---  %u msgs, %llu usec, %llu usec/msg, %u bytes, %.3f bytes/msg  =  %.3f msg/sec, %.3f usec/sec, %.3f bytes/sec\n"
+		: "   %u:%u  ---  %u msgs, %llu usec, %llu usec/msg, %u bytes, %.3f bytes/msg\n";
+
+	for ( int c = 0; c < 5; ++c )
+	{
+		int nShow = MIN( nTop, (int)maps[c].Count() );
+		Msg( "  %s top %u:\n", s_szCats[c], nShow );
+		int shown = 0;
+		for ( int it = maps[c].LastInorder(); it != maps[c].InvalidIndex() && shown < nTop; it = maps[c].PrevInorder( it ), ++shown )
+		{
+			int origIdx = maps[c].Element( it );
+			uint64 key = Key( origIdx );
+			const MessageProcessingStats_t &st = Element( origIdx );
+			uint32 kHi = (uint32)( key >> 32 );
+			uint32 kLo = (uint32)( key & 0xFFFFFFFFu );
+			uint64 avgUsec = st.m_nCount ? ( st.m_ullCpuUsec / st.m_nCount ) : 0;
+			double avgBytes = st.m_nCount ? ( (double)st.m_nBytes / (double)st.m_nCount ) : 0.0;
+			if ( dblWindowSeconds > 1.0 )
+			{
+				Msg( pszFmt, kLo, kHi, st.m_nCount, st.m_ullCpuUsec, avgUsec, st.m_nBytes, avgBytes,
+					(double)st.m_nCount / dblWindowSeconds, (double)st.m_ullCpuUsec / dblWindowSeconds, (double)st.m_nBytes / dblWindowSeconds );
+			}
+			else
+			{
+				Msg( pszFmt, kLo, kHi, st.m_nCount, st.m_ullCpuUsec, avgUsec, st.m_nBytes, avgBytes );
+			}
+		}
+	}
+}
+
+void CNetChan::BeginSocketProcessingFrame()
+{
+	int maxLru = MAX( 0, net_chan_stats_lru.GetInt() );
+	while ( m_arrRecentFrames.Count() > maxLru )
+	{
+		SocketProcessingStats_t *pOld = m_arrRecentFrames[ m_arrRecentFrames.Count() - 1 ];
+		m_arrRecentFrames.Remove( m_arrRecentFrames.Count() - 1 );
+		int pos = 0;
+		while ( pos < m_arrPeakFrames.Count() && m_arrPeakFrames[pos]->m_ullCpuUsec >= pOld->m_ullCpuUsec )
+			pos++;
+		if ( pos < maxLru )
+		{
+			m_arrPeakFrames.InsertBefore( pos, pOld );
+		}
+		else
+		{
+			delete pOld;
+		}
+	}
+	while ( m_arrPeakFrames.Count() > maxLru )
+	{
+		SocketProcessingStats_t *pDrop = m_arrPeakFrames[ m_arrPeakFrames.Count() - 1 ];
+		m_arrPeakFrames.Remove( m_arrPeakFrames.Count() - 1 );
+		delete pDrop;
+	}
+	SocketProcessingStats_t *pFrame = new SocketProcessingStats_t;
+	pFrame->m_dblStartTime = net_time;
+	m_arrRecentFrames.AddToHead( pFrame );
+}
+
+void CNetChan::DumpSocketProcessingStats( const char *pszReason )
+{
+	if ( !net_chan_stats_dump.GetBool() || m_TotalStats.m_nPackets == 0 )
+		return;
+
+	double flLifetime = net_time - m_TotalStats.m_dblStartTime;
+	Msg( "Channel %d processing stats for %s (%s)\n", m_Socket, remote_address.ToString(), pszReason ? pszReason : "" );
+	Msg( "   Lifetime: %.3f\n", flLifetime );
+	Msg( "   Packets:  %u pkts\n", m_TotalStats.m_nPackets );
+	Msg( "   Messages: %u msgs\n", m_TotalStats.m_nMessages );
+	Msg( "   Traffic:  %u bytes\n", m_TotalStats.m_nBytes );
+	Msg( "   CPU cost: %llu usec\n", m_TotalStats.m_ullCpuUsec );
+	Msg( "   Avg rate: %.3f bytes/sec\n", (double)m_TotalStats.m_nBytes / ( flLifetime + 1.0 ) );
+	m_TotalStats.m_mapPerMessageStats.DumpSocketProcessingStats( flLifetime );
+
+	for ( int i = 0; i < m_arrRecentFrames.Count(); ++i )
+	{
+		SocketProcessingStats_t *pFrame = m_arrRecentFrames[i];
+		Msg( "RecentFrame-%u (-%.3f sec):\n", i, net_time - pFrame->m_dblStartTime );
+		Msg( "   Packets:  %u pkts\n", pFrame->m_nPackets );
+		Msg( "   Messages: %u msgs\n", pFrame->m_nMessages );
+		Msg( "   Traffic:  %u bytes\n", pFrame->m_nBytes );
+		Msg( "   CPU cost: %llu usec\n", pFrame->m_ullCpuUsec );
+		pFrame->m_mapPerMessageStats.DumpSocketProcessingStats( 0.0 );
+	}
+	for ( int i = 0; i < m_arrPeakFrames.Count(); ++i )
+	{
+		SocketProcessingStats_t *pFrame = m_arrPeakFrames[i];
+		Msg( "PeakFrame-%u (-%.3f sec):\n", i, net_time - pFrame->m_dblStartTime );
+		Msg( "   Packets:  %u pkts\n", pFrame->m_nPackets );
+		Msg( "   Messages: %u msgs\n", pFrame->m_nMessages );
+		Msg( "   Traffic:  %u bytes\n", pFrame->m_nBytes );
+		Msg( "   CPU cost: %llu usec\n", pFrame->m_ullCpuUsec );
+		pFrame->m_mapPerMessageStats.DumpSocketProcessingStats( 0.0 );
+	}
+}
+
+bool CNetChan::IsValidFileForTransfer( const char *pFilename )
+{
+	if ( !pFilename || !*pFilename )
+		return false;
+	if ( !COM_IsValidPath( pFilename ) || V_IsAbsolutePath( pFilename ) )
+		return false;
+
+	int nLen = V_strlen( pFilename );
+	if ( nLen >= MAX_PATH )
+		return false;
+
+	char szClean[MAX_PATH];
+	V_strncpy( szClean, pFilename, sizeof( szClean ) );
+	V_FixSlashes( szClean, '/' );
+	V_FixDoubleSlashes( szClean );
+	int nCleanLen = V_strlen( szClean );
+	if ( nCleanLen <= 0 || szClean[nCleanLen - 1] == '/' )
+		return false;
+
+	int nSlashes = 0;
+	for ( const char *p = szClean; *p; ++p )
+	{
+		if ( *p == '/' )
+			++nSlashes;
+	}
+	if ( nSlashes >= 32 )
+		return false;
+
+	if ( Q_RemoveAllEvilCharacters( szClean ) )
+		return false;
+
+	static const char *s_szForbiddenDirs[10] = {
+		"lua", "modes", "missions", "addons", "scripts", "vscripts", "save", "cfg", "ems", "~"
+	};
+	for ( int i = 0; i < ARRAYSIZE( s_szForbiddenDirs ); ++i )
+	{
+		char szDirSlash[32];
+		Q_snprintf( szDirSlash, sizeof( szDirSlash ), "%s/", s_szForbiddenDirs[i] );
+		if ( V_stristr( szClean, szDirSlash ) )
+			return false;
+		Q_snprintf( szDirSlash, sizeof( szDirSlash ), "%s./", s_szForbiddenDirs[i] );
+		if ( V_stristr( szClean, szDirSlash ) )
+			return false;
+	}
+
+	static const char *s_szForbiddenSubstrs[] = {
+		"./././", "   ", "\t",
+		".cfg", ".lst", ".exe", ".pif", ".vbs", ".com", ".bat", ".cmd",
+		".dll", ".so", ".dylib", ".ini", ".log", ".lua", ".vdf",
+		".smx", ".flt", ".mix", ".asi", ".zip", ".nut", ".nuc",
+		".bsp", ".res", ".phy", ".vpk", ".lmp", ".sys", ".hta", ".gcf",
+		"_level_sounds", "_commentary", "addonlist"
+	};
+	for ( int i = 0; i < ARRAYSIZE( s_szForbiddenSubstrs ); ++i )
+	{
+		if ( V_stristr( szClean, s_szForbiddenSubstrs[i] ) )
+			return false;
+	}
+
+	const char *pLastSlash = strrchr( szClean, '/' );
+	const char *pBase = pLastSlash ? ( pLastSlash + 1 ) : szClean;
+	const char *pExt = strchr( pBase, '.' );
+	if ( !pExt )
+		return false;
+
+	int nExtLen = V_strlen( pExt );
+	bool bValidExt = ( nExtLen == 3 || nExtLen == 4 ) ||
+		!V_stricmp( pExt, ".bsp.bz2" ) ||
+		!V_stricmp( pExt, ".xbox.vtx" ) ||
+		!V_stricmp( pExt, ".dx80.vtx" ) ||
+		!V_stricmp( pExt, ".dx90.vtx" ) ||
+		!V_stricmp( pExt, ".sw.vtx" );
+	if ( !bValidExt )
+		return false;
+
+	if ( strchr( pExt, ' ' ) )
+		return false;
+
+	return true;
+}
 extern ConVar net_maxroutable;
 
 extern int  NET_ConnectSocket( int nSock, const netadr_t &addr );
@@ -779,12 +1026,25 @@ CNetChan::CNetChan() : m_SplitPlayers( 0, 0, SplitPlayer_t::Less )
 
 	m_flRemoteFrameTime = 0;
 	m_flRemoteFrameTimeStdDeviation = 0;
+	m_nCurPacketMessages = 0;
+	m_TotalStats.m_dblStartTime = net_time;
 
 	FlowReset();
 }
 
 CNetChan::~CNetChan()
 {
+	DumpSocketProcessingStats( "Shutdown" );
+	FOR_EACH_VEC( m_arrRecentFrames, i )
+	{
+		delete m_arrRecentFrames[i];
+	}
+	m_arrRecentFrames.Purge();
+	FOR_EACH_VEC( m_arrPeakFrames, i )
+	{
+		delete m_arrPeakFrames[i];
+	}
+	m_arrPeakFrames.Purge();
 	Shutdown("NetChannel removed.");
 }
 
@@ -1410,6 +1670,12 @@ bool CNetChan::CreateFragmentsFromBuffer( bf_write *buffer, int stream )
 
 bool CNetChan::CreateFragmentsFromFile( const char *filename, int stream, unsigned int transferID, bool bIsReplayDemoFile )
 {
+	if ( !IsValidFileForTransfer( filename ) )
+	{
+		ConMsg( "CreateFragmentsFromFile: '%s' is not valid for transfer.\n", filename ? filename : "" );
+		return false;
+	}
+
 	if ( IsFileInWaitingList( filename ) )
 		return true; // already scheduled for upload
 	
@@ -1694,21 +1960,34 @@ bool CNetChan::ReadSubChannelData( bf_read &buf, int stream  )
 		{
 			// last transmission was aborted, free data
 			delete [] data->buffer;
-			ConDMsg("Fragment transmission aborted at %i/%i.\n", data->ackedFragments, data->numFragments );
+			data->buffer = NULL;
+			ConDMsg("Fragment transmission aborted at %i/%i from %s.\n", data->ackedFragments, data->numFragments, remote_address.ToString() );
+		}
+
+		if ( data->bytes == 0 )
+		{
+			ConDMsg( "Received empty fragment transfer from %s\n", remote_address.ToString() );
+			return false;
 		}
 
 		data->bits = data->bytes * 8; 
-		data->buffer = new char[PAD_NUMBER(data->bytes, 4)]; 
 		data->asTCP = false;
 		data->numFragments = BYTES2FRAGMENTS(data->bytes);
 		data->ackedFragments = 0;
 		data->file = FILESYSTEM_INVALID_HANDLE;
 
+		if ( data->bytes > 0x3ffffff )
+		{
+			Warning( "Net message exceeds max size (%u / %u)\n", 0x3ffffffu, data->bytes );
+			return false;
+		}
+
 		if ( bSingleBlock )
 		{
 			numFragments = data->numFragments;
-			length = numFragments * FRAGMENT_SIZE;
 		}
+
+		data->buffer = new char[PAD_NUMBER(data->bytes, 4)]; 
 	}
 	else
 	{
@@ -1720,13 +1999,21 @@ bool CNetChan::ReadSubChannelData( bf_read &buf, int stream  )
 			return false;
 		}
 	}
-	
-	if ( (startFragment+numFragments) == data->numFragments )
+
+	if ( numFragments <= 0 || ( startFragment + numFragments ) > data->numFragments )
 	{
-		// we are receiving the last fragment, adjust length
-		int rest = FRAGMENT_SIZE - ( data->bytes % FRAGMENT_SIZE );
-		if ( rest < FRAGMENT_SIZE )
-			length -= rest;
+		ConDMsg( "Received fragment chunk out of bounds: %i+%i>%i from %s\n", startFragment, numFragments, data->numFragments, remote_address.ToString() );
+		return false;
+	}
+
+	unsigned int endOffset = MIN( ( startFragment + numFragments ) * (unsigned int)FRAGMENT_SIZE, (unsigned int)data->bytes );
+	length = endOffset - offset;
+	if ( length == 0 )
+	{
+		delete [] data->buffer;
+		data->buffer = NULL;
+		ConMsg( "Malformed fragment ofs %i len %d, buffer size %d from %s\n", offset, 0, PAD_NUMBER( data->bytes, 4 ), remote_address.ToString() );
+		return false;
 	}
 
 	Assert ( (offset + length) <= data->bytes );
@@ -2254,6 +2541,20 @@ bool CNetChan::_ProcessMessages( bf_read &buf  )
 			break;
 		}
 
+		bool bCheckLimits = ( net_chan_limit_in_debug_session.GetBool() || !Plat_IsInDebugSession() ) && !net_chan_limit_disabled.GetBool();
+		if ( bCheckLimits )
+		{
+			int nLimitMsec = net_chan_limit_msec.GetInt();
+			uint64 nFrameUsec = ( m_arrRecentFrames.Count() > 0 ) ? m_arrRecentFrames[0]->m_ullCpuUsec : 0;
+			if ( m_nCurPacketMessages > 4096 || ( nLimitMsec > 0 && nFrameUsec > (uint64)nLimitMsec * 1000ULL ) )
+			{
+				Msg( "Messages from %s after processing time exceeded (%d bytes left), aborting connection after %llu usec tick\n",
+					remote_address.ToString(), buf.GetNumBytesLeft(), nFrameUsec );
+				m_MessageHandler->ConnectionCrashed( "Processing time exceeded" );
+				return false;
+			}
+		}
+
 		unsigned char cmd = buf.ReadUBitLong( NETMSG_TYPE_BITS );
 
 		if ( cmd <= net_LastControlMessage ) 
@@ -2280,6 +2581,9 @@ bool CNetChan::_ProcessMessages( bf_read &buf  )
 		
 		if ( netmsg )
 		{
+			CFastTimer msgTimer;
+			msgTimer.Start();
+
 			// let message parse itself from buffe
 			const char *msgname = netmsg->GetName();
 			
@@ -2299,58 +2603,95 @@ bool CNetChan::_ProcessMessages( bf_read &buf  )
 #if defined( NET_PARANOID_DUMPS )
 			pParanoid->UpdateMessage( netmsg, buf.GetNumBitsRead() );
 #endif
-			UpdateMessageStats( netmsg->GetGroup(), buf.GetNumBitsRead() - startbit );
+			int nMsgBits = buf.GetNumBitsRead() - startbit;
+			int nMsgBytes = Bits2Bytes( nMsgBits );
+			UpdateMessageStats( netmsg->GetGroup(), nMsgBits );
 
-			if ( showmsgname )
-			{
-				if ( (*showmsgname == '1') || !Q_stricmp(showmsgname, netmsg->GetName() ) )
-				{
-					ConMsg("Msg from %s: %s\n", remote_address.ToString(), netmsg->ToString() );
-				}
-			}
-
+			bool bSkipBlock = false;
 			if ( blockmsgname )
 			{
 				if ( (*blockmsgname== '1') || !Q_stricmp(blockmsgname, netmsg->GetName() ) )
 				{
 					ConMsg("Blocking message %s\n", netmsg->ToString() );
-					continue;
+					bSkipBlock = true;
 				}
 			}
-			
-			// netmessage calls the Process function that was registered by it's MessageHandler
-			m_bProcessingMessages = true;
-			bool bRet = netmsg->Process();
-			m_bProcessingMessages = false;
 
-			// This means we were deleted during the processing of that message.
-			if ( m_bShouldDelete )
+			bool bOk = true;
+			if ( !bSkipBlock )
 			{
-				delete this;
-				return false;
-			}
+				if ( !netmsg->BIncomingMessageForProcessing( net_time, nMsgBytes, netmsg ) )
+				{
+					if ( BShouldSpewNetChanOverflow() )
+					{
+						Warning( "Msg from %s: %s rejected by msg bind (%d bytes)\n", remote_address.ToString(), msgname, nMsgBytes );
+					}
+					bOk = false;
+				}
+				else
+				{
+					if ( showmsgname )
+					{
+						if ( (*showmsgname == '1') || !Q_stricmp(showmsgname, netmsg->GetName() ) )
+						{
+							ConMsg("Msg from %s: %s\n", remote_address.ToString(), netmsg->ToString() );
+						}
+					}
 
-			// This means our message buffer was freed or invalidated during the processing of that message.
-			if ( m_bStopProcessing )
-			{
-				return false;
-			}
+					// netmessage calls the Process function that was registered by it's MessageHandler
+					m_bProcessingMessages = true;
+					bool bRet = netmsg->Process();
+					m_bProcessingMessages = false;
 
-			if ( !bRet )
-			{
-				ConDMsg( "Netchannel: failed processing message %s.\n", msgname );
-				Assert ( 0 );
+					// This means we were deleted during the processing of that message.
+					if ( m_bShouldDelete )
+					{
+						delete this;
+						return false;
+					}
+
+					// This means our message buffer was freed or invalidated during the processing of that message.
+					if ( m_bStopProcessing )
+					{
+						return false;
+					}
+
+					if ( !bRet )
+					{
+						ConDMsg( "Netchannel: failed processing message %s.\n", msgname );
+						Assert ( 0 );
 #if defined( NET_PARANOID_DUMPS )
-				pParanoid->Dump( this, "failed processing" );
+						pParanoid->Dump( this, "failed processing" );
 #endif
-				return false;
+						bOk = false;
+					}
+					else if ( IsOverflowed() )
+					{
+						bOk = false;
+					}
+				}
 			}
 
-
-			if ( IsOverflowed() )
+			msgTimer.End();
+			uint64 nElapsedUsec = msgTimer.GetDuration().GetMicroseconds();
+			MessageProcessingStats_t st;
+			st.m_ullCpuUsec = nElapsedUsec;
+			st.m_nCount = 1;
+			st.m_nBytes = nMsgBytes;
+			uint64 statsKey = ((uint64)cmd) | (((uint64)netmsg->GetGroup()) << 32);
+			m_nCurPacketMessages++;
+			m_TotalStats.m_nMessages++;
+			m_TotalStats.m_ullCpuUsec += nElapsedUsec;
+			m_TotalStats.m_mapPerMessageStats.AccumulateSingleEntry( statsKey, st );
+			if ( m_arrRecentFrames.Count() > 0 )
 			{
-				return false;
+				m_arrRecentFrames[0]->m_nMessages++;
+				m_arrRecentFrames[0]->m_ullCpuUsec += nElapsedUsec;
+				m_arrRecentFrames[0]->m_mapPerMessageStats.AccumulateSingleEntry( statsKey, st );
 			}
+
+			if ( !bOk )
+				return false;
 		}
 		else
 		{
@@ -2504,6 +2845,13 @@ bool CNetChan::CheckReceivingList(int nList)
 	}
 	else
 	{
+		if ( !IsValidFileForTransfer( data->filename ) )
+		{
+			ConMsg( "Refusing invalid file transfer '%s' from %s\n", data->filename, remote_address.ToString() );
+			delete [] data->buffer;
+			data->buffer = NULL;
+			return false;
+		}
 		// we received a file, write it to disc and notify host
 		if ( !g_pFileSystem->FileExists(data->filename) || CL_ShouldRedownloadFile( data->filename ) )
 		{
@@ -2733,7 +3081,31 @@ void CNetChan::ProcessPacket( netpacket_t * packet, bool bHasHeader )
 	g_NetParanoid.StartPacket( msg );
 #endif
 	// Update data flow stats
-	FlowUpdate( FLOW_INCOMING, packet->wiresize + UDP_HEADER_SIZE );
+	int nPacketBytes = packet->wiresize + UDP_HEADER_SIZE;
+	FlowUpdate( FLOW_INCOMING, nPacketBytes );
+
+	if ( m_arrRecentFrames.Count() == 0 )
+	{
+		BeginSocketProcessingFrame();
+	}
+	m_nCurPacketMessages = 0;
+	m_arrRecentFrames[0]->m_nPackets++;
+	m_arrRecentFrames[0]->m_nBytes += nPacketBytes;
+	m_TotalStats.m_nPackets++;
+	m_TotalStats.m_nBytes += nPacketBytes;
+
+	bool bCheckLimits = ( net_chan_limit_in_debug_session.GetBool() || !Plat_IsInDebugSession() ) && !net_chan_limit_disabled.GetBool();
+	if ( bCheckLimits )
+	{
+		int nLimitMsec = net_chan_limit_msec.GetInt();
+		if ( m_nCurPacketMessages > 4096 || ( nLimitMsec > 0 && m_arrRecentFrames[0]->m_ullCpuUsec > (uint64)nLimitMsec * 1000ULL ) )
+		{
+			Msg( "Packet from %s after processing time exceeded (%d bytes pkt), aborting connection after %llu usec tick\n",
+				remote_address.ToString(), nPacketBytes, m_arrRecentFrames[0]->m_ullCpuUsec );
+			m_MessageHandler->ConnectionCrashed( "Processing time exceeded" );
+			return;
+		}
+	}
 
 	int flags = 0;
 

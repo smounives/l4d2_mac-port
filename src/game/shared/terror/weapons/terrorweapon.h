@@ -134,6 +134,9 @@ public:
 
 #ifndef CLIENT_DLL
 	DECLARE_DATADESC();
+	DECLARE_ENT_SCRIPTDESC();
+	void ScriptSetClip1( int nClip ) { m_iClip1 = nClip; }
+	void ScriptSetClip2( int nClip ) { m_iClip2 = nClip; }
 #endif
 
 	CTerrorWeapon();

@@ -152,7 +152,7 @@ void CMatchSessionOnlineHost::OnRunCommand( KeyValues *pCommand )
 
 	if ( !Q_stricmp( "Start", szCommand ) )
 	{
-		if ( m_eState == STATE_LOBBY )
+		if ( m_eState == STATE_LOBBY && !pCommand->GetUint64( "_remote_xuidsrc" ) )
 		{
 			OnRunCommand_Start();
 			return;
@@ -160,7 +160,7 @@ void CMatchSessionOnlineHost::OnRunCommand( KeyValues *pCommand )
 	}
 	if ( !Q_stricmp( "Match", szCommand ) )
 	{
-		if ( m_eState == STATE_LOBBY )
+		if ( m_eState == STATE_LOBBY && !pCommand->GetUint64( "_remote_xuidsrc" ) )
 		{
 			OnRunCommand_Match();
 			return;
@@ -168,19 +168,22 @@ void CMatchSessionOnlineHost::OnRunCommand( KeyValues *pCommand )
 	}
 	if ( !Q_stricmp( "Cancel", szCommand ) )
 	{
-		switch ( m_eState )
+		if ( !pCommand->GetUint64( "_remote_xuidsrc" ) )
 		{
-		case STATE_STARTING:
-			OnRunCommand_Cancel_DsSearch();
-			return;
-		case STATE_MATCHING:
-			OnRunCommand_Cancel_Match();
-			return;
+			switch ( m_eState )
+			{
+			case STATE_STARTING:
+				OnRunCommand_Cancel_DsSearch();
+				return;
+			case STATE_MATCHING:
+				OnRunCommand_Cancel_Match();
+				return;
+			}
 		}
 	}
 	if ( !Q_stricmp( "Kick", szCommand ) )
 	{
-		if ( m_pSysSession )
+		if ( m_pSysSession && !pCommand->GetUint64( "_remote_xuidsrc" ) )
 		{
 			m_pSysSession->KickPlayer( pCommand );
 			return;
@@ -389,6 +392,11 @@ void CMatchSessionOnlineHost::OnRunCommand_StartDsSearchFinished()
 	// Publish the addresses of the server
 	//
 	dsResult.CopyToServerKey( kvServer );
+	if ( dsResult.m_bForced )
+	{
+		DevMsg( "CMatchSessionOnlineHost: Clearing official status of lobby for forced server connection" );
+		kvUpdate->SetString( "Update/Options/Server", "dedicated" );
+	}
 
 	// Remove the lock from the session and allow joins and trigger clients connect
 	UpdateSessionSettings( kvUpdate );

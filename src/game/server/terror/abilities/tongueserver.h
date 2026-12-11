@@ -47,7 +47,7 @@ public:
 	bool IsTongueThirdPerson( void ) const;
 	void SnapTongueBackToMouth( void );
 
-	virtual void OnTongueShot( CTerrorPlayer *shooter, float damage, const Vector &pos, const Vector &bulletDir );
+	virtual void OnTongueShot( CTerrorPlayer *shooter, float damage, unsigned int nDamageType, const Vector &pos, const Vector &bulletDir );
 	virtual void OnDestroy( void );
 	virtual void AbilityDebug( const char *fmt, ... );
 	virtual void AbilityDebug( CTerrorPlayer *victim, const char *fmt, ... );

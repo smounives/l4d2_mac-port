@@ -16,7 +16,7 @@
 #if defined( _WIN32 ) && !defined( _X360 )
 	#include "winlite.h"
 	#include <Psapi.h>
-#elif defined(OSX)
+#elif defined(OSX) && !defined(USE_SDL)
 	#include <Carbon/Carbon.h>
 #endif
 
@@ -136,9 +136,9 @@ void EditorToggle_f();
 
 #ifdef _WIN32
 HWND *pmainwindow = NULL;
-#elif OSX
+#elif defined(OSX) && !defined(USE_SDL)
 WindowRef pmainwindow;
-#elif LINUX
+#elif defined(LINUX) || defined(USE_SDL)
 void *pmainwindow = NULL;
 #else
 #error
@@ -606,7 +606,7 @@ void BuildMinidumpCommentOnCrash( void * )
 //-----------------------------------------------------------------------------
 void CEngineAPI::SetStartupInfo( StartupInfo_t &info ) 
 {
-#ifndef NO_STEAM
+#if !defined(NO_STEAM) && defined(USE_BREAKPAD_HANDLER)
 	if ( !CommandLine()->FindParm( "-nobreakpad" ) )
 	{
 		void *pvMiniDumpContext = NULL;
@@ -632,7 +632,7 @@ void CEngineAPI::SetStartupInfo( StartupInfo_t &info )
 
 		SteamAPI_UseBreakpadCrashHandler( pchVersion, __DATE__, __TIME__, WantsFullMemoryDumps(), pvMiniDumpContext, pfnPreMinidumpCallback );
 	}
-#endif // NO_STEAM
+#endif // NO_STEAM && USE_BREAKPAD_HANDLER
 
 	g_bTextMode = info.m_bTextMode;
 
@@ -877,7 +877,7 @@ void CEngineAPI::PumpMessagesEditMode( bool &bIdle, long &lIdleCount )
 			lIdleCount = 0;
 		}
 	}
-#elif OSX
+#elif defined(OSX) && !defined(USE_SDL)
 	EventRef theEvent;
 	EventTargetRef theTarget;
 	EventTime eventTimeout = kEventDurationNoWait;
@@ -898,7 +898,7 @@ void CEngineAPI::PumpMessagesEditMode( bool &bIdle, long &lIdleCount )
 	 
 		ReleaseEvent(theEvent);
 	}
-#elif defined(LINUX)
+#elif defined(LINUX) || defined(USE_SDL)
 	Error( "Not supported" );
 #else
 #error
@@ -2317,7 +2317,7 @@ bool g_bIsVGuiBasedDedicatedServer = false; // Assume use convar
 //-----------------------------------------------------------------------------
 bool CDedicatedServerAPI::Connect( CreateInterfaceFn factory ) 
 { 
-#ifndef NO_STEAM
+#if !defined(NO_STEAM) && defined(USE_BREAKPAD_HANDLER)
 	if ( !CommandLine()->FindParm( "-nobreakpad" ) )
 	{
 		Msg( "Using breakpad minidump system\n" );

@@ -17,6 +17,9 @@
 #include "networkstringtable.h"
 #include "networkstringtableserver.h"
 #include "matchmaking/imatchframework.h"
+#ifndef DEDICATED
+#include "client.h"
+#endif
 #include "tier0/etwprof.h"
 
 // NOTE: This has to be the last file included!
@@ -800,6 +803,14 @@ CON_COMMAND( plugin_unpause_all, "unpauses all disabled plugins" )
 
 CON_COMMAND( plugin_load, "plugin_load <filename> : loads a plugin" )
 {
+#ifndef DEDICATED
+	if ( !sv.IsActive() && GetBaseLocalClient().m_nSignonState >= SIGNONSTATE_CONNECTED )
+	{
+		ConMsg( "plugin_load : cannot load a plugin while connected to a server\n" );
+		return;
+	}
+#endif
+
 	if ( args.ArgC() < 2 )
 	{
 		Warning( "plugin_load <filename>\n" );

@@ -85,6 +85,7 @@ private:
 	int		m_iGoalIndex;
 	bool	m_bIsGoalListDepleted;
 	bool	m_bReportedPositionat30Min;
+	bool	m_bReportedPositionat10Min;
 	Vector2D m_nTargetTransitionStart;
 
 	CIconPanel	*m_pGoalImage;
@@ -155,6 +156,8 @@ CHudSurvivalTimer::CHudSurvivalTimer( const char *pElementName ) : BaseClass( NU
 
 	SetHiddenBits( 0 );
 	m_bIsTargetTimeWithinRange = false;
+	m_bReportedPositionat30Min = false;
+	m_bReportedPositionat10Min = false;
 
 	vgui::ivgui()->AddTickSignal( GetVPanel(), 0 );
 }
@@ -256,6 +259,7 @@ void CHudSurvivalTimer::FireGameEvent( IGameEvent *event )
 	{
 		InvalidateLayout( true, true );
 		m_bReportedPositionat30Min = false;
+		m_bReportedPositionat10Min = false;
 	}
 	if ( !Q_stricmp( "player_connect_full", eventname ) )
 	{
@@ -294,6 +298,18 @@ void CHudSurvivalTimer::OnTick( void )
 		}
 
 		m_bReportedPositionat30Min = true;
+	}
+
+	static int TEN_MIN = 60 * 10;
+	if ( !m_bReportedPositionat10Min && flCurrentTime >= TEN_MIN )
+	{
+		IGameEvent * newEvent = gameeventmanager->CreateEvent( "survival_at_10min" );
+		if( newEvent )
+		{
+			gameeventmanager->FireEvent( newEvent );
+		}
+
+		m_bReportedPositionat10Min = true;
 	}
 
 	// Update the circular progress bar

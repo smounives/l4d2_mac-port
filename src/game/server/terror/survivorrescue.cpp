@@ -318,6 +318,7 @@ void CSurvivorRescue::FireGameEvent( IGameEvent *gameEvent )
 
 	inputdata_t inputdata;
 	inputdata.pActivator = player;
+	inputdata.value.SetInt( gameEvent->GetInt( "entindex" ) );
 	InputRescue( inputdata );
 }
 
@@ -395,6 +396,7 @@ void CSurvivorRescue::InputRescue( inputdata_t &inputdata )
 				event->SetInt( "rescuer", 0 );
 			}
 			event->SetInt( "victim", m_survivor->GetUserID() );
+			event->SetInt( "dooridx", ( inputdata.value.FieldType() == FIELD_INTEGER ) ? inputdata.value.Int() : 0 );
 
 			gameeventmanager->FireEvent( event );
 		}

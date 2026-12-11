@@ -97,7 +97,34 @@ BEGIN_DATADESC( CBaseFlex )
 
 END_DATADESC()
 
+BEGIN_ENT_SCRIPTDESC( CBaseFlex, CBaseAnimating, "Animated characters who have vertex flex capability." )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetOldestScene, "GetCurrentScene", "Returns the instance of the oldest active scene entity (if any)." )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetSceneByIndex, "GetSceneByIndex", "Returns the instance of the scene entity at the specified index." )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptPlayScene, "PlayScene", "Play the specified .vcd file." )
+END_SCRIPTDESC();
 
+HSCRIPT CBaseFlex::ScriptGetOldestScene( void )
+{
+	if ( m_SceneEvents.Count() > 0 )
+	{
+		return ToHScript( CBaseEntity::Instance( m_SceneEvents[0].m_hSceneEntity ) );
+	}
+	return NULL;
+}
+
+HSCRIPT CBaseFlex::ScriptGetSceneByIndex( int index )
+{
+	if ( index >= 0 && index < m_SceneEvents.Count() )
+	{
+		return ToHScript( CBaseEntity::Instance( m_SceneEvents[index].m_hSceneEntity ) );
+	}
+	return NULL;
+}
+
+float CBaseFlex::ScriptPlayScene( const char *pszScene, float flDelay )
+{
+	return InstancedScriptedScene( this, pszScene, NULL, flDelay );
+}
 
 LINK_ENTITY_TO_CLASS( funCBaseFlex, CBaseFlex ); // meaningless independant class!!
 

@@ -39,6 +39,9 @@
 #include "ienginevgui.h"
 #endif  // _X360
 #include "matchmaking/imatchframework.h"
+#ifdef TERROR
+#include "matchmaking/left4dead/imatchext_l4d.h"
+#endif
 #include "tier0/vprof.h"
 
 #if defined( NO_STEAM ) && defined( CLIENT_DLL )
@@ -477,6 +480,48 @@ void CAchievementMgr::ReadAchievementsFromTitleData( int iController, int iSlot 
 		return;
 
 	m_bReadingFromTitleData = true;
+
+#ifdef TERROR
+	TitleData2 const *pTitleData = ( TitleData2 const * ) pPlayer->GetPlayerTitleData( 1 );
+	if ( !pTitleData || !pTitleData->iCountEarnAllBronzeMedals )
+	{
+		IPlayerLocal *pLocalPlayer0 = g_pMatchFramework->GetMatchSystem()->GetPlayerManager()->GetLocalPlayer( 0 );
+		if ( pLocalPlayer0 )
+		{
+			static const char *szLegacyLeaderboards[] =
+			{
+				"survival_c1m4_atrium",
+				"survival_c2m1_highway",
+				"survival_c2m4_barns",
+				"survival_c2m5_concert",
+				"survival_c3m1_plankcountry",
+				"survival_c3m4_plantation",
+				"survival_c4m1_milltown_a",
+				"survival_c4m2_sugarmill_a",
+				"survival_c5m2_park",
+				"survival_c5m5_bridge",
+				"survival_c6m1_riverbank",
+				"survival_c6m2_bedlam",
+				"survival_c6m3_port",
+				"survival_c7m1_docks",
+				"survival_c7m3_port",
+				"survival_c8m2_subway",
+				"survival_c8m5_rooftop",
+				"survival_c9m1_alleys",
+				"survival_c9m2_lots",
+			};
+			KeyValues *pKV = new KeyValues( "Leaderboard" );
+			for ( int i = 0; i < ARRAYSIZE( szLegacyLeaderboards ); ++i )
+			{
+				KeyValues *pSub = new KeyValues( szLegacyLeaderboards[i] );
+				pKV->AddSubKey( pSub );
+				pSub->SetUint64( "besttime", 0 );
+			}
+			pLocalPlayer0->UpdateLeaderboardData( pKV );
+			pKV->deleteThis();
+		}
+	}
+#endif
 
 	// Set the incremental achievement progress and components
 	for ( int i=0; i<m_vecAchievement[iSlot].Count(); ++i )
@@ -1542,6 +1587,19 @@ void CAchievementMgr::OnEvent( KeyValues *pEvent )
 		int nSlot = STEAM_PLAYER_SLOT;
 #endif
 		ReadAchievementsFromTitleData( iController, nSlot );
+	}
+	else if ( FStrEq( szEvent, "OnProfileLeaderboardData" ) )
+	{
+#ifdef _X360
+		int iController = pEvent->GetInt( "iController" );
+		int nSlot = XBX_GetSlotByUserId( iController );
+#else
+		int nSlot = STEAM_PLAYER_SLOT;
+#endif
+		FOR_EACH_MAP( m_mapAchievement[nSlot], i )
+		{
+			m_mapAchievement[nSlot][i]->OnLeaderboardUpdate( pEvent );
+		}
 	}
 #ifdef _X360
 	else if ( FStrEq( szEvent, "OnProfilesChanged" ) )

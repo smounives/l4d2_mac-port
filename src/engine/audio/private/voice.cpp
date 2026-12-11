@@ -523,7 +523,16 @@ bool Voice_Init(const char *pCodecName)
 
 	// Get the codec.
 	CreateInterfaceFn createCodecFn;
-	g_hVoiceCodecDLL = FileSystem_LoadModule(pCodecName);
+	if ( !Q_stricmp( pCodecName, "vaudio_celt" ) ||
+		 !Q_stricmp( pCodecName, "vaudio_speex" ) ||
+		 !Q_stricmp( pCodecName, "vaudio_miles" ) )
+	{
+		g_hVoiceCodecDLL = FileSystem_LoadModule(pCodecName);
+	}
+	else
+	{
+		g_hVoiceCodecDLL = NULL;
+	}
 
 	EngineVGui()->UpdateProgressBar( PROGRESS_DEFAULT );
 

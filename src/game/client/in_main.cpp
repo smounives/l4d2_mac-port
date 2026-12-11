@@ -70,6 +70,7 @@ bool UsingMouselook( int nSlot )
 	return s_MouseLook.GetBool( nSlot );
 }
 
+static ConVar cl_inputmode( "cl_inputmode", "0", FCVAR_HIDDEN | FCVAR_USERINFO | FCVAR_SS, "" );
 ConVar in_forceuser( "in_forceuser", "0", FCVAR_CHEAT | FCVAR_DEVELOPMENTONLY, "Force user input to this split screen player." );
 static ConVar ss_mimic( "ss_mimic", "0", FCVAR_CHEAT | FCVAR_DEVELOPMENTONLY, "Split screen users mimic base player's CUserCmds" );
 
@@ -137,6 +138,7 @@ kbutton_t	in_graph;
 kbutton_t	in_joyspeed;		// auto-speed key from the joystick (only works for player movement, not vehicles)
 kbutton_t	in_ducktoggle;
 kbutton_t	in_lookspin;
+kbutton_t	in_resetcamera;
 
 kbutton_t	in_attack;
 kbutton_t	in_attack2;
@@ -324,6 +326,7 @@ void CInput::AddKeyButton( const char *name, kbutton_t *pkb )
 //-----------------------------------------------------------------------------
 CInput::CInput( void )
 {
+	m_nLastUsedInput = 0;
 	for ( int i = 0; i < MAX_SPLITSCREEN_PLAYERS; ++i )
 	{
 		m_PerUser[ i ].m_pCommands = NULL;
@@ -352,6 +355,7 @@ void CInput::Init_Keyboard( void )
 
 	AddKeyButton( "in_graph", &in_graph );
 	AddKeyButton( "in_jlook", &in_jlook );
+	AddKeyButton( "in_resetcamera", &in_resetcamera );
 }
 
 /*
@@ -635,6 +639,8 @@ void IN_ScoreUp( const CCommand &args )
 
 void IN_LookSpinDown( const CCommand &args ) {KeyDown( &in_lookspin, args[1] );}
 void IN_LookSpinUp( const CCommand &args ) {KeyUp( &in_lookspin, args[1] );}
+void IN_ResetCameraDown( const CCommand &args ) {KeyDown( &in_resetcamera, args[1] );}
+void IN_ResetCameraUp( const CCommand &args ) {KeyUp( &in_resetcamera, args[1] );}
 
 /*
 ============
@@ -1045,6 +1051,7 @@ void CInput::ControllerMove( int nSlot, float frametime, CUserCmd *cmd )
 	}
 
 	JoyStickMove( frametime, cmd);
+	SteamControllerMove( nSlot, frametime, cmd );
 
 	if ( IsPC() && nSlot == in_forceuser.GetInt() )
 	{
@@ -1734,6 +1741,8 @@ static ConCommand endgrenade2( "-grenade2", IN_Grenade2Up );
 static ConCommand startgrenade2( "+grenade2", IN_Grenade2Down );
 static ConCommand startlookspin("+lookspin", IN_LookSpinDown);
 static ConCommand endlookspin("-lookspin", IN_LookSpinUp);
+static ConCommand startresetcamera("+resetcamera", IN_ResetCameraDown);
+static ConCommand endresetcamera("-resetcamera", IN_ResetCameraUp);
 
 #if defined( TF_CLIENT_DLL ) || defined(TERROR)
 static ConCommand toggle_duck( "toggle_duck", IN_DuckToggle );

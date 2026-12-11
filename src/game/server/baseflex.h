@@ -46,6 +46,7 @@ public:
 	DECLARE_SERVERCLASS();
 	DECLARE_DATADESC();
 	DECLARE_PREDICTABLE();
+	DECLARE_ENT_SCRIPTDESC();
 
 	// Construction
 						CBaseFlex( void );
@@ -249,6 +250,10 @@ public:
 	void DoBodyLean( void );
 
 	virtual void Teleport( const Vector *newPosition, const QAngle *newAngles, const Vector *newVelocity );
+
+	HSCRIPT				ScriptGetOldestScene( void );
+	HSCRIPT				ScriptGetSceneByIndex( int index );
+	float				ScriptPlayScene( const char *pszScene, float flDelay );
 
 
 #ifdef HL2_DLL

@@ -35,6 +35,7 @@ public:
 	virtual const char *GetIconPath() = 0;
 	virtual int GetDisplayOrder() = 0;
 	virtual int GetNumComponents() = 0;
+	virtual const wchar_t *GetComponentDisplayLocalizedString( int iComponent ) = 0;
 	virtual const char *GetComponentDisplayString( int iComponent ) = 0;
 	virtual uint64 GetComponentBits() = 0;
 };

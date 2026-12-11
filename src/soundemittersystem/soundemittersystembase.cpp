@@ -668,6 +668,16 @@ void CSoundEmitterSystemBase::GenderExpandString( gender_t gender, char const *i
 			Q_snprintf( out, maxlen, "%s%s%s", before, "manager", after );
 		}
 		break;
+	case GENDER_MALE_L4D1:
+		{
+			Q_snprintf( out, maxlen, "%s%s%s", before, "male", after );
+		}
+		break;
+	case GENDER_FEMALE_L4D1:
+		{
+			Q_snprintf( out, maxlen, "%s%s%s", before, "female", after );
+		}
+		break;
 #endif
 	}
 }
@@ -712,7 +722,7 @@ void CSoundEmitterSystemBase::LoadGlobalActors()
 				{
 					gender = GENDER_CEDA;
 				} 
-				if ( !Q_stricmp( pvkActor->GetString(), "clown" ) )
+				else if ( !Q_stricmp( pvkActor->GetString(), "clown" ) )
 				{
 					gender = GENDER_CLOWN;
 				} 
@@ -731,6 +741,10 @@ void CSoundEmitterSystemBase::LoadGlobalActors()
 				else if ( !Q_stricmp( pvkActor->GetString(), "riot_control" ) )
 				{
 					gender = GENDER_RIOT_CONTROL;
+				}
+				else if ( !Q_stricmp( pvkActor->GetString(), "police" ) )
+				{
+					gender = GENDER_POLICE;
 				}
 				else if ( !Q_stricmp( pvkActor->GetString(), "jimmy" ) )
 				{
@@ -786,6 +800,14 @@ void CSoundEmitterSystemBase::LoadGlobalActors()
 				else if (!Q_stricmp( pvkActor->GetString(), "mechanic" ) )
 				{
 					gender = GENDER_MECHANIC;
+				}
+				else if ( !Q_stricmp( pvkActor->GetString(), "male_l4d1" ) )
+				{
+					gender = GENDER_MALE_L4D1;
+				}
+				else if ( !Q_stricmp( pvkActor->GetString(), "female_l4d1" ) )
+				{
+					gender = GENDER_FEMALE_L4D1;
 				}
 
 #endif

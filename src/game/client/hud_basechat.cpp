@@ -30,6 +30,65 @@
 #include "filesystem.h"
 #include "vgui_int.h"
 
+#if !defined( NO_STEAM )
+extern "C" void *SteamInternal_FindOrCreateUserInterface( HSteamUser hSteamUser, const char *pszVersion );
+
+class ISteamUtils010
+{
+public:
+	virtual uint32 GetSecondsSinceAppActive() = 0;
+	virtual uint32 GetSecondsSinceComputerActive() = 0;
+	virtual EUniverse GetConnectedUniverse() = 0;
+	virtual uint32 GetServerRealTime() = 0;
+	virtual const char *GetIPCountry() = 0;
+	virtual bool GetImageSize( int iImage, uint32 *pnWidth, uint32 *pnHeight ) = 0;
+	virtual bool GetImageRGBA( int iImage, uint8 *pubDest, int nDestBufferSize ) = 0;
+	virtual bool GetCSERIPPort( uint32 *unIP, uint16 *usPort ) = 0;
+	virtual uint8 GetCurrentBatteryPower() = 0;
+	virtual uint32 GetAppID() = 0;
+	virtual void SetOverlayNotificationPosition( ENotificationPosition eNotificationPosition ) = 0;
+	virtual bool IsAPICallCompleted( SteamAPICall_t hSteamAPICall, bool *pbFailed ) = 0;
+	virtual ESteamAPICallFailure GetAPICallFailureReason( SteamAPICall_t hSteamAPICall ) = 0;
+	virtual bool GetAPICallResult( SteamAPICall_t hSteamAPICall, void *pCallback, int cubCallback, int iCallbackExpected, bool *pbFailed ) = 0;
+	virtual void RunFrame() = 0;
+	virtual uint32 GetIPCCallCount() = 0;
+	virtual void SetWarningMessageHook( SteamAPIWarningMessageHook_t pFunction ) = 0;
+	virtual bool IsOverlayEnabled() = 0;
+	virtual bool BOverlayNeedsPresent() = 0;
+	virtual SteamAPICall_t CheckFileSignature( const char *szFileName ) = 0;
+	virtual bool ShowGamepadTextInput( EGamepadTextInputMode eInputMode, EGamepadTextInputLineMode eLineInputMode, const char *pchDescription, uint32 unCharMax, const char *pchExistingText ) = 0;
+	virtual uint32 GetEnteredGamepadTextLength() = 0;
+	virtual bool GetEnteredGamepadTextInput( char *pchText, uint32 cchText ) = 0;
+	virtual const char *GetSteamUILanguage() = 0;
+	virtual bool IsSteamRunningInVR() = 0;
+	virtual void SetOverlayNotificationInset( int nHorizontalInset, int nVerticalInset ) = 0;
+	virtual bool IsSteamInBigPictureMode() = 0;
+	virtual void StartVRDashboard() = 0;
+	virtual bool IsVRHeadsetStreamingEnabled() = 0;
+	virtual void SetVRHeadsetStreamingEnabled( bool bEnabled ) = 0;
+	virtual bool IsSteamChinaLauncher() = 0;
+	virtual bool InitFilterText( uint32 unFilterOptions = 0 ) = 0;
+	virtual int FilterText( int eContext, uint64 sourceSteamID, const char *pchInputMessage, char *pchOutFilteredText, uint32 nByteSizeOutFilteredText ) = 0;
+	virtual int GetIPv6ConnectivityState( int eProtocol ) = 0;
+	virtual bool IsSteamRunningOnSteamDeck() = 0;
+	virtual bool ShowFloatingGamepadTextInput( int eKeyboardMode, int nTextFieldXPosition, int nTextFieldYPosition, int nTextFieldWidth, int nTextFieldHeight ) = 0;
+	virtual void SetGameLauncherMode( bool bLauncherMode ) = 0;
+	virtual bool DismissFloatingGamepadTextInput() = 0;
+};
+
+static ISteamUtils010 *GetSteamUtils010()
+{
+	if ( !SteamAPI_IsSteamRunning() )
+		return NULL;
+	static ISteamUtils010 *s_pUtils010 = NULL;
+	if ( !s_pUtils010 )
+	{
+		s_pUtils010 = (ISteamUtils010 *)SteamInternal_FindOrCreateUserInterface( SteamAPI_GetHSteamUser(), "SteamUtils010" );
+	}
+	return s_pUtils010;
+}
+#endif
+
 #if defined( _X360 )
 #include "xbox/xbox_win32stubs.h"
 #endif
@@ -712,7 +771,14 @@ int CBaseHudChat::m_nLineCounter = 1;
 // Purpose: Text chat input/output hud element
 //-----------------------------------------------------------------------------
 CBaseHudChat::CBaseHudChat( const char *pElementName )
-: CHudElement( pElementName ), BaseClass( NULL, "HudChat" )
+: CHudElement( pElementName ), BaseClass( NULL, "HudChat" ),
+	m_nSavedYPos( 0 ),
+	m_bSteamKeyboardActive( false ),
+	m_nTickCount( 0 ),
+	m_nDismissTick( 0 )
+#if !defined( NO_STEAM )
+	, m_CallbackFloatingGamepadTextInputDismissed( this, &CBaseHudChat::OnFloatingGamepadTextInputDismissed )
+#endif
 {
 	Assert( g_pHudChat == NULL );
 	g_pHudChat = this;
@@ -753,6 +819,14 @@ CBaseHudChat::CBaseHudChat( const char *pElementName )
 	GetChatFilterPanel();
 
 	m_iFilterFlags = cl_chatfilters.GetInt();
+}
+
+CON_COMMAND( sc_say, "Opens the Steam keyboard for Deck" )
+{
+	if ( g_pHudChat )
+	{
+		g_pHudChat->StartSteamMessageMode();
+	}
 }
 
 CBaseHudChat::~CBaseHudChat()
@@ -1174,6 +1248,19 @@ void CBaseHudChat::OnTick( void )
 
 	FadeChatHistory();
 
+	m_nTickCount++;
+	if ( m_nTickCount == m_nDismissTick && m_bSteamKeyboardActive )
+	{
+		m_bSteamKeyboardActive = false;
+		int x, y;
+		GetPos( x, y );
+		SetPos( x, m_nSavedYPos );
+		if ( m_nMessageMode != MM_NONE )
+		{
+			StopMessageMode( false );
+		}
+	}
+
 	if ( IsConsole() )
 	{
 		// force to one time only for layout
@@ -1254,6 +1341,41 @@ void CBaseHudChat::Printf( int iFilter, const char *fmt, ... )
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
+void CBaseHudChat::StartSteamMessageMode( void )
+{
+	if ( m_nMessageMode != MM_NONE )
+		return;
+
+	int x, y, w, h;
+	GetBounds( x, y, w, h );
+	m_nSavedYPos = y;
+	y = ( ScreenHeight() / 2 ) - h;
+	SetPos( x, y );
+
+	DevMsg( "Opening Steam keyboard - k_EFloatingGamepadTextInputModeModeSingleLine, %d %d %d %d\n", x, y, w, h );
+#if !defined( NO_STEAM )
+	if ( ISteamUtils010 *pUtils = GetSteamUtils010() )
+	{
+		pUtils->ShowFloatingGamepadTextInput( 0, x, y, w, h );
+	}
+#endif
+
+	m_bSteamKeyboardActive = true;
+	StartMessageMode( MM_SAY );
+}
+
+#if !defined( NO_STEAM )
+void CBaseHudChat::OnFloatingGamepadTextInputDismissed( FloatingGamepadTextInputDismissed_t *pParam )
+{
+	(void)pParam;
+	DevMsg( "Recieved OnFloatingGamepadTextInputDismissed\n" );
+	m_nDismissTick = m_nTickCount + 2;
+}
+#endif
+
+//-----------------------------------------------------------------------------
+// Purpose: 
+//-----------------------------------------------------------------------------
 void CBaseHudChat::StartMessageMode( int iMessageModeType )
 {
 	m_nMessageMode = iMessageModeType;
@@ -1329,6 +1451,13 @@ void CBaseHudChat::StartMessageMode( int iMessageModeType )
 //-----------------------------------------------------------------------------
 void CBaseHudChat::StopMessageMode( bool bFade )
 {
+#if !defined( NO_STEAM )
+	if ( ISteamUtils010 *pUtils = GetSteamUtils010() )
+	{
+		pUtils->DismissFloatingGamepadTextInput();
+	}
+#endif
+
 	engine->ClientCmd_Unrestricted( "gameui_allowescapetoshow\n" );
 
 	if ( !IsConsole() )

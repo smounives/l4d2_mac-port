@@ -189,6 +189,15 @@ void CTerrorPlayer::ModifyOrAppendCriteria( AI_CriteriaSet& set ) RESTRICT
 			set.AppendCriteria( "InBattlefield", "0" );
 		}
 
+		if ( TheDirector->IsFinale() && TheDirector->IsFinaleVehicleReady() && area && area->HasSpawnAttributes( TerrorNavArea::SPAWN_RESCUE_VEHICLE ) )
+		{
+			set.AppendCriteria( "InRescueVehicle", "1" );
+		}
+		else
+		{
+			set.AppendCriteria( "InRescueVehicle", "0" );
+		}
+
 		set.AppendCriteria( "Who", SurvivorCharacterName( GetCharacter() ) );
 
 		// Subject - target I'm shooting, looking at, etc
@@ -380,17 +389,31 @@ void CTerrorPlayer::ModifyOrAppendCriteria( AI_CriteriaSet& set ) RESTRICT
 	}
 
 	set.AppendCriteria( "gamemode", TheDirector->GetGameModeBase() );
+	set.AppendCriteria( "Chapter", UTIL_VarArgs( "%d", TheDirector->GetMapNumber() ) );
 
 	if ( gpGlobals->mapname.ToCStr()[0] && gpGlobals->mapname.ToCStr()[1] )
 	{
 		switch ( gpGlobals->mapname.ToCStr()[1] )
 		{
-			case '1': set.AppendCriteria( "campaign", "l4d2_1" ); break;
+			case '1':
+				switch ( gpGlobals->mapname.ToCStr()[2] )
+				{
+					case '0': set.AppendCriteria( "campaign", "l4d2_10" ); break;
+					case '1': set.AppendCriteria( "campaign", "l4d2_11" ); break;
+					case '2': set.AppendCriteria( "campaign", "l4d2_12" ); break;
+					case '3': set.AppendCriteria( "campaign", "l4d2_13" ); break;
+					case '4': set.AppendCriteria( "campaign", "l4d2_14" ); break;
+					default:  set.AppendCriteria( "campaign", "l4d2_1" ); break;
+				}
+				break;
 			case '2': set.AppendCriteria( "campaign", "l4d2_2" ); break;
 			case '3': set.AppendCriteria( "campaign", "l4d2_3" ); break;
 			case '4': set.AppendCriteria( "campaign", "l4d2_4" ); break;
 			case '5': set.AppendCriteria( "campaign", "l4d2_5" ); break;
 			case '6': set.AppendCriteria( "campaign", "l4d2_6" ); break;
+			case '7': set.AppendCriteria( "campaign", "l4d2_7" ); break;
+			case '8': set.AppendCriteria( "campaign", "l4d2_8" ); break;
+			case '9': set.AppendCriteria( "campaign", "l4d2_9" ); break;
 			default:  set.AppendCriteria( "campaign", "unknown" ); break;
 		}
 	}
@@ -400,6 +423,8 @@ void CTerrorPlayer::ModifyOrAppendCriteria( AI_CriteriaSet& set ) RESTRICT
 	set.AppendCriteria( "InCombatMusic", GetMusic()->IsPlayingZombatMusic() ? "1" : "0" );
 	set.AppendCriteria( "TimeSinceCombat", str.sprintf( "%f", GetTimeSinceLastCombat() ) );
 	set.AppendCriteria( "TimeSinceGroupInCombat", str.sprintf( "%f", GetTimeSinceLastCombatForAllSurvivors(false) ));
+
+	set.AppendCriteria( "TankActive", TheDirector->IsTankInPlay() ? "1" : "0" );
 
 	set.AppendCriteria( "BeingJockeyed", IsJockeyVictim() ? "1" : "0" );
 

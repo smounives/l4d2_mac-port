@@ -32,6 +32,7 @@ ConVar director_finale_item_cluster_count( "director_finale_item_cluster_count",
 ConVar director_item_placement_method( "director_item_placement_method", "1", FCVAR_CHEAT, "Which scavenge item placement method to use (0 = old, 1 = new)" );
 ConVar director_item_placement_spew( "director_item_placement_spew", "0", FCVAR_CHEAT, "Whether director item placement should spew a bunch of stats about what it did." );
 ConVar director_per_map_weapon_upgrade_chance( "director_per_map_weapon_upgrade_chance", "0.25", FCVAR_CHEAT );
+ConVar director_cs_weapon_spawn_chance( "director_cs_weapon_spawn_chance", "0.25", FCVAR_CHEAT );
 ConVar director_debug_revisit( "director_debug_revisit", "0", FCVAR_CHEAT );
 
 //void SpawnGamestopBonus( void );
@@ -71,6 +72,8 @@ const char RestorableModels[NUM_RESTORABLE_MODELS][128] =
 CDirectorItemManager::CDirectorItemManager() : m_scavengeCache( DefLessFunc( EHANDLE ) )
 {
 	//m_bGamestopBatShouldSpawn = false;
+	m_bWeaponAllowed_CSWeapons = true;
+	m_CSWeaponAllowed = CS_WEAPON_ALLOWED_SMG_MP5;
 }
 
 //--------------------------------------------------------------------------------------------------------
@@ -2258,10 +2261,10 @@ bool CDirectorItemManager::AreCSWeaponsAllowed( void )
 		}
 	}
 
-	return m_bWeaponAllowed_CSWeapons && m_CSWeaponAllowed != CS_WEAPON_ALLOWED_NONE;
+	return true;
 }
 
-bool CDirectorItemManager::IsWeaponAllowedToExist( CSWeaponID weaponID )
+bool CDirectorItemManager::IsWeaponAllowedToExist( CSWeaponID weaponID, bool bPrecache /*= false*/ )
 {
 	if ( engine->IsCreatingXboxReslist() )
 		return true;
@@ -2269,13 +2272,14 @@ bool CDirectorItemManager::IsWeaponAllowedToExist( CSWeaponID weaponID )
 	switch( weaponID )
 	{
 	case WEAPON_SMG_MP5:
-		return ( AreCSWeaponsAllowed() && m_CSWeaponAllowed == CS_WEAPON_ALLOWED_SMG_MP5 );
 	case WEAPON_RIFLE_SG552:
-		return ( AreCSWeaponsAllowed() && m_CSWeaponAllowed == CS_WEAPON_ALLOWED_RIFLE_SG552 );
 	case WEAPON_SNIPER_SCOUT:
-		return ( AreCSWeaponsAllowed() && m_CSWeaponAllowed == CS_WEAPON_ALLOWED_SNIPER_SCOUT );
 	case WEAPON_SNIPER_AWP:
-		return ( AreCSWeaponsAllowed() && m_CSWeaponAllowed == CS_WEAPON_ALLOWED_SNIPER_AWP );
+		if ( !AreCSWeaponsAllowed() )
+			return false;
+		if ( !bPrecache && random->RandomFloat( 0.0f, 1.0f ) > director_cs_weapon_spawn_chance.GetFloat() )
+			return false;
+		return true;
 
 		// These weapons are replaced by cs guns - ask if the cs gun is spawning
 	case WEAPON_SMG:
@@ -2321,8 +2325,8 @@ bool CDirectorItemManager::IsMeleeWeaponAllowedToExist( const char *pszMeleeName
 	}
 	*/	
 
-	// Allow knife if we are german gun enabled and we actually selected to spawn one
-	if ( !Q_strncmp( pszMeleeName, "knife", 5  ) && ( !AreCSWeaponsAllowed() || m_CSWeaponAllowed == CS_WEAPON_ALLOWED_NONE ) )
+	// Allow knife unless mission forbids CS weapons (unlocked globally in The Last Stand update)
+	if ( !Q_strncmp( pszMeleeName, "knife", 5 ) && !AreCSWeaponsAllowed() )
 	{
 		return false;
 	}

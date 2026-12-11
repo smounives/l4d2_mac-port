@@ -50,6 +50,7 @@ AchievementListItem::AchievementListItem( IAchievement *pAchievement ) : BaseCla
 	m_pAchievement = NULL;
 
 	m_bShowingDetails = false;
+	m_bSelected = false;
 
 	SetAchievement( pAchievement );
 	SetAchievementName( ACHIEVEMENT_LOCALIZED_NAME( pAchievement ) );
@@ -317,10 +318,40 @@ void AchievementListItem::PerformLayout( void )
 }
 
 //=============================================================================
-void AchievementListItem::OnCommand( const char *command )
+void AchievementListItem::OnMessage( const KeyValues *params, vgui::VPANEL ifromPanel )
+{
+	BaseClass::OnMessage( params, ifromPanel );
+
+	if ( !V_strcmp( params->GetName(), "PanelSelected" ) )
+	{
+		m_bSelected = true;
+	}
+	else if ( !V_strcmp( params->GetName(), "PanelUnSelected" ) )
+	{
+		m_bSelected = false;
+	}
+}
+
+void AchievementListItem::OnMousePressed( vgui::MouseCode code )
+{
+	if ( code == MOUSE_LEFT )
+	{
+		if ( GenericPanelList *pGenericList = dynamic_cast< GenericPanelList* >( GetParent() ) )
+		{
+			unsigned short nIndex = 0;
+			if ( pGenericList->GetPanelItemIndex( this, nIndex ) )
+			{
+				pGenericList->SelectPanelItem( nIndex, GenericPanelList::SD_DOWN, true, true );
+			}
+		}
+	}
+	BaseClass::OnMousePressed( code );
+}
+
+void AchievementListItem::ToggleDetails()
 {
 #ifndef _X360
-	if ( !Q_strcmp( command, "toggle_details" ) )
+	if ( m_pAchievement && m_pAchievement->GetNumComponents() > 0 )
 	{
 		m_bShowingDetails = !m_bShowingDetails;
 
@@ -370,6 +401,16 @@ void AchievementListItem::OnCommand( const char *command )
 		}
 
 		InvalidateLayout();
+	}
+#endif
+}
+
+void AchievementListItem::OnCommand( const char *command )
+{
+#ifndef _X360
+	if ( !Q_strcmp( command, "toggle_details" ) )
+	{
+		ToggleDetails();
 	}
 #endif
 }
@@ -676,14 +717,31 @@ void Achievements::Activate()
 	ToggleDisplayType( m_bShowingAssets );
 }
 
+void Achievements::OnItemSelected( const char *panelName )
+{
+	UpdateFooter();
+}
+
 void Achievements::UpdateFooter()
 {
 	CL4DFooterPanel *footer = L4D360UI::CL4DBasePanel::GetSingleton().GetFooterPanel();
 	if ( footer )
 	{
-		footer->SetButtons( FB_BBUTTON | FB_YBUTTON, FF_ACHIEVEMENTS, false );
+		CL4DFooterPanel::FooterButtons_t buttons = FB_BBUTTON;
+		if ( m_GplAchievements )
+		{
+			if ( AchievementListItem *pItem = dynamic_cast< AchievementListItem* >( m_GplAchievements->GetSelectedPanelItem() ) )
+			{
+				// Offer details toggle when achievement has components
+				if ( pItem->FindChildByName( "comp0" ) != NULL )
+				{
+					buttons |= FB_YBUTTON;
+				}
+			}
+		}
+		footer->SetButtons( buttons, FF_ACHIEVEMENTS, false );
 		footer->SetButtonText( FB_BBUTTON, "#L4D360UI_Done" );
-		footer->SetButtonText( FB_YBUTTON, m_bShowingAssets ? "#L4D360UI_ShowAchievements" : "#L4D360UI_ShowUnlockableAwards" );
+		footer->SetButtonText( FB_YBUTTON, IsX360() ? ( m_bShowingAssets ? "#L4D360UI_ShowAchievements" : "#L4D360UI_ShowUnlockableAwards" ) : "#GameUI_ShowDetails" );
 	}
 }
 
@@ -714,7 +772,17 @@ void Achievements::OnKeyCodePressed(KeyCode code)
 	switch( GetBaseButtonCode( code ) )
 	{
 	case KEY_XBUTTON_Y:
-		ToggleDisplayType( !m_bShowingAssets );
+		if ( IsPC() && m_GplAchievements )
+		{
+			if ( AchievementListItem *pItem = dynamic_cast< AchievementListItem* >( m_GplAchievements->GetSelectedPanelItem() ) )
+			{
+				pItem->ToggleDetails();
+			}
+		}
+		else
+		{
+			ToggleDisplayType( !m_bShowingAssets );
+		}
 		break;
 	}
 

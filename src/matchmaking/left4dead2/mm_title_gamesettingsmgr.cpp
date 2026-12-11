@@ -777,6 +777,13 @@ KeyValues * CMatchTitleGameSettingsMgr::DefineSessionSearchKeys( KeyValues *pSet
 			char const *szFilter = Q_stricmp( szLocal, "listen" ) ? "Filter<>" : "Filter=";
 			pResult->SetString( CFmtStr( "%s/Options:server", szFilter ), "listen" );
 		}
+		else if ( !Q_stricmp( pSettings->GetString( "Options/action" ), "quickmatch" ) )
+		{
+			if ( char const *szServer = pSettings->GetString( "Options/server", NULL ) )
+			{
+				pResult->SetString( "Filter=/Options:server", szServer );
+			}
+		}
 
 	}
 
@@ -2012,6 +2019,16 @@ static void OnRunCommand_Ready( KeyValues *pCommand, KeyValues *pSettings, KeyVa
 void CMatchTitleGameSettingsMgr::ExecuteCommand( KeyValues *pCommand, KeyValues *pSessionSystemData, KeyValues *pSettings, KeyValues **ppPlayersUpdated )
 {
 	char const *szCommand = pCommand->GetName();
+	XUID xuid = pCommand->GetUint64( "xuid" );
+	if ( pSessionSystemData )
+	{
+		XUID xuidRemoteSrc = pCommand->GetUint64( "_remote_xuidsrc" );
+		if ( xuid != pSessionSystemData->GetUint64( "xuidHost" ) || xuidRemoteSrc )
+		{
+			if ( xuid != xuidRemoteSrc )
+				return;
+		}
+	}
 
 	if ( !Q_stricmp( "Game::Avatar", szCommand ) )
 	{

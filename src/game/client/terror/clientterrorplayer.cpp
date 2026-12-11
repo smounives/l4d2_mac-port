@@ -1315,12 +1315,9 @@ void C_TerrorPlayer::UpdateScreenAdrenaline( void )
 //--------------------------------------------------------------------------------------------------------
 void C_TerrorPlayer::UpdateCigaretteSmoke( void )
 {
-	// No survivors smoke in L4D2.  If we add the L4D1 guys back in at some point
-	// we should re-enable this.
-#if 0
-	bool wantsSmoke = IsAlive() &&
+	bool wantsSmoke = !IsDormant() &&
 		GetTeamNumber() == TEAM_SURVIVOR &&
-		GetCharacter() == SURVIVOR_NAMVET &&
+		ConvertToExternalCharacter( GetCharacter() ) == SURVIVOR_NAMVET &&
 		GetLocalOrInEyeTerrorPlayer() != this &&
 		GetRenderAlpha() == 255;
 
@@ -1341,7 +1338,6 @@ void C_TerrorPlayer::UpdateCigaretteSmoke( void )
 			m_cigaretteParticleEffect = NULL;
 		}
 	}
-#endif
 }
 
 
@@ -6407,6 +6403,15 @@ void C_TerrorPlayer::OnDoorUsed( C_BasePropDoor *door )
 //--------------------------------------------------------------------------------------------------------
 void C_TerrorPlayer::UseDoor( C_BasePropDoor *door )
 {
+	static float s_flLastDoorUseTime = -1.0f;
+	static CHandle< C_BasePropDoor > s_hLastDoor;
+	if ( s_hLastDoor.Get() == door && gpGlobals->curtime >= s_flLastDoorUseTime && ( gpGlobals->curtime - s_flLastDoorUseTime ) < 0.35f )
+	{
+		return;
+	}
+	s_hLastDoor = door;
+	s_flLastDoorUseTime = gpGlobals->curtime;
+
 	if ( door->IsDoorClosed() || door->IsDoorClosing() || door->IsDoorAjar() )
 	{
 		engine->ClientCmd( "choose_opendoor\n" );
@@ -6511,7 +6516,7 @@ void C_TerrorPlayer::PlayerUse( CBaseEntity *pUseEntity )
 	}
 
 	C_BasePropDoor *door = dynamic_cast< C_BasePropDoor * >(pUseEntity);
-	if ( door )
+	if ( door && ( m_afButtonPressed & IN_USE ) && prediction->IsFirstTimePredicted() )
 	{
 		UseDoor( door );
 	}

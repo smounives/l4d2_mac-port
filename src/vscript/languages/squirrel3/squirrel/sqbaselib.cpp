@@ -660,13 +660,14 @@ static SQInteger array_find(HSQUIRRELVM v)
 }
 
 
-bool _sort_compare(HSQUIRRELVM v,SQObjectPtr &a,SQObjectPtr &b,SQInteger func,SQInteger &ret)
+bool _sort_compare(HSQUIRRELVM v,SQArray *arr,SQObjectPtr &a,SQObjectPtr &b,SQInteger func,SQInteger &ret)
 {
 	if(func < 0) {
 		if(!v->ObjCmp(a,b,ret)) return false;
 	}
 	else {
 		SQInteger top = sq_gettop(v);
+		SQInteger nPrevSize = arr->Size();
 		sq_push(v, func);
 		sq_pushroottable(v);
 		v->Push(a);
@@ -674,6 +675,10 @@ bool _sort_compare(HSQUIRRELVM v,SQObjectPtr &a,SQObjectPtr &b,SQInteger func,SQ
 		if(SQ_FAILED(sq_call(v, 3, SQTrue, SQFalse))) {
 			if(!sq_isstring( v->_lasterror)) 
 				v->Raise_Error(_SC("compare func failed"));
+			return false;
+		}
+		if ( arr->Size() != nPrevSize ) {
+			v->Raise_Error(_SC("compare func resized the array"));
 			return false;
 		}
 		if(SQ_FAILED(sq_getinteger(v, -1, &ret))) {
@@ -698,7 +703,7 @@ bool _hsort_sift_down(HSQUIRRELVM v,SQArray *arr, SQInteger root, SQInteger bott
 			maxChild = root2;
 		}
 		else {
-			if(!_sort_compare(v,arr->_values[root2],arr->_values[root2 + 1],func,ret))
+			if(!_sort_compare(v,arr,arr->_values[root2],arr->_values[root2 + 1],func,ret))
 				return false;
 			if (ret > 0) {
 				maxChild = root2;
@@ -708,7 +713,7 @@ bool _hsort_sift_down(HSQUIRRELVM v,SQArray *arr, SQInteger root, SQInteger bott
 			}
 		}
 
-		if(!_sort_compare(v,arr->_values[root],arr->_values[maxChild],func,ret))
+		if(!_sort_compare(v,arr,arr->_values[root],arr->_values[maxChild],func,ret))
 			return false;
 		if (ret < 0) {
 			if (root == maxChild) {

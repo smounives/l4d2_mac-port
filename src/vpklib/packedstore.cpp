@@ -141,6 +141,99 @@ static inline int SkipAllFilesInDir( char const * & pData )
 	return nHighestChunkIndex;
 }
 
+struct CVPKDirCursor
+{
+	CUtlVector<uint8> *m_pData;
+	int m_nOffset;
+
+	void EnsureRemaining( int nBytes ) const
+	{
+		if ( nBytes < 0 || m_nOffset + nBytes > m_pData->Count() )
+		{
+			Error( "Couldn't parse corrupted VPK." );
+		}
+	}
+
+	char const *ReadString( int maxLen = MAX_PATH )
+	{
+		if ( maxLen <= 0 )
+		{
+			Error( "Couldn't parse corrupted VPK." );
+		}
+		int nStart = m_nOffset;
+		int nLen = 0;
+		while ( true )
+		{
+			if ( m_nOffset >= m_pData->Count() )
+			{
+				Error( "Couldn't parse corrupted VPK." );
+			}
+			if ( (*m_pData)[m_nOffset] == 0 )
+				break;
+			m_nOffset++;
+			nLen++;
+			if ( nLen >= maxLen )
+			{
+				Error( "Couldn't parse corrupted VPK." );
+			}
+		}
+		m_nOffset++;
+		EnsureRemaining( 0 );
+		return reinterpret_cast<char const *>( m_pData->Base() + nStart );
+	}
+
+	uint8 PeekByte() const
+	{
+		EnsureRemaining( 1 );
+		return (*m_pData)[m_nOffset];
+	}
+
+	uint16 PeekUint16() const
+	{
+		EnsureRemaining( sizeof( uint16 ) );
+		return *reinterpret_cast<uint16 const *>( m_pData->Base() + m_nOffset );
+	}
+
+	void Advance( int nBytes )
+	{
+		EnsureRemaining( nBytes );
+		m_nOffset += nBytes;
+	}
+};
+
+static int SkipFileChecked( CVPKDirCursor &cursor )
+{
+	int nHighestChunkIndex = -1;
+	cursor.ReadString( MAX_PATH );
+	cursor.Advance( sizeof( uint32 ) ); // CRC
+	cursor.EnsureRemaining( sizeof( uint16 ) );
+	int nMetaDataSize = *reinterpret_cast<uint16 const *>( cursor.m_pData->Base() + cursor.m_nOffset );
+	cursor.Advance( sizeof( uint16 ) );
+	while ( cursor.PeekUint16() != PACKFILEINDEX_END )
+	{
+		cursor.EnsureRemaining( sizeof( CFilePartDescr ) );
+		int nIdx = reinterpret_cast<CFilePartDescr const *>( cursor.m_pData->Base() + cursor.m_nOffset )->m_nFileNumber;
+		if ( nIdx != VPKFILENUMBER_EMBEDDED_IN_DIR_FILE )
+			nHighestChunkIndex = MAX( nHighestChunkIndex, nIdx );
+		cursor.Advance( sizeof( CFilePartDescr ) );
+	}
+	cursor.Advance( sizeof( PackFileIndex_t ) );
+	cursor.Advance( nMetaDataSize );
+	return nHighestChunkIndex;
+}
+
+static inline int SkipAllFilesInDirChecked( CVPKDirCursor &cursor )
+{
+	int nHighestChunkIndex = -1;
+	while ( cursor.PeekByte() != 0 )
+	{
+		int nSkipIndex = SkipFileChecked( cursor );
+		nHighestChunkIndex = MAX( nHighestChunkIndex, nSkipIndex );
+	}
+	cursor.Advance( 1 ); // skip end marker
+	return nHighestChunkIndex;
+}
+
 
 CFileHeaderFixedData *CPackedStore::FindFileEntry( char const *pDirname, char const *pBaseName, char const *pExtension, uint8 **pExtBaseOut , uint8 **pNameBaseOut )
 {
@@ -215,27 +308,30 @@ void CPackedStore::BuildHashTables( void )
 	{
 		m_pExtensionData[i].Purge();
 	}
-	char const *pData = reinterpret_cast< char const *>( DirectoryData() );
-	while( *pData )
+	CVPKDirCursor cursor;
+	cursor.m_pData = &m_DirectoryData;
+	cursor.m_nOffset = 0;
+	while ( cursor.PeekByte() != 0 )
 	{
 		// for each extension
-		int nExtensionHash = HashString( pData ) % PACKEDFILE_EXT_HASH_SIZE;
+		char const *pExtName = cursor.ReadString( MAX_PATH );
+		int nExtensionHash = HashString( pExtName ) % PACKEDFILE_EXT_HASH_SIZE;
 		CFileExtensionData *pNewExt = new CFileExtensionData;
-		pNewExt->m_Name = pData;
+		pNewExt->m_Name = pExtName;
 		m_pExtensionData[nExtensionHash].AddToHead( pNewExt );
 		// now, iterate over all directories associated with this extension
-		pData += 1 + strlen( pData );
-		while( *pData )
+		while ( cursor.PeekByte() != 0 )
 		{
-			int nDirHash = HashString( pData ) % PACKEDFILE_DIR_HASH_SIZE;
+			char const *pDirName = cursor.ReadString( MAX_PATH );
+			int nDirHash = HashString( pDirName ) % PACKEDFILE_DIR_HASH_SIZE;
 			CFileDirectoryData *pNewDir = new CFileDirectoryData;
-			pNewDir->m_Name = pData;
+			pNewDir->m_Name = pDirName;
 			pNewExt->m_pDirectoryHashTable[nDirHash].AddToHead( pNewDir );
-			int nDirChunk = SkipAllFilesInDir( pData );
+			int nDirChunk = SkipAllFilesInDirChecked( cursor );
 			m_nHighestChunkFileIndex = MAX( m_nHighestChunkFileIndex, nDirChunk );
 		}
 		// step past \0
-		pData++;
+		cursor.Advance( 1 );
 	}
 }
 
@@ -273,12 +369,13 @@ CPackedStore::CPackedStore( char const *pFileBasename, IFileSystem *pFS, bool bO
 		bool bNewFileFormat = false;
 		if ( dirFile.IsOk() )
 		{
-			int nSize;
+			int nSize = 0;
 			// first, check if it is the new versioned variant
 			VPKDirHeader_t dirHeader;
 			if ( 
 				( dirFile.Read( &dirHeader, sizeof( dirHeader ) ) == sizeof( dirHeader ) ) &&
-				( dirHeader.m_nHeaderMarker == VPK_HEADER_MARKER ) )
+				( dirHeader.m_nHeaderMarker == VPK_HEADER_MARKER ) &&
+				( dirHeader.m_nDirectorySize > 0 ) )
 			{
 				if ( dirHeader.m_nVersion > VPK_CURRENT_VERSION )
 				{
@@ -287,15 +384,13 @@ CPackedStore::CPackedStore( char const *pFileBasename, IFileSystem *pFS, bool bO
 				nSize = dirHeader.m_nDirectorySize;
 				m_nDirectoryDataSize = dirHeader.m_nDirectorySize;
 				bNewFileFormat = true;
+				m_DirectoryData.SetCount( nSize );
+				dirFile.MustRead( DirectoryData(), nSize );
 			}
-			else											// its an old file
+			else
 			{
-				nSize = dirFile.Size();
-				dirFile.Seek( 0 );
-				m_nDirectoryDataSize = nSize;
+				Warning( "Can't load malformed vpk \"%s\"\n", pFileBasename );
 			}
-			m_DirectoryData.SetCount( nSize );
-			dirFile.MustRead( DirectoryData(), nSize );
 			// now, if we are opening for write, read the entire contents of the embedded data chunk in the dir into ram
 			if ( bOpenForWrite && bNewFileFormat )
 			{

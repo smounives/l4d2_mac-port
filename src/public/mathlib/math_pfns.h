@@ -13,7 +13,10 @@
 
 #if !defined( _X360 )
 
+#if defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 )
 #include <xmmintrin.h>
+#endif
+#include <math.h>
 
 // These globals are initialized by mathlib and redirected based on available fpu features
 
@@ -21,15 +24,23 @@
 // and sometimes the compiler simply refuses to inline them for some reason
 FORCEINLINE float FastSqrt( float x )
 {
+#if defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 )
 	__m128 root = _mm_sqrt_ss( _mm_load_ss( &x ) );
 	return *( reinterpret_cast<float *>( &root ) );
+#else
+	return sqrtf( x );
+#endif
 }
 
 FORCEINLINE float FastRSqrtFast( float x )
 {
+#if defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 )
 	// use intrinsics
 	__m128 rroot = _mm_rsqrt_ss( _mm_load_ss( &x ) );
 	return *( reinterpret_cast<float *>( &rroot ) );
+#else
+	return 1.0f / sqrtf( x );
+#endif
 }
 // Single iteration NewtonRaphson reciprocal square root:
 // 0.5 * rsqrtps * (3 - x * rsqrtps(x) * rsqrtps(x)) 	

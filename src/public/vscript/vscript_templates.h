@@ -8,6 +8,8 @@
 #define VSCRIPT_TEMPLATES_H
 
 #include "tier0/basetypes.h"
+#include <stddef.h>
+#include <stdint.h>
 
 #if defined( _WIN32 )
 #pragma once
@@ -199,39 +201,49 @@ inline void *ScriptConvertFuncPtrToVoid( FUNCPTR_TYPE pFunc )
 		AssertMsg( 0, "Function pointer must be from primary vtable" );
 	}
 #endif
-#elif defined( GNUC )
-	else if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) + sizeof( int ) ) )
+#elif defined( GNUC ) || defined( POSIX )
+	else if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) + sizeof( ptrdiff_t ) ) )
 	{
 		struct GnuMFP
 		{
 			union
 			{
-				void *funcadr;		// If vtable_index_2 is even, then this is the function pointer.
-				int vtable_index_2;	// If vtable_index_2 is odd, then this = vindex*2+1.
+				uintptr_t funcadr;		// ARM64: even vtable byte offset or function address; x86/x64: even fn ptr / odd (vindex*2+1).
+				ptrdiff_t vtable_index_2;
 			};
-			int delta;
+			ptrdiff_t delta;
 		};
 
-		GnuMFP *p = (GnuMFP*)&pFunc;
+		union FuncPtrConvertMI
+		{
+			GnuMFP mfp;
+			FUNCPTR_TYPE pFunc;
+		};
 
-		if ( p->vtable_index_2 & 1 )
+		FuncPtrConvertMI convert;
+		convert.pFunc = pFunc;
+
+#if defined( __aarch64__ ) || defined( __arm64__ )
+		if ( ( convert.mfp.delta >> 1 ) != 0 )
+		{
+			AssertMsg( 0, "Function pointer must be from primary vtable" );
+		}
+		return (void *)( convert.mfp.funcadr | (uintptr_t)( convert.mfp.delta & 1 ) );
+#else
+		if ( convert.mfp.vtable_index_2 & 1 )
 		{
 #ifdef DBGFLAG_ASSERT
-			char **delta = (char**)p->delta;
+			char **delta = (char**)convert.mfp.delta;
 			if ( delta )
 			{
-				// If delta is not NULL, then we need to do something like this:
-				//   char *pCur = *delta + (p->vtable_index_2+1)/2;
-				//   return (void*)( pCur + 4 );
-				// Can't do this without more than void* space to store things though, so assert and die.
-
 				AssertMsg( 0, "Function pointer must be from primary vtable" );
 				DebuggerBreak();
 			}
 #endif // DBGFLAG_ASSERT
 		}
 
-		return p->funcadr;
+		return (void *)convert.mfp.funcadr;
+#endif
 	}
 #else
 #error "Need to implement code to crack non-offset member function pointer case"
@@ -400,18 +412,18 @@ inline FUNCPTR_TYPE ScriptConvertFuncPtrFromVoid( void *p )
 		return convert.pFunc;
 	}
 #endif
-#elif defined( POSIX )
-	else if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) + sizeof( int ) ) )
-	{	
+#elif defined( POSIX ) || defined( GNUC )
+	else if ( ( sizeof( FUNCPTR_TYPE ) == sizeof( void * ) + sizeof( ptrdiff_t ) ) )
+	{
 		struct GnuUnknownMFP
 		{
 			union
 			{
-				void *funcadr;			// If vtable_index_2 is even, then this is the function pointer.
-				int vtable_index_2;		// If vtable_index_2 is odd, then this = vindex*2+1.
+				uintptr_t funcadr;
+				ptrdiff_t vtable_index_2;
 			};
-			int delta;
-		}; 
+			ptrdiff_t delta;
+		};
 
 		union FuncPtrConvertMI
 		{
@@ -420,9 +432,13 @@ inline FUNCPTR_TYPE ScriptConvertFuncPtrFromVoid( void *p )
 		};
 
 		FuncPtrConvertMI convert;
-
-		convert.mfp.funcadr = p;
+#if defined( __aarch64__ ) || defined( __arm64__ )
+		convert.mfp.funcadr = (uintptr_t)p & ~(uintptr_t)1;
+		convert.mfp.delta = (ptrdiff_t)( (uintptr_t)p & 1 );
+#else
+		convert.mfp.funcadr = (uintptr_t)p;
 		convert.mfp.delta = 0;
+#endif
 		return convert.pFunc;
 	}
 #else

@@ -13,8 +13,17 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
-#define CRC32_INIT_VALUE 0xFFFFFFFFUL
-#define CRC32_XOR_VALUE  0xFFFFFFFFUL
+#define CRC32_INIT_VALUE 0xFFFFFFFFU
+#define CRC32_XOR_VALUE  0xFFFFFFFFU
+
+static_assert( sizeof( CRC32_t ) == 4, "CRC32_t must be 32-bit" );
+
+static FORCEINLINE CRC32_t ReadCRC32LittleLongUnaligned( const unsigned char *pb )
+{
+	uint32 val;
+	memcpy( &val, pb, sizeof( val ) );
+	return LittleLong( val );
+}
 
 #define NUM_BYTES 256
 static const CRC32_t pulCRCTable[NUM_BYTES] =
@@ -121,7 +130,7 @@ JustAfew:
         ulCrc  = pulCRCTable[*pb++ ^ (unsigned char)ulCrc] ^ (ulCrc >> 8);
 
     case 4:
-        ulCrc ^= LittleLong( *(CRC32_t *)pb );
+        ulCrc ^= ReadCRC32LittleLongUnaligned( pb );
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
@@ -149,7 +158,7 @@ JustAfew:
     // The low-order two bits of pb and nBuffer in total control the
     // upfront work.
     //
-    nFront = ((unsigned int)pb) & 3;
+    nFront = ((uintptr_t)pb) & 3;
     nBuffer -= nFront;
     switch (nFront)
     {
@@ -164,12 +173,12 @@ JustAfew:
     nMain = nBuffer >> 3;
     while (nMain--)
     {
-        ulCrc ^= LittleLong( *(CRC32_t *)pb );
+        ulCrc ^= ReadCRC32LittleLongUnaligned( pb );
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
-        ulCrc ^= LittleLong( *(CRC32_t *)(pb + 4) );
+        ulCrc ^= ReadCRC32LittleLongUnaligned( pb + 4 );
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);

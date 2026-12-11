@@ -526,6 +526,7 @@ private:
 	int		GetTitleEntry( vgui::VPANEL panel );
 
 	virtual void DrawSetTextureRGBAEx( int id, const unsigned char *rgba, int wide, int tall, ImageFormat format );
+	virtual void DrawSetTextureRGBAEx2( int id, const unsigned char *rgba, int wide, int tall, ImageFormat imageFormat, bool bFiltering );
 
 	struct ScreenOverride_t
 	{
@@ -561,7 +562,7 @@ private:
 
 	CUtlRBTree< ContextAbsPos_t > m_ContextAbsPos;
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 	struct font_entry
 	{
 		void *data;

@@ -11,14 +11,22 @@
 #pragma once
 
 #ifdef OSX
+	#ifndef GL_SILENCE_DEPRECATION
+		#define GL_SILENCE_DEPRECATION
+	#endif
 	#include <OpenGL/OpenGL.h>
 	#include <OpenGL/gl.h>
 	#include <OpenGL/glext.h>
 	#include <OpenGL/CGLTypes.h>
 	#include <OpenGL/CGLRenderers.h>
 	#include <OpenGL/CGLCurrent.h>
-	#include <OpenGL/CGLProfiler.h>
-	#include <ApplicationServices/ApplicationServices.h>
+	#if !defined(__aarch64__) && !defined(__arm64__) && !defined(TOGL_METAL)
+		#include <OpenGL/CGLProfiler.h>
+		#include <ApplicationServices/ApplicationServices.h>
+	#endif
+	#ifndef APIENTRY
+		#define APIENTRY
+	#endif
 #elif defined(DX_TO_GL_ABSTRACTION)
 	#include <GL/gl.h>
 	#include <GL/glext.h>

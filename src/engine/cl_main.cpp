@@ -2004,6 +2004,27 @@ void CL_StartMovie( const char *filename, int flags, int nWidth, int nHeight, fl
 	if ( IsX360() )
 		return;
 
+	if ( !COM_IsValidPath( filename ) )
+	{
+		ConMsg( "StartMovie: invalid path: %s\n", filename );
+		return;
+	}
+	if ( g_pFileSystem->FileExists( filename ) )
+	{
+		ConMsg( "StartMovie: File already exists: %s\n", filename );
+		return;
+	}
+	if ( flags & 4 )
+	{
+		char wavName[MAX_OSPATH];
+		V_snprintf( wavName, sizeof( wavName ), "%s.WAV", filename );
+		if ( g_pFileSystem->FileExists( wavName ) )
+		{
+			ConMsg( "StartMovie: File %s already exists\n", wavName );
+			return;
+		}
+	}
+
 	Assert( g_hCurrentAVI == AVIHANDLE_INVALID );
 
 	// StartMove depends on host_framerate not being 0.
@@ -3352,7 +3373,12 @@ void CL_InitLanguageCvar()
 	}
 	cl_language.SetValue( language );
 #elif defined( POSIX )
-	if ( Steam3Client().SteamApps() )
+	if ( CommandLine()->CheckParm( "-language" ) )
+	{
+		const char *lang = CommandLine()->ParmValue( "-language", "english" );
+		cl_language.SetValue( ( lang && Q_strlen( lang ) ) ? lang : "english" );
+	}
+	else if ( Steam3Client().SteamApps() )
 	{
 		// just follow the language steam wants you to be
 		const char *lang = Steam3Client().SteamApps()->GetCurrentGameLanguage();

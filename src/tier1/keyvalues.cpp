@@ -80,18 +80,23 @@ public:
 		Assert(m_errorIndex>=0);
 	}
 
+	int GetErrorIndex() const { return m_errorIndex; }
+
 	// Allows you to keep the same stack level, but change the name as you parse peers
 	void Reset( int stackLevel, int symName )
 	{
 		Assert( stackLevel >= 0 && stackLevel < m_errorIndex );
-		m_errorStack[stackLevel] = symName;
+		if ( stackLevel >= 0 && stackLevel < MAX_ERROR_STACK )
+		{
+			m_errorStack[stackLevel] = symName;
+		}
 	}
 
 	// Hit an error, report it and the parsing stack for context
 	void ReportError( const char *pError )
 	{
 		Warning( "KeyValues Error: %s in file %s\n", pError, m_pFilename );
-		for ( int i = 0; i < m_maxErrorIndex; i++ )
+		for ( int i = 0; i < MAX_ERROR_STACK && i < m_maxErrorIndex; i++ )
 		{
 			if ( m_errorStack[i] != INVALID_KEY_SYMBOL )
 			{
@@ -2205,6 +2210,11 @@ void KeyValues::RecursiveLoadFromBuffer( char const *resourceName, CUtlBuffer &b
 	CKeyErrorContext errorReport(this);
 	bool wasQuoted;
 	bool wasConditional;
+	if ( g_KeyValuesErrorStack.GetErrorIndex() > 100 )
+	{
+		g_KeyValuesErrorStack.ReportError( "RecursiveLoadFromBuffer:  recursion overflow" );
+		return;
+	}
 	// keep this out of the stack until a key is parsed
 	CKeyErrorContext errorKey( INVALID_KEY_SYMBOL );
 	while ( 1 )
@@ -2442,7 +2452,7 @@ bool KeyValues::WriteAsBinary( CUtlBuffer &buffer )
 			}
 		case TYPE_PTR:
 			{
-				buffer.PutUnsignedInt( (int)dat->m_pValue );
+				buffer.PutUnsignedInt( (uint32)(uintptr_t)dat->m_pValue );
 				break;
 			}
 
@@ -2468,7 +2478,25 @@ bool KeyValues::ReadAsBinary( CUtlBuffer &buffer )
 
 	RemoveEverything(); // remove current content
 	Init();	// reset
-	
+
+	if ( !ReadAsBinaryInternal( buffer, 0 ) )
+	{
+		RemoveEverything();
+		Init();
+		return false;
+	}
+
+	return true;
+}
+
+bool KeyValues::ReadAsBinaryInternal( CUtlBuffer &buffer, int nStackDepth )
+{
+	if ( buffer.IsText() ) // must be a binary buffer
+		return false;
+
+	if ( !buffer.IsValid() || nStackDepth > 100 ) // must be valid, no overflows or excessive nesting
+		return false;
+
 	char		token[KEYVALUES_TOKEN_SIZE];
 	KeyValues	*dat = this;
 	types_t		type = (types_t)buffer.GetUnsignedChar();
@@ -2478,6 +2506,9 @@ bool KeyValues::ReadAsBinary( CUtlBuffer &buffer )
 	{
 		if ( type == TYPE_NUMTYPES )
 			break; // no more peers
+
+		if ( !buffer.IsValid() )
+			return false;
 
 		dat->m_iDataType = type;
 
@@ -2491,7 +2522,8 @@ bool KeyValues::ReadAsBinary( CUtlBuffer &buffer )
 		case TYPE_NONE:
 			{
 				dat->m_pSub = new KeyValues("");
-				dat->m_pSub->ReadAsBinary( buffer );
+				if ( !dat->m_pSub->ReadAsBinaryInternal( buffer, nStackDepth + 1 ) )
+					return false;
 				break;
 			}
 		case TYPE_STRING:
@@ -2508,6 +2540,8 @@ bool KeyValues::ReadAsBinary( CUtlBuffer &buffer )
 		case TYPE_WSTRING:
 			{
 				int nLength = buffer.GetShort();
+				if ( nLength < 0 || ( nLength * 2 ) > buffer.GetBytesRemaining() )
+					return false;
 				
 				dat->m_wsValue = new wchar_t[nLength + 1];
 				
@@ -2547,7 +2581,7 @@ bool KeyValues::ReadAsBinary( CUtlBuffer &buffer )
 			}
 		case TYPE_PTR:
 			{
-				dat->m_pValue = (void*)buffer.GetUnsignedInt();
+				dat->m_pValue = (void*)(uintptr_t)buffer.GetUnsignedInt();
 				break;
 			}
 
@@ -2670,7 +2704,7 @@ bool KeyValues::ReadAsBinaryPooledFormat( CUtlBuffer &buffer, IBaseFileSystem *p
 
 		case TYPE_PTR:
 			{
-				dat->m_pValue = (void*)buffer.GetUnsignedInt();
+				dat->m_pValue = (void*)(uintptr_t)buffer.GetUnsignedInt();
 				break;
 			}
 

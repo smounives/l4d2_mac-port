@@ -104,7 +104,7 @@ extern ConVar voice_modenable;
 
 void DrawClientPaths( void );
 
-ConVar fov_desired( "fov_desired", "90", FCVAR_USERINFO | FCVAR_SS, "Sets the base field-of-view.", true, 75.0, true, 110.0 );
+ConVar fov_desired( "fov_desired", "90", FCVAR_ARCHIVE | FCVAR_USERINFO, "Sets the base field-of-view for non-splitscreen.", true, 75.0, true, 120.0 );
 ConVar voice_spatialize( "voice_spatialize", "0", FCVAR_USERINFO, "Spatializes voice chat", true, 0, true, 1 );
 
 ConVar r_bloomtintexponent( "r_bloomtintexponent", "2.2" );
@@ -479,6 +479,22 @@ static void PerformBloodSplatter( const Vector &pos )
 	enginetrace->FreeTraceListData( pTraceListData );
 }
 
+static void __MsgFunc_SavedConvar( bf_read &msg )
+{
+	if ( !TerrorGameRules() )
+		return;
+
+	char szBuf[2048];
+	if ( !msg.ReadString( szBuf, sizeof( szBuf ) ) )
+		return;
+
+	ConVarRef cv( szBuf );
+	if ( cv.IsValid() && cv.IsFlagSet( FCVAR_REPLICATED ) )
+	{
+		TerrorGameRules()->SaveConvar( cv );
+	}
+}
+
 static void __MsgFunc_WitchBloodSplatter( bf_read &msg )
 {
 	Vector pos;
@@ -553,6 +569,7 @@ void TerrorClientMode::Init( void )
 	HOOK_MESSAGE( WitchBloodSplatter );
 	HOOK_MESSAGE( AllPlayersConnectedGameStarting );
 	HOOK_MESSAGE( DisconnectToLobby );
+	HOOK_MESSAGE( SavedConvar );
 
 	void MusicInit( void );
 	MusicInit();
@@ -564,6 +581,35 @@ void TerrorClientMode::Init( void )
 }
 
 
+static ConVar l4d_delete_temp_files( "l4d_delete_temp_files", "1", FCVAR_ARCHIVE | FCVAR_RELEASE, "Delete custom player sprays and other temp files during shutdown" );
+
+void TerrorClientMode::RemoveFilesInPath( const char *pszPath ) const
+{
+	if ( !pszPath || !filesystem )
+		return;
+
+	CFmtStrN<256> fmtSearch( "%s/*", pszPath );
+	FileFindHandle_t hFind = FILESYSTEM_INVALID_FIND_HANDLE;
+	const char *pszFile = filesystem->FindFirstEx( fmtSearch.Access(), "MOD", &hFind );
+	while ( pszFile )
+	{
+		if ( pszFile[0] != '.' )
+		{
+			CFmtStrN<256> fmtSubPath( "%s/%s", pszPath, pszFile );
+			if ( filesystem->IsDirectory( fmtSubPath.Access(), "MOD" ) )
+			{
+				RemoveFilesInPath( fmtSubPath.Access() );
+			}
+			else
+			{
+				filesystem->RemoveFile( fmtSubPath.Access(), "MOD" );
+			}
+		}
+		pszFile = filesystem->FindNext( hFind );
+	}
+	filesystem->FindClose( hFind );
+}
+
 //--------------------------------------------------------------------------------------------------------
 void TerrorClientMode::Shutdown( void )
 {
@@ -572,6 +618,11 @@ void TerrorClientMode::Shutdown( void )
 	CancelCinematicFlashlightEffect();
 	StopPounceShake();
 	BaseClass::Shutdown();
+	if ( l4d_delete_temp_files.GetBool() )
+	{
+		RemoveFilesInPath( "materials/temp" );
+		RemoveFilesInPath( "download/user_custom" );
+	}
 }
 
 

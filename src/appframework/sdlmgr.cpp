@@ -8,6 +8,10 @@
 #include "inputsystem/buttoncode.h"
 #include "togl/rendermechanism.h"
 
+#if defined( OSX )
+#include <SDL_metal.h>
+#endif
+
 // NOTE: This has to be the last file included! (turned off below, since this is included like a header)
 #include "tier0/memdbgon.h"
 
@@ -229,6 +233,7 @@ public:
 					
 private:
 	void handleKeyInput( const SDL_Event &event );
+	void GetLiveMouseScale( float &scaleX, float &scaleY ) const;
 
 	SDL_GLContext m_GLContext;
 	uint m_nWindowRefCount;
@@ -312,6 +317,11 @@ void* CreateSDLMgr()
 	}
 #elif defined(LINUX)
 	void* CreateLinuxMgr()
+	{
+		return CreateSDLMgr();
+	}
+#elif defined(OSX)
+	void* CreateCCocoaMgr()
 	{
 		return CreateSDLMgr();
 	}
@@ -411,9 +421,13 @@ InitReturnVal_t CSDLMgr::Init()
 
 	if (!SDL_WasInit(SDL_INIT_VIDEO))
 	{
+#if defined( OSX )
+		SDL_SetHint( "SDL_MAC_PRESS_AND_HOLD", "0" );
+#endif
 		if (SDL_Init(SDL_INIT_VIDEO) == -1)
 			Error( "SDL_Init(SDL_INIT_VIDEO) failed: %s", SDL_GetError() );
 
+#if !defined(OSX)
 		//if ( CommandLine()->CheckParm( "-gldebugoutput" ) )
 		if ( CommandLine()->FindParm( "-gl_debug" ) )
 		{
@@ -422,6 +436,7 @@ InitReturnVal_t CSDLMgr::Init()
 
 		if (SDL_GL_LoadLibrary(LIBGL_SONAME) == -1)
 			Error( "SDL_GL_LoadLibrary(NULL) failed: %s", SDL_GetError() );
+#endif
 	}
 
 	fprintf(stderr, "SDL video target is '%s'\n", SDL_GetCurrentVideoDriver());
@@ -533,6 +548,9 @@ void *CSDLMgr::QueryInterface( const char *pInterfaceName )
 #elif defined(LINUX)
 	if ( !Q_stricmp( pInterfaceName, LINUXMGR_INTERFACE_VERSION ) )
 		return this;
+#elif defined(OSX)
+	if ( !Q_stricmp( pInterfaceName, COCOAMGR_INTERFACE_VERSION ) )
+		return this;
 #endif
 	return NULL;
 }
@@ -548,7 +566,9 @@ void CSDLMgr::Shutdown()
 		DestroyGameWindow();
 	}
 
+#if !defined(OSX)
 	SDL_GL_UnloadLibrary();
+#endif
 	SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
@@ -628,16 +648,23 @@ bool CSDLMgr::CreateHiddenGameWindow( const char *pTitle, int width, int height 
 	m_bFullScreen = false;
 	sdl_displayindex_fullscreen.SetValue( -1 );
 
-	// Set up GL context...
-	const int *attrib = m_pixelFormatAttribs;
-	for (int i = 0; i < m_pixelFormatAttribCount; i++, attrib += 2)
-		SDL_GL_SetAttribute((SDL_GLattr) attrib[0], attrib[1]);
-
 	// no window yet? Create one now!
 	m_nWindowRefCount = 1;
 
 	int x = SDL_WINDOWPOS_CENTERED;
 	int y = SDL_WINDOWPOS_CENTERED;
+#if defined( OSX )
+	m_Window = SDL_CreateWindow( pTitle, x, y, width, height, SDL_WINDOW_METAL | SDL_WINDOW_HIDDEN );
+	if (m_Window == NULL)
+		Error( "Failed to create SDL Metal window: %s", SDL_GetError() );
+	m_GLContext = NULL;
+	gGL = GetOpenGLEntryPoints(VoidFnPtrLookup_GlMgr);
+#else
+	// Set up GL context...
+	const int *attrib = m_pixelFormatAttribs;
+	for (int i = 0; i < m_pixelFormatAttribCount; i++, attrib += 2)
+		SDL_GL_SetAttribute((SDL_GLattr) attrib[0], attrib[1]);
+
 	m_Window = SDL_CreateWindow( pTitle, x, y, width, height, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN );
 
 	if (m_Window == NULL)
@@ -713,6 +740,7 @@ bool CSDLMgr::CreateHiddenGameWindow( const char *pTitle, int width, int height 
 	SDL_GL_SwapWindow(m_Window);
 	gGL->glClear(GL_COLOR_BUFFER_BIT);
 	SDL_GL_SwapWindow(m_Window);
+#endif
 
 	m_WindowWidth = width;
 	m_WindowHeight = height;
@@ -736,13 +764,19 @@ PseudoGLContextPtr	CSDLMgr::GetMainContext()
 PseudoGLContextPtr CSDLMgr::CreateExtraContext()
 {
 	SDLAPP_FUNC;
-
+#if defined( OSX )
+	return NULL;
+#else
 	return (PseudoGLContextPtr) SDL_GL_CreateContext(m_Window);
+#endif
 }
 
 void CSDLMgr::DeleteContext( PseudoGLContextPtr hContext )
 {
 	SDLAPP_FUNC;
+#if defined( OSX )
+	(void)hContext;
+#else
 	Assert( (SDL_GLContext)hContext != m_GLContext );
 	
 	// Don't delete the main one.
@@ -754,14 +788,19 @@ void CSDLMgr::DeleteContext( PseudoGLContextPtr hContext )
 		}
 		SDL_GL_DeleteContext((SDL_GLContext) hContext);
 	}
+#endif
 }
 
 bool CSDLMgr::MakeContextCurrent( PseudoGLContextPtr hContext )
 {
 	SDLAPP_FUNC;
-
+#if defined( OSX )
+	(void)hContext;
+	return true;
+#else
 	// We only ever have one GL context on Linux at the moment, so don't spam these calls.
 	return SDL_GL_MakeCurrent(m_Window, (SDL_GLContext)hContext ) == 0;
+#endif
 }
 
 
@@ -856,10 +895,35 @@ bool CSDLMgr::IsDebugEvent( CCocoaEvent& event )
 }
 
 	// Set the mouse cursor position.
+void CSDLMgr::GetLiveMouseScale( float &scaleX, float &scaleY ) const
+{
+	scaleX = m_flMouseXScale;
+	scaleY = m_flMouseYScale;
+	if ( m_Window )
+	{
+		int winW = 0, winH = 0;
+		SDL_GetWindowSize( m_Window, &winW, &winH );
+		int targetW = ( m_renderedWidth > 0 ) ? (int)m_renderedWidth : m_WindowWidth;
+		int targetH = ( m_rendererHeight > 0 ) ? (int)m_rendererHeight : m_WindowHeight;
+		if ( winW > 0 && winH > 0 && targetW > 0 && targetH > 0 )
+		{
+			scaleX = (float)targetW / (float)winW;
+			scaleY = (float)targetH / (float)winH;
+		}
+	}
+}
+
 void CSDLMgr::SetCursorPosition( int x, int y )
 {
 	SDLAPP_FUNC;
 
+	float scaleX = 1.0f, scaleY = 1.0f;
+	GetLiveMouseScale( scaleX, scaleY );
+	if ( scaleX > 0.0f && scaleY > 0.0f )
+	{
+		x = (int)( x / scaleX + 0.5f );
+		y = (int)( y / scaleY + 0.5f );
+	}
 	SDL_WarpMouseInWindow(m_Window, x, y);
 }
 
@@ -913,11 +977,40 @@ void CSDLMgr::OnFrameRendered()
 		m_bSetMouseCursorCalled = false;
 	}
 
+#if defined( OSX )
+	if ( m_Window )
+	{
+		bool bNowFocused = ( SDL_GetWindowFlags( m_Window ) & SDL_WINDOW_INPUT_FOCUS ) != 0;
+		if ( bNowFocused && !m_bHasFocus )
+		{
+			m_bHasFocus = true;
+			CCocoaEvent theEvent;
+			theEvent.m_EventType = CocoaEvent_AppActivate;
+			theEvent.m_ModifierKeyMask = 1;
+			PostEvent( theEvent );
+			if ( m_bCursorVisible )
+				SDL_StartTextInput();
+			else
+				SDL_StopTextInput();
+		}
+	}
+#endif
+
 	if ( m_bSetMouseVisibleCalled )
 	{
 		ConVarRef rawinput( "m_rawinput" );
 
+#if defined( OSX )
+		bool bRawInputCvar = rawinput.IsValid() && rawinput.GetBool();
+#ifdef SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE
+		SDL_SetHint( SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, bRawInputCvar ? "0" : "1" );
+#endif
+		// Always use SDL relative mouse mode when cursor is hidden on macOS
+		// to prevent SDL_WarpMouseInWindow from triggering macOS shake-to-locate.
+		m_bRawInput = !m_bCursorVisible;
+#else
 		m_bRawInput = !m_bCursorVisible && rawinput.IsValid() && rawinput.GetBool();
+#endif
 
 		SDL_bool bWindowGrab = !m_bCursorVisible ? SDL_TRUE : SDL_FALSE;
 		SDL_bool bRelativeMouseMode = bWindowGrab;
@@ -935,6 +1028,13 @@ void CSDLMgr::OnFrameRendered()
 
 		SDL_ShowCursor( m_bCursorVisible ? 1 : 0 );
 
+#if defined( OSX )
+		if ( m_bCursorVisible )
+			SDL_StartTextInput();
+		else
+			SDL_StopTextInput();
+#endif
+
 		// force non-fullscreen windows to the foreground if grabbed, so you can't get your mouse locked to something in the background.
 		if ( bWindowGrab && !m_bFullScreen )
 		{
@@ -948,6 +1048,10 @@ void CSDLMgr::OnFrameRendered()
 void CSDLMgr::ShowPixels( CShowPixelsParams *params )
 {
 	SDLAPP_FUNC;
+#if defined( OSX )
+	(void)params;
+	return;
+#endif
 	
 	tmZone( TELEMETRY_LEVEL0, TMZF_NONE, __FUNCTION__ );
 
@@ -1230,9 +1334,28 @@ void CSDLMgr::SetWindowFullScreen( bool bFullScreen, int nWidth, int nHeight )
 			sdl_displayindex_fullscreen.SetValue( -1 );
 		}
 
+#if defined( OSX )
+		SDL_SetWindowFullscreen( m_Window, bFullScreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0 );
+#else
 		SDL_SetWindowFullscreen( m_Window, ( SDL_bool )bFullScreen );
+#endif
 
 		m_bFullScreen = bFullScreen;
+
+#if defined( OSX )
+		if ( bFullScreen && m_Window )
+		{
+			int winW = 0, winH = 0;
+			SDL_GetWindowSize( m_Window, &winW, &winH );
+			if ( winW > 0 && winH > 0 )
+			{
+				m_nMouseTargetX = winW / 2;
+				m_nMouseTargetY = winH / 2;
+				m_nWarpDelta = Max( winH / 3, 200 );
+			}
+			GetLiveMouseScale( m_flMouseXScale, m_flMouseYScale );
+		}
+#endif
 	}
 }
 
@@ -1263,14 +1386,35 @@ void CSDLMgr::SizeWindow( int width, int tall )
 	m_WindowHeight = tall;
 
 	// Update mouse warp targets (dependent on window size).
+#if defined( OSX )
+	if ( m_bFullScreen )
+	{
+		int winW = width, winH = tall;
+		SDL_GetWindowSize( m_Window, &winW, &winH );
+		if ( winW <= 0 || winH <= 0 ) { winW = width; winH = tall; }
+		m_nMouseTargetX = winW / 2;
+		m_nMouseTargetY = winH / 2;
+		m_nWarpDelta = Max( winH / 3, 200 );
+	}
+	else
+	{
+		m_nMouseTargetX = m_WindowWidth / 2;
+		m_nMouseTargetY = m_WindowHeight / 2;
+		m_nWarpDelta = Max( m_WindowHeight / 3, 200 );
+		SDL_SetWindowSize( m_Window, width, tall );
+	}
+#else
 	m_nMouseTargetX = m_WindowWidth / 2;
 	m_nMouseTargetY = m_WindowHeight / 2;
 	m_nWarpDelta = Max( m_WindowHeight / 3, 200 );
 
 	SDL_SetWindowSize( m_Window, width, tall );
+#endif
 
+#if !defined( OSX )
 	gGL->glViewport(0, 0, (GLsizei) width, (GLsizei) tall);
 	gGL->glScissor( 0,0, (GLsizei) width, (GLsizei) tall );
+#endif
 
 	// If the Window hasn't been shown yet, show it now.
 	if ( !m_WindowShownAndRaised )
@@ -1283,6 +1427,23 @@ void CSDLMgr::SizeWindow( int width, int tall )
 	else
 	{
 		SDL_RaiseWindow( m_Window );
+	}
+
+	// Keep the reported render size in sync with the requested render resolution.
+	if ( width > 0 && tall > 0 )
+	{
+		m_renderedWidth = (uint)width;
+		m_rendererHeight = (uint)tall;
+	}
+	else
+	{
+		int nDrawW = 0, nDrawH = 0;
+		SDL_Metal_GetDrawableSize( m_Window, &nDrawW, &nDrawH );
+		if ( nDrawW > 0 && nDrawH > 0 )
+		{
+			m_renderedWidth = (uint)nDrawW;
+			m_rendererHeight = (uint)nDrawH;
+		}
 	}
 }
 
@@ -1445,10 +1606,12 @@ void CSDLMgr::PumpWindowsMessageLoop()
 					m_bExpectSyntheticMouseMotion = true;
 				}
 
+				float scaleX = m_flMouseXScale, scaleY = m_flMouseYScale;
+				GetLiveMouseScale( scaleX, scaleY );
 				CCocoaEvent theEvent;
 				theEvent.m_EventType = CocoaEvent_MouseMove;
-				theEvent.m_MousePos[0] = event.motion.x * m_flMouseXScale;
-				theEvent.m_MousePos[1] = event.motion.y * m_flMouseYScale;
+				theEvent.m_MousePos[0] = (int)( event.motion.x * scaleX + 0.5f );
+				theEvent.m_MousePos[1] = (int)( event.motion.y * scaleY + 0.5f );
 				theEvent.m_MouseButtonFlags = m_mouseButtons;
 				PostEvent( theEvent );
 				break;
@@ -1521,10 +1684,12 @@ void CSDLMgr::PumpWindowsMessageLoop()
 					}
 				}
 
+				float scaleX = m_flMouseXScale, scaleY = m_flMouseYScale;
+				GetLiveMouseScale( scaleX, scaleY );
 				CCocoaEvent theEvent;
 				theEvent.m_EventType = (bPressed) ? CocoaEvent_MouseButtonDown : CocoaEvent_MouseButtonUp;
-				theEvent.m_MousePos[0] = event.button.x * m_flMouseXScale;
-				theEvent.m_MousePos[1] = event.button.y * m_flMouseYScale;
+				theEvent.m_MousePos[0] = (int)( event.button.x * scaleX + 0.5f );
+				theEvent.m_MousePos[1] = (int)( event.button.y * scaleY + 0.5f );
 				theEvent.m_MouseButtonFlags = m_mouseButtons;
 				theEvent.m_nMouseClickCount = bDoublePress ? 2 : 1;
 				theEvent.m_MouseButton = cocoaButton;
@@ -1550,6 +1715,23 @@ void CSDLMgr::PumpWindowsMessageLoop()
 			case SDL_WINDOWEVENT:
 				switch (event.window.event)
 				{
+					case SDL_WINDOWEVENT_SIZE_CHANGED:
+					case SDL_WINDOWEVENT_RESIZED:
+					{
+						if ( m_Window )
+						{
+							int winW = 0, winH = 0;
+							SDL_GetWindowSize( m_Window, &winW, &winH );
+							if ( winW > 0 && winH > 0 )
+							{
+								m_nMouseTargetX = winW / 2;
+								m_nMouseTargetY = winH / 2;
+								m_nWarpDelta = Max( winH / 3, 200 );
+							}
+							GetLiveMouseScale( m_flMouseXScale, m_flMouseYScale );
+						}
+						break;
+					}
 					case SDL_WINDOWEVENT_EXPOSED:
 					{
 						/*if ( ev.xexpose.count > 0 )
@@ -1668,6 +1850,7 @@ void CSDLMgr::DecWindowRefCount()
 
 	if ( !m_nWindowRefCount )
 	{
+#if !defined( OSX )
 		if ( m_Window )
 		{
 			SDL_GL_MakeCurrent( m_Window, m_GLContext );
@@ -1680,7 +1863,7 @@ void CSDLMgr::DecWindowRefCount()
 		m_readFBO = 0;
 								
 		SDL_GL_DeleteContext( m_GLContext );
-		
+#endif
 		// Clear the GL entrypoint pointers, ensuring we crash if someone tries to call GL after we delete the context.
 		ClearOpenGLEntryPoints();
 
@@ -1773,6 +1956,23 @@ void CSDLMgr::RenderedSize( uint &width, uint &height, bool set )
 	}
 	else
 	{
+		// Nothing notifies the launcher manager of the render size on the Metal path,
+		// so latch it from the live drawable size the first time it is queried.
+		if ( ( m_renderedWidth == 0 || m_rendererHeight == 0 ) && m_Window )
+		{
+			int nDrawW = 0, nDrawH = 0;
+			SDL_Metal_GetDrawableSize( m_Window, &nDrawW, &nDrawH );
+			if ( nDrawW <= 0 || nDrawH <= 0 )
+			{
+				SDL_GetWindowSize( m_Window, &nDrawW, &nDrawH );
+			}
+			if ( nDrawW > 0 && nDrawH > 0 )
+			{
+				m_renderedWidth = (uint)nDrawW;
+				m_rendererHeight = (uint)nDrawH;
+			}
+		}
+
 		width = m_renderedWidth;
 		height = m_rendererHeight;
 	}
@@ -2022,8 +2222,8 @@ void	GLMDisplayInfo::Dump( int which )
 {
 	SDLAPP_FUNC;
 
-	GLMPRINTF(("\n         #%d: GLMDisplayInfo @ %08x, pixwidth=%d  pixheight=%d",
-			   which, (int)this,  m_info.m_displayPixelWidth,  m_info.m_displayPixelHeight ));
+	GLMPRINTF(("\n         #%d: GLMDisplayInfo @ %p, pixwidth=%d  pixheight=%d",
+			   which, this,  m_info.m_displayPixelWidth,  m_info.m_displayPixelHeight ));
 
 	FOR_EACH_VEC( *m_modes, i )
 	{
@@ -2092,9 +2292,13 @@ void GLMRendererInfo::Init( GLMRendererInfoFields *info )
 	m_info.m_hasOcclusionQuery = gGL->m_bHave_GL_ARB_occlusion_query;
 	m_info.m_hasFramebufferBlit = gGL->m_bHave_GL_EXT_framebuffer_blit || gGL->m_bHave_GL_ARB_framebuffer_object;
 
+#if defined( OSX )
+	m_info.m_maxAniso = 16;
+#else
 	GLint nMaxAniso = 0;
 	gGL->glGetIntegerv( GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &nMaxAniso );
 	m_info.m_maxAniso = clamp<int>( nMaxAniso, 0, 16 );
+#endif
 	
 	// We don't currently used bindable uniforms, but I've been experimenting with them so I might as well check this in just in case they turn out to be useful.
 	m_info.m_hasBindableUniforms = gGL->m_bHave_GL_EXT_bindable_uniform;
@@ -2103,6 +2307,7 @@ void GLMRendererInfo::Init( GLMRendererInfoFields *info )
 	m_info.m_maxFragmentBindableUniforms = 0;
 	m_info.m_maxBindableUniformSize = 0;
 	
+#if !defined( OSX )
 	if (m_info.m_hasBindableUniforms)
 	{
 		gGL->glGetIntegerv(GL_MAX_VERTEX_BINDABLE_UNIFORMS_EXT, &m_info.m_maxVertexBindableUniforms);
@@ -2113,6 +2318,7 @@ void GLMRendererInfo::Init( GLMRendererInfoFields *info )
 			m_info.m_hasBindableUniforms = false;
 		}
 	}
+#endif
 		
 	m_info.m_hasUniformBuffers =  gGL->m_bHave_GL_ARB_uniform_buffer;
 	m_info.m_hasPerfPackage1 = true;  // this flag is Mac-specific. We do slower things if you don't have Mac OS X 10.x.y or later. Linux always does the fast path!
@@ -2325,9 +2531,14 @@ void GLMDisplayDB::PopulateRenderers( void )
 	fields.m_sampleAlpha = (uint)32;
 */
 
+#if defined( OSX )
+	GLint nMaxMultiSamples = 8;
+	fields.m_maxSamples = 8;
+#else
 	GLint nMaxMultiSamples = 0;
 	gGL->glGetIntegerv( GL_MAX_SAMPLES_EXT, &nMaxMultiSamples );
 	fields.m_maxSamples = clamp<int>( nMaxMultiSamples, 0, 8 );
+#endif
 	DebugPrintf( "GL_MAX_SAMPLES_EXT: %i\n", nMaxMultiSamples );
 
 	// We only have one GLMRendererInfo on Linux, unlike Mac OS X. Whatever libGL.so wants to do, we go with it.

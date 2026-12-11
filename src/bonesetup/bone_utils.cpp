@@ -538,8 +538,8 @@ void SlerpBones(
 #endif
 
 	// Test for 16-byte alignment, and if present, use the speedy SIMD version.
-	if ( (reinterpret_cast<unsigned int>(q1) & 0x0F) == 0 && 
-		 (reinterpret_cast<unsigned int>(q2) & 0x0F) == 0 )
+	if ( (reinterpret_cast<uintptr_t>(q1) & 0x0F) == 0 && 
+		 (reinterpret_cast<uintptr_t>(q2) & 0x0F) == 0 )
 	{
 		// Msg("Aligned\n");
 		if ( cl_simdbones.GetBool() 
@@ -1529,7 +1529,7 @@ void BlendBones(
 	float s,
 	int boneMask )
 {
-	AlwaysAssert(0 == ((uint(q1)|uint(pos1)|uint(q2)|uint(pos2)) & 0xF));
+	AlwaysAssert(0 == ((uintptr_t(q1)|uintptr_t(pos1)|uintptr_t(q2)|uintptr_t(pos2)) & 0xF));
 	BONE_PROFILE_FUNC(); // in: x360: up to 1.67 ms
 	int			i, j;
 	Quaternion		q3;

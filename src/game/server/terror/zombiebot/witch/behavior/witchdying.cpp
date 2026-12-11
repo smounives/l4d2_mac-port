@@ -81,39 +81,11 @@ bool WitchDying::TryToStartDeathThroes( Infected *me )
 //----------------------------------------------------------------------------------------------
 ZombieActionResult WitchDying::OnStart( Infected *me, ZombieAction *priorAction )
 {
-	bool bOneShotKill = false;
-
 	// Some things take a living infected directly to WitchDying (infected headshots, witch grenade damage etc).
 	// We still need an Event_Killed(), so death notices etc work.
 	if ( me->m_lifeState == LIFE_ALIVE )
 	{
 		me->Event_Killed( m_info );
-	}
-
-	// Tell everybody that we were killed
-	ZombieDeath deathNotice( me, ZOMBIE_WITCH );
-	ForEachPlayer( deathNotice );
-
-	// 
-	// Determine whether the Witch was killed in one shot
-	//
-	const Witch *pWitch = dynamic_cast<Witch *>( me );
-
-	// If the killing attacker was the only attacker and the time between first attack and killing attack is less than 50 ms, then she was killed in one shot.
-	const float fFirstDamageTime = pWitch->GetFirstDamageTime();
-	if ( pWitch && ( pWitch->GetAttackerList().Find( m_iAttackerUserID ) > -1 ) && ( 1 == pWitch->GetAttackerList().Count() ) && ( gpGlobals->curtime < ( 0.100f + fFirstDamageTime ) ) )
-	{
-		bOneShotKill = true;
-	}
-
-	// Dispatch a "witch_killed" event
-	IGameEvent *event = gameeventmanager->CreateEvent( "witch_killed" );
-	if ( event )
-	{
-		event->SetInt( "userid", m_iAttackerUserID );
-		event->SetInt( "witchid", me->entindex() );
-		event->SetBool( "oneshot", bOneShotKill );
-		gameeventmanager->FireEvent( event );
 	}
 
 	if ( !TryToStartDeathThroes( me ) ) 

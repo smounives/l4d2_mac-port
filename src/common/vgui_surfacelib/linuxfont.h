@@ -145,6 +145,10 @@ private:
 
 	bool m_faceValid;
 	FT_Face m_face;
+#ifdef OSX
+	FT_Face m_cjkFallbackFace;
+	FT_Face ResolveFaceForChar( wchar_t ch );
+#endif
 
 	struct font_name_entry
 	{

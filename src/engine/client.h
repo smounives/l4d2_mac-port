@@ -77,9 +77,9 @@ public: // CBaseClientState overrides:
 	bool SetSignonState ( int state, int count, NET_SignonState *msg );
 	void PacketStart(int incoming_sequence, int outgoing_acknowledged);
 	void PacketEnd( void );
-	void FileReceived( const char *fileName, unsigned int transferID );
-	void FileRequested(const char *fileName, unsigned int transferID );
-	void FileDenied(const char *fileName, unsigned int transferID );
+	void FileReceived( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile = false );
+	void FileRequested( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile = false );
+	void FileDenied( const char *fileName, unsigned int transferID, bool bIsReplayDemoFile = false );
 	void ConnectionCrashed( const char * reason );
 	void ConnectionClosing( const char * reason );
 	const char *GetCDKeyHash( void );

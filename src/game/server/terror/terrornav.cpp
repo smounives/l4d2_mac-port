@@ -130,9 +130,9 @@ public:
 
 	unsigned int operator()( const TerrorNavVisPair_t &item ) const
 	{
-		COMPILE_TIME_ASSERT( sizeof(TerrorNavArea *) == 4 );
-		int key[2] = { (int)item.pAreas[0] + item.pAreas[1]->GetID(), (int)item.pAreas[1] + item.pAreas[0]->GetID() };
-		return Hash8( key );	
+		COMPILE_TIME_ASSERT( sizeof(TerrorNavArea *) == sizeof(intp) );
+		intp key[2] = { (intp)item.pAreas[0] + item.pAreas[1]->GetID(), (intp)item.pAreas[1] + item.pAreas[0]->GetID() };
+		return HashBlock( key, sizeof(key) );	
 	}
 };
 
@@ -140,8 +140,326 @@ CUtlHash<TerrorNavVisPair_t, CVisPairHashFuncs, CVisPairHashFuncs> *g_pTerrorNav
 
 
 //--------------------------------------------------------------------------------------------------------
+BEGIN_ENT_SCRIPTDESC_ROOT( TerrorNavArea, "Nav area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetID, "GetID", "Get area ID." )
+	DEFINE_SCRIPTFUNC( GetAttributes, "Get attribute bits" )
+	DEFINE_SCRIPTFUNC( SetAttributes, "Set attribute bits" )
+	DEFINE_SCRIPTFUNC( HasAttributes, "Has attribute bits" )
+	DEFINE_SCRIPTFUNC( RemoveAttributes, "Remove attribute bits" )
+	DEFINE_SCRIPTFUNC( GetCenter, "Get center origin of area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetCorner, "GetCorner", "Get corner origin of area" )
+	DEFINE_SCRIPTFUNC( FindRandomSpot, "Get random spot in area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptConnectToArea, "ConnectTo", "( area, dir ) - Connect this area to given area in given direction" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptDisconnectArea, "Disconnect", "( area ) - Disconnect this area from given area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsConnectedArea, "IsConnected", "( area, dir ) - Return true if given area is connected in given direction" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptConnectToLadder, "ConnectToLadder", "( ladder ) - Connect this area to given ladder" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptDisconnectLadder, "DisconnectLadder", "( ladder ) - Disconnect this area from given ladder" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsConnectedLadder, "IsConnectedLadder", "( ladder, dir ) - Return true if given ladder is connected in given direction" )
+	DEFINE_SCRIPTFUNC( IsDamaging, "Return true if continuous damage (ie: fire) is in this area" )
+	DEFINE_SCRIPTFUNC( MarkAsDamaging, "( duration ) - Mark this area is damaging for the next 'duration' seconds" )
+	DEFINE_SCRIPTFUNC( IsBlocked, "( teamID, ignoreNavBlockers ) - Return true if this area is blocked" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptMarkAsBlocked, "MarkAsBlocked", "( teamID ) - Mark this area as blocked for the given team" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetAdjacentCount, "GetAdjacentCount", "( dir ) - Get the number of adjacent areas in the given direction" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetAdjacentAreas, "GetAdjacentAreas", "( dir, table ) - Fills a passed in table of all adjacent areas in the given direction" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetAdjacentArea, "GetAdjacentArea", "( dir, i ) - Return the i'th adjacent area in the given direction" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetRandomAdjacentArea, "GetRandomAdjacentArea", "( dir ) - Return a random adjacent area in the given direction" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetIncomingConnections, "GetIncomingConnections", "( dir, table ) - Fills a passed in table of areas connected TO this area by a ONE-WAY link" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptAddIncomingConnection, "AddIncomingConnection", "( source, dir ) - Add areas that connect TO this area by a ONE-WAY link" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetPlaceName, "GetPlaceName", "Returns place name" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptSetPlaceName, "SetPlaceName", "( name ) - Sets place name" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptComputeDirection, "ComputeDirection", "( point ) - Return direction from this area to the given point" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetLadders, "GetLadders", "( dir, table ) - Fills a passed in table of all ladders in the given direction" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetPlayerCount, "GetPlayerCount", "( teamID ) - Return number of players of given team currently within this area (team of zero means any/all)" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsOverlapping, "IsOverlapping", "( area ) - Return true if 'area' overlaps our 2D extents" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsOverlappingOrigin, "IsOverlappingOrigin", "( pos, tolerance ) - Return true if 'pos' is within 2D extents of area." )
+	DEFINE_SCRIPTFUNC( IsPotentiallyVisibleToTeam, "( team ) - Return true if any portion of this area is visible to anyone on the given team" )
+	DEFINE_SCRIPTFUNC( IsCompletelyVisibleToTeam, "( team ) - Return true if given area is completely visible from somewhere in this area by someone on the team" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsEdge, "IsEdge", "( dir ) - Return true if there are no bi-directional links on the given side" )
+	DEFINE_SCRIPTFUNC( HasAvoidanceObstacle, "( maxheight ) - Returns true if there's a large, immobile object obstructing this area" )
+	DEFINE_SCRIPTFUNC( MarkObstacleToAvoid, "( height ) - Marks the obstructed status of the nav area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptContains, "Contains", "( area ) - Return true if other area is on or above this area, but no others" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptContainsOrigin, "ContainsOrigin", "( point ) - Return true if given point is on or above this area, but no others" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetParent, "GetParent", "Returns the area just prior to this one in the search path" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetParentHow, "GetParentHow", "Returns how we get from parent to us" )
+	DEFINE_SCRIPTFUNC_NAMED( DrawFilled, "DebugDrawFilled", "Draw area as a filled rect of the given color" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptUnblockArea, "UnblockArea", "Unblocks this area" )
+	DEFINE_SCRIPTFUNC( IsRoughlySquare, "Return true if this area is approximately square" )
+	DEFINE_SCRIPTFUNC( IsFlat, "Return true if this area is approximately flat" )
+	DEFINE_SCRIPTFUNC( IsDegenerate, "Return true if this area is badly formed" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsVisible, "IsVisible", "( point ) - Return true if area is visible from the given eyepoint" )
+	DEFINE_SCRIPTFUNC( GetSizeX, "Return the area size along the X axis" )
+	DEFINE_SCRIPTFUNC( GetSizeY, "Return the area size along the Y axis" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetZ, "GetZ", "( pos ) - Return Z of area at (x,y) of 'pos'" )
+	DEFINE_SCRIPTFUNC( GetDistanceSquaredToPoint, "( pos ) - Return shortest distance between point and this area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetSpawnAttributes, "GetSpawnAttributes", "Get spawn attribute bits" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptHasSpawnAttributes, "HasSpawnAttributes", "( attributes ) - Has spawn attribute bits" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptSetSpawnAttributes, "SetSpawnAttributes", "( attributes ) - Set spawn attribute bits" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptRemoveSpawnAttributes, "RemoveSpawnAttributes", "( attributes ) - Remove spawn attribute bits" )
+	DEFINE_SCRIPTFUNC( IsUnderwater, "Return true if area is underwater" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsCoplanar, "IsCoplanar", "( area ) - Return true if this area and given area are approximately co-planar" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptRemoveOrthogonalConnections, "RemoveOrthogonalConnections", "( dir ) - Removes all connections in directions to left and right of specified direction" )
+	DEFINE_SCRIPTFUNC( GetAvoidanceObstacleHeight, "Returns the maximum height of the obstruction above the ground" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetElevator, "GetElevator", "Returns the elevator if in an elevator's path" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetElevatorAreas, "GetElevatorAreas", "( table ) - Fills table with a collection of areas reachable via elevator from this area" )
+	DEFINE_SCRIPTFUNC( IsSpawningAllowed, "Returns true if spawning is allowed" )
+	DEFINE_SCRIPTFUNC( MarkAreaNotCleared, "Mark this area as not cleared" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetDoor, "GetDoor", "Returns the door entity above the area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsCleared, "IsCleared", "( player ) - Returns true if this area has been cleared for the player" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptMarkAreaCleared, "MarkAreaCleared", "( player ) - Mark this area as cleared for the player" )
+	DEFINE_SCRIPTFUNC( GetTimeSinceCleared, "Returns the time since the area was cleared" )
+	DEFINE_SCRIPTFUNC( IsBottleneck, "Returns true if area is a bottleneck" )
+	DEFINE_SCRIPTFUNC( IsValidForWanderingPopulation, "Returns true if area is valid for wandering population" )
+END_SCRIPTDESC();
+
+HSCRIPT TerrorNavArea::GetScriptInstance( void )
+{
+	if ( !m_hScriptInstance && g_pScriptVM )
+	{
+		m_hScriptInstance = g_pScriptVM->RegisterInstance( GetScriptDesc(), this );
+	}
+	return m_hScriptInstance;
+}
+
+void TerrorNavArea::ScriptConnectToArea( HSCRIPT hArea, int dir )
+{
+	TerrorNavArea *pArea = ToNavArea( hArea );
+	if ( !pArea || dir > WEST )
+		return;
+
+	if ( dir == -1 )
+	{
+		Vector center;
+		float halfWidth;
+		NavDirType autoDir = ComputeLargestPortal( pArea, &center, &halfWidth );
+		if ( autoDir != NUM_DIRECTIONS )
+		{
+			ConnectTo( pArea, autoDir );
+		}
+	}
+	else
+	{
+		ConnectTo( pArea, (NavDirType)dir );
+	}
+}
+
+void TerrorNavArea::ScriptDisconnectArea( HSCRIPT hArea )
+{
+	TerrorNavArea *pArea = ToNavArea( hArea );
+	if ( pArea )
+	{
+		Disconnect( pArea );
+	}
+}
+
+bool TerrorNavArea::ScriptIsConnectedArea( HSCRIPT hArea, int dir ) const
+{
+	TerrorNavArea *pArea = ToNavArea( hArea );
+	return pArea ? IsConnected( pArea, (NavDirType)dir ) : false;
+}
+
+void TerrorNavArea::ScriptConnectToLadder( HSCRIPT hLadder )
+{
+	CNavLadder *pLadder = ToNavLadder( hLadder );
+	if ( pLadder )
+	{
+		ConnectTo( pLadder );
+	}
+}
+
+void TerrorNavArea::ScriptDisconnectLadder( HSCRIPT hLadder )
+{
+	CNavLadder *pLadder = ToNavLadder( hLadder );
+	if ( pLadder )
+	{
+		Disconnect( pLadder );
+	}
+}
+
+bool TerrorNavArea::ScriptIsConnectedLadder( HSCRIPT hLadder, int dir ) const
+{
+	CNavLadder *pLadder = ToNavLadder( hLadder );
+	return pLadder ? IsConnected( pLadder, (CNavLadder::LadderDirectionType)dir ) : false;
+}
+
+void TerrorNavArea::ScriptMarkAsBlocked( int teamID )
+{
+	MarkAsBlocked( teamID, NULL );
+}
+
+int TerrorNavArea::ScriptGetAdjacentCount( int dir ) const
+{
+	if ( dir < NORTH || dir >= NUM_DIRECTIONS )
+		return 0;
+	return GetAdjacentCount( (NavDirType)dir );
+}
+
+void TerrorNavArea::ScriptGetAdjacentAreas( int dir, HSCRIPT hTable ) const
+{
+	if ( !hTable || !g_pScriptVM || dir < NORTH || dir >= NUM_DIRECTIONS )
+		return;
+	const NavConnectVector *adj = GetAdjacentAreas( (NavDirType)dir );
+	for ( int i = 0; i < adj->Count(); ++i )
+	{
+		TerrorNavArea *pArea = (TerrorNavArea *)( (*adj)[i].area );
+		if ( pArea )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "area%i", i ), pArea->GetScriptInstance() );
+		}
+	}
+}
+
+HSCRIPT TerrorNavArea::ScriptGetAdjacentArea( int dir, int i ) const
+{
+	if ( dir < NORTH || dir >= NUM_DIRECTIONS )
+		return NULL;
+	TerrorNavArea *pArea = (TerrorNavArea *)GetAdjacentArea( (NavDirType)dir, i );
+	return pArea ? pArea->GetScriptInstance() : NULL;
+}
+
+HSCRIPT TerrorNavArea::ScriptGetRandomAdjacentArea( int dir ) const
+{
+	if ( dir < NORTH || dir >= NUM_DIRECTIONS )
+		return NULL;
+	TerrorNavArea *pArea = (TerrorNavArea *)GetRandomAdjacentArea( (NavDirType)dir );
+	return pArea ? pArea->GetScriptInstance() : NULL;
+}
+
+void TerrorNavArea::ScriptGetIncomingConnections( int dir, HSCRIPT hTable ) const
+{
+	if ( !hTable || !g_pScriptVM || dir < NORTH || dir >= NUM_DIRECTIONS )
+		return;
+	const NavConnectVector *inc = GetIncomingConnections( (NavDirType)dir );
+	for ( int i = 0; i < inc->Count(); ++i )
+	{
+		TerrorNavArea *pArea = (TerrorNavArea *)( (*inc)[i].area );
+		if ( pArea )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "area%i", i ), pArea->GetScriptInstance() );
+		}
+	}
+}
+
+void TerrorNavArea::ScriptAddIncomingConnection( HSCRIPT hSource, int incomingEdgeDir )
+{
+	TerrorNavArea *pSource = ToNavArea( hSource );
+	if ( pSource && incomingEdgeDir >= NORTH && incomingEdgeDir < NUM_DIRECTIONS )
+	{
+		AddIncomingConnection( pSource, (NavDirType)incomingEdgeDir );
+	}
+}
+
+const char *TerrorNavArea::ScriptGetPlaceName( void ) const
+{
+	return TheNavMesh->PlaceToName( GetPlace() );
+}
+
+void TerrorNavArea::ScriptSetPlaceName( const char *pszName )
+{
+	if ( !pszName )
+	{
+		SetPlace( UNDEFINED_PLACE );
+		return;
+	}
+	Place p = TheNavMesh->PartialNameToPlace( pszName );
+	if ( p != UNDEFINED_PLACE )
+	{
+		SetPlace( p );
+	}
+}
+
+int TerrorNavArea::ScriptComputeDirection( const Vector &pos ) const
+{
+	Vector v = pos;
+	return (int)ComputeDirection( &v );
+}
+
+void TerrorNavArea::ScriptGetLadders( int dir, HSCRIPT hTable ) const
+{
+	if ( !hTable || !g_pScriptVM || dir < 0 || dir >= CNavLadder::NUM_LADDER_DIRECTIONS )
+		return;
+	const NavLadderConnectVector *ladders = GetLadders( (CNavLadder::LadderDirectionType)dir );
+	for ( int i = 0; i < ladders->Count(); ++i )
+	{
+		CNavLadder *pLadder = (*ladders)[i].ladder;
+		if ( pLadder )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "ladder%i", i ), pLadder->GetScriptInstance() );
+		}
+	}
+}
+
+bool TerrorNavArea::ScriptIsOverlapping( HSCRIPT hArea ) const
+{
+	TerrorNavArea *pArea = ToNavArea( hArea );
+	return pArea ? IsOverlapping( pArea ) : false;
+}
+
+bool TerrorNavArea::ScriptContains( HSCRIPT hArea ) const
+{
+	TerrorNavArea *pArea = ToNavArea( hArea );
+	return pArea ? Contains( pArea ) : false;
+}
+
+HSCRIPT TerrorNavArea::ScriptGetParent( void ) const
+{
+	TerrorNavArea *pParent = (TerrorNavArea *)GetParent();
+	return pParent ? pParent->GetScriptInstance() : NULL;
+}
+
+bool TerrorNavArea::ScriptIsCoplanar( HSCRIPT hArea ) const
+{
+	TerrorNavArea *pArea = ToNavArea( hArea );
+	return pArea ? IsCoplanar( pArea ) : false;
+}
+
+HSCRIPT TerrorNavArea::ScriptGetElevator( void ) const
+{
+	return ToHScript( (CBaseEntity *)GetElevator() );
+}
+
+void TerrorNavArea::ScriptGetElevatorAreas( HSCRIPT hTable ) const
+{
+	if ( !hTable || !g_pScriptVM )
+		return;
+	const NavConnectVector &areas = GetElevatorAreas();
+	for ( int i = 0; i < areas.Count(); ++i )
+	{
+		TerrorNavArea *pArea = (TerrorNavArea *)( areas[i].area );
+		if ( pArea )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "area%i", i ), pArea->GetScriptInstance() );
+		}
+	}
+}
+
+HSCRIPT TerrorNavArea::ScriptGetDoor( void ) const
+{
+	return ToHScript( GetDoor() );
+}
+
+bool TerrorNavArea::ScriptIsCleared( HSCRIPT hPlayer ) const
+{
+	CTerrorPlayer *pPlayer = hPlayer ? ToTerrorPlayer( dynamic_cast<CBaseEntity *>( ToEnt( hPlayer ) ) ) : NULL;
+	if ( hPlayer && ( !pPlayer || pPlayer->GetTeamNumber() != TEAM_SURVIVOR ) )
+	{
+		if ( HasSpawnAttributes( SPAWN_CHECKPOINT | SPAWN_PLAYER_START ) )
+			return true;
+		if ( HasSpawnAttributes( SPAWN_NOT_CLEARABLE ) )
+			return false;
+		return false;
+	}
+	return IsCleared( pPlayer );
+}
+
+void TerrorNavArea::ScriptMarkAreaCleared( HSCRIPT hPlayer )
+{
+	CTerrorPlayer *pPlayer = hPlayer ? ToTerrorPlayer( dynamic_cast<CBaseEntity *>( ToEnt( hPlayer ) ) ) : NULL;
+	MarkAreaCleared( pPlayer );
+}
+
 TerrorNavArea::TerrorNavArea( void )
 {
+	m_hScriptInstance = NULL;
 	m_spawnAttributes = 0;
 	m_spawnCount = 0;
 	m_terrorMark = 0;
@@ -174,6 +492,12 @@ TerrorNavArea::~TerrorNavArea()
 	if ( TheZombieManager )
 	{
 		TheZombieManager->OnNavAreaRemoved( this );
+	}
+
+	if ( g_pScriptVM && m_hScriptInstance )
+	{
+		g_pScriptVM->RemoveInstance( m_hScriptInstance );
+		m_hScriptInstance = NULL;
 	}
 }
 
@@ -2772,7 +3096,7 @@ static TerrorNavArea *s_pNextPreallocatedLimit;
 
 void TerrorNavMesh::PreLoadAreas( int nAreas )
 {
-#ifndef _LINUX																			  // need to fix this sizeof. for now, let it compile because i need a working server.
+#if !defined( _LINUX ) && !defined( PLATFORM_64BITS )										  // need to fix this sizeof. for now, let it compile because i need a working server.
 //	switch (0) { case 0: case (IsDebug() || ( ( sizeof(TerrorNavArea) % 128 ) == 0 )):; } // Compile time assert (even in release)
 	switch (0) { case 0: case (IsDebug() || ( sizeof(CNavAreaCriticalData) - sizeof( CFuncElevator * ) - sizeof(NavConnectVector) == 128 ) ):; } // Compile time assert (even in release)
 //	switch (0) { case 0: case (IsDebug() || ( offsetof( TerrorNavArea, m_elevator ) == 128 ) ):; } // Compile time assert (even in release)
@@ -6043,6 +6367,9 @@ public:
 	bool m_bPrecise;
 	bool m_bCrouch;
 	bool m_bStairs;
+	bool m_bTankOnly;
+	bool m_bMobOnly;
+	bool m_bRemoveAttributes;
 };
 
 
@@ -6052,6 +6379,9 @@ BEGIN_DATADESC( CFuncNavAttributeRegion )
 	DEFINE_KEYFIELD( m_bPrecise, FIELD_BOOLEAN, "precise" ),
 	DEFINE_KEYFIELD( m_bCrouch, FIELD_BOOLEAN, "crouch" ),
 	DEFINE_KEYFIELD( m_bStairs, FIELD_BOOLEAN, "stairs" ),
+	DEFINE_KEYFIELD( m_bTankOnly, FIELD_BOOLEAN, "tank_only" ),
+	DEFINE_KEYFIELD( m_bMobOnly, FIELD_BOOLEAN, "mob_only" ),
+	DEFINE_KEYFIELD( m_bRemoveAttributes, FIELD_BOOLEAN, "remove_attributes" ),
 END_DATADESC()
 
 
@@ -6123,18 +6453,53 @@ void CFuncNavAttributeRegion::InputApplyNavAttributes( inputdata_t &inputdata )
 			enginetrace->ClipRayToEntity( ray, MASK_ALL, this, &tr );
 			if ( tr.startsolid )
 			{
-				area->SetSpawnAttributes( area->GetSpawnAttributes() | m_spawnflags );
-				if ( m_bPrecise )
+				if ( m_bRemoveAttributes )
 				{
-					area->SetAttributes( area->GetAttributes() | NAV_MESH_PRECISE );
+					area->SetSpawnAttributes( area->GetSpawnAttributes() & ~m_spawnflags );
+					if ( m_bPrecise )
+					{
+						area->RemoveAttributes( NAV_MESH_PRECISE );
+					}
+					if ( m_bCrouch )
+					{
+						area->RemoveAttributes( NAV_MESH_CROUCH );
+					}
+					if ( m_bStairs )
+					{
+						area->RemoveAttributes( NAV_MESH_STAIRS );
+					}
+					if ( m_bTankOnly )
+					{
+						area->RemoveAttributes( TerrorNavArea::NAV_TANK_ONLY );
+					}
+					if ( m_bMobOnly )
+					{
+						area->RemoveAttributes( TerrorNavArea::NAV_MOB_ONLY );
+					}
 				}
-				if ( m_bCrouch )
+				else
 				{
-					area->SetAttributes( area->GetAttributes() | NAV_MESH_CROUCH );
-				}
-				if ( m_bStairs )
-				{
-					area->SetAttributes( area->GetAttributes() | NAV_MESH_STAIRS );
+					area->SetSpawnAttributes( area->GetSpawnAttributes() | m_spawnflags );
+					if ( m_bPrecise )
+					{
+						area->SetAttributes( area->GetAttributes() | NAV_MESH_PRECISE );
+					}
+					if ( m_bCrouch )
+					{
+						area->SetAttributes( area->GetAttributes() | NAV_MESH_CROUCH );
+					}
+					if ( m_bStairs )
+					{
+						area->SetAttributes( area->GetAttributes() | NAV_MESH_STAIRS );
+					}
+					if ( m_bTankOnly )
+					{
+						area->SetAttributes( area->GetAttributes() | TerrorNavArea::NAV_TANK_ONLY );
+					}
+					if ( m_bMobOnly )
+					{
+						area->SetAttributes( area->GetAttributes() | TerrorNavArea::NAV_MOB_ONLY );
+					}
 				}
 			}
 		}
@@ -6165,4 +6530,31 @@ int CFuncNavAttributeRegion::DrawDebugTextOverlays( void )
 	}
 
 	return offset;
+}
+
+
+//--------------------------------------------------------------------------------------------------------
+class CScriptNavAttributeRegion : public CFuncNavAttributeRegion
+{
+	DECLARE_DATADESC();
+	DECLARE_CLASS( CScriptNavAttributeRegion, CFuncNavAttributeRegion );
+
+public:
+	virtual void Spawn( void );
+
+	Vector m_vExtent;
+};
+
+BEGIN_DATADESC( CScriptNavAttributeRegion )
+	DEFINE_KEYFIELD( m_vExtent, FIELD_VECTOR, "extent" ),
+END_DATADESC()
+
+LINK_ENTITY_TO_CLASS( script_nav_attribute_region, CScriptNavAttributeRegion );
+
+void CScriptNavAttributeRegion::Spawn( void )
+{
+	BaseClass::Spawn();
+	SetSolid( SOLID_OBB );
+	CollisionProp()->SetCollisionBounds( -m_vExtent, m_vExtent );
+	VPhysicsInitShadow( false, false );
 }

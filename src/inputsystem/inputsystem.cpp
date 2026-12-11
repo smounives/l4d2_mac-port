@@ -20,6 +20,54 @@ static void initKeymap(void);
 #endif
 
 ConVar joy_xcontroller_found( "joy_xcontroller_found", "1", FCVAR_NONE, "Automatically set to 1 if an xcontroller has been detected." );
+ConVar sc_joystick_map( "sc_joystick_map", "1", FCVAR_NONE, "How to map the analog joystick deadzone and extents 0 = Scaled Cross, 1 = Concentric Mapping to Square." );
+ConVar sc_debug_sets( "sc_debug_sets", "0", FCVAR_NONE, "Debugging" );
+
+struct SCDigitalMenuAction_t
+{
+	const char *pszActionName;
+	ButtonCode_t eButtonCode;
+	InputDigitalActionHandle_t hAction;
+	bool bState[STEAM_INPUT_MAX_COUNT];
+	ButtonCode_t eSCButtonCode;
+};
+
+static SCDigitalMenuAction_t g_DigitalMenuActions[11] =
+{
+	{ "menu_left",		KEY_XSTICK1_LEFT,	0, {}, STEAM_CONTROLLER_DPAD_LEFT },
+	{ "menu_right",		KEY_XSTICK1_RIGHT,	0, {}, STEAM_CONTROLLER_DPAD_RIGHT },
+	{ "menu_up",		KEY_XSTICK1_UP,		0, {}, STEAM_CONTROLLER_DPAD_UP },
+	{ "menu_down",		KEY_XSTICK1_DOWN,	0, {}, STEAM_CONTROLLER_DPAD_DOWN },
+	{ "menu_cancel",	KEY_XBUTTON_B,		0, {}, STEAM_CONTROLLER_B },
+	{ "menu_select",	KEY_XBUTTON_A,		0, {}, STEAM_CONTROLLER_A },
+	{ "menu_x",			KEY_XBUTTON_X,		0, {}, STEAM_CONTROLLER_X },
+	{ "menu_y",			KEY_XBUTTON_Y,		0, {}, STEAM_CONTROLLER_Y },
+	{ "pause_menu",		KEY_XBUTTON_START,	0, {}, STEAM_CONTROLLER_START },
+	{ "vote_yes",		STEAM_CONTROLLER_START,	0, {}, BUTTON_CODE_INVALID },
+	{ "vote_no",		STEAM_CONTROLLER_SELECT, 0, {}, BUTTON_CODE_INVALID },
+};
+
+struct SCAnalogAction_t
+{
+	const char *pszActionName;
+	int nUnused;
+	InputAnalogActionHandle_t hAction;
+};
+
+static SCAnalogAction_t g_AnalogAction = { "JoystickCamera", 0, 3 };
+
+struct SCGameActionSet_t
+{
+	const char *pszActionSetName;
+	GameActionSet_t eActionSet;
+	InputActionSetHandle_t hActionSet;
+};
+
+static SCGameActionSet_t g_GameActionSets[GAME_ACTION_SET_COUNT] =
+{
+	{ "MenuControls", GAME_ACTION_SET_MENUCONTROLS, 0 },
+	{ "GameControls", GAME_ACTION_SET_GAMECONTROLS, 0 },
+};
 
 //-----------------------------------------------------------------------------
 // Singleton instance
@@ -76,6 +124,19 @@ CInputSystem::CInputSystem()
 
 	m_pXInputDLL = NULL;
 	m_pRawInputDLL = NULL;
+
+	m_unNumSteamControllersConnected = 0;
+	m_hActiveSteamInputHandle = 0;
+	Q_memset( m_eControllerType, 0, sizeof( m_eControllerType ) );
+	m_eActiveInputType = ACTIVE_INPUT_TYPE_NONE;
+	m_bSteamControllerConnected = false;
+	Q_memset( m_flRadialMenuStick, 0, sizeof( m_flRadialMenuStick ) );
+	for ( int i = 0; i < MAX_STEAM_CONTROLLERS; ++i )
+	{
+		m_nSteamControllerSlot[i] = -1;
+		m_nSteamControllerIndex[i] = i;
+		m_bSteamControllerSlotActive[i] = false;
+	}
 }
 
 CInputSystem::~CInputSystem()
@@ -152,14 +213,14 @@ InitReturnVal_t CInputSystem::Init()
 
 	m_bRawInputSupported = false;
 
-#if defined( OSX )
+#if defined( OSX ) && !defined( USE_SDL )
 
 	// Raw input doesn't exist on OSX, and if the user has it set somehow it will prevent them from
 	// being able to use the mouse--so clear that out here.
 	ConVarRef m_rawinputRef( "m_rawinput" );
 	m_rawinputRef.SetValue( false );
 
-#elif defined( LINUX )
+#elif defined( LINUX ) || ( defined( OSX ) && defined( USE_SDL ) )
 
 	m_bRawInputSupported = true;
 
@@ -179,6 +240,9 @@ InitReturnVal_t CInputSystem::Init()
 #if defined( USE_SDL )
 	initKeymap();
 #endif
+
+	m_bSteamControllerConnected = InitializeSteamControllers();
+	m_eActiveInputType = ACTIVE_INPUT_TYPE_NONE;
 
 	return INIT_OK;
 }
@@ -445,7 +509,7 @@ void CInputSystem::PostEvent( int nType, int nTick, int nData, int nData2, int n
 void CInputSystem::PostButtonPressedEvent( InputEventType_t nType, int nTick, ButtonCode_t scanCode, ButtonCode_t virtualCode )
 {
 	InputState_t &state = m_InputState[ m_bIsPolling ];
-	if ( !state.m_ButtonState.IsBitSet( scanCode ) )
+		if ( !state.m_ButtonState.IsBitSet( scanCode ) )
 	{
 		// Update button state
 		state.m_ButtonState.Set( scanCode ); 
@@ -461,6 +525,24 @@ void CInputSystem::PostButtonPressedEvent( InputEventType_t nType, int nTick, Bu
 			ProcessEvent( WM_XCONTROLLER_KEY, scanCode, 1 );
 		}
 #endif
+	}
+
+	if ( IsKeyCode( virtualCode ) || IsMouseCode( virtualCode ) )
+	{
+		m_eActiveInputType = ACTIVE_INPUT_TYPE_NONE;
+	}
+	else if ( IsSteamControllerCode( virtualCode ) )
+	{
+		m_eActiveInputType = ACTIVE_INPUT_TYPE_STEAM_CONTROLLER;
+	}
+	else if ( IsJoystickCode( virtualCode ) )
+	{
+		InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+		ISteamInput006 *pSteamInput = GetSteamInputInterface();
+		if ( pSteamInput && pSteamInput->GetConnectedControllers( handles ) > 0 )
+			m_eActiveInputType = ACTIVE_INPUT_TYPE_STEAM_CONTROLLER;
+		else
+			m_eActiveInputType = ACTIVE_INPUT_TYPE_XINPUT;
 	}
 }
 
@@ -577,6 +659,7 @@ void CInputSystem::UpdateMousePositionState( InputState_t &state, short x, short
 	if ( state.m_pAnalogDelta[ MOUSE_X ] != 0 || state.m_pAnalogDelta[ MOUSE_Y ] != 0 )
 	{
 		PostEvent( IE_AnalogValueChanged, m_nLastSampleTick, MOUSE_XY, state.m_pAnalogValue[ MOUSE_X ], state.m_pAnalogValue[ MOUSE_Y ] );
+		m_eActiveInputType = ACTIVE_INPUT_TYPE_NONE;
 	}
 
 }
@@ -713,7 +796,7 @@ bool MapCocoaVirtualKeyToButtonCode( int nCocoaVirtualKeyCode, ButtonCode_t *pOu
 		*pOut = (ButtonCode_t)(-1 * nCocoaVirtualKeyCode);
 	else 
 	{
-#ifdef OSX
+#if defined( OSX ) && !defined( USE_SDL )
 		int modified = nCocoaVirtualKeyCode & 255;
 
 		if ( modified > 127)
@@ -999,6 +1082,7 @@ void CInputSystem::SampleDevices( void )
 #endif
 
 	PollJoystick();
+	PollSteamControllers();
 }
 
 
@@ -1024,8 +1108,14 @@ void CInputSystem::SetPrimaryUserId( int userId )
 //-----------------------------------------------------------------------------
 //	Purpose: Forwards rumble info to attached devices
 //-----------------------------------------------------------------------------
-void CInputSystem::SetRumble( float fLeftMotor, float fRightMotor, int userId )
+void CInputSystem::SetRumble( float fLeftMotor, float fRightMotor, int userId, bool bForceControllerIndex )
 {
+	if ( IsSteamControllerActive() )
+	{
+		SetSteamInputRumble( fLeftMotor, fRightMotor, userId, bForceControllerIndex );
+		return;
+	}
+
 	// TODO: send force feedback to rumble-enabled joysticks
 	if ( IsX360() || IsOSX() || IsLinux() )
 	{
@@ -1581,4 +1671,325 @@ bool CInputSystem::GetRawMouseAccumulators( int& accumX, int& accumY )
 	return m_bRawInputSupported;
 
 #endif
+}
+
+
+//-----------------------------------------------------------------------------
+// Steam Input / Steam Controller parity
+//-----------------------------------------------------------------------------
+bool CInputSystem::InitializeSteamControllers()
+{
+	m_flRadialMenuStick[0][0] = 0.0f;
+	Q_memset( m_flRadialMenuStick, 0, sizeof( m_flRadialMenuStick ) );
+	m_nJoystickCount = 0;
+	m_bXController = false;
+
+	if ( !SteamAPI_IsSteamRunning() )
+		return false;
+
+	static bool s_bInitSteamControllers = false;
+	if ( !s_bInitSteamControllers )
+	{
+		s_bInitSteamControllers = true;
+		SteamAPI_Init();
+		if ( ISteamInput006 *pSteamInput = GetSteamInputInterface() )
+		{
+			pSteamInput->Init( true );
+		}
+	}
+
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( !pSteamInput )
+		return false;
+
+	InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+	m_unNumSteamControllersConnected = (uint32)pSteamInput->GetConnectedControllers( handles );
+	if ( m_unNumSteamControllersConnected == 0 )
+		return false;
+
+	uint32 nClamped = MIN( m_unNumSteamControllersConnected, (uint32)MAX_STEAM_CONTROLLERS );
+	for ( uint32 i = 0; i < nClamped; ++i )
+	{
+		int nSlot = m_nSteamControllerSlot[i];
+		if ( nSlot == -1 )
+		{
+			m_nSteamControllerSlot[i] = (int)i;
+			m_nSteamControllerIndex[i] = (int)i;
+			nSlot = (int)i;
+		}
+		m_bSteamControllerSlotActive[i] = true;
+		if ( nSlot >= 0 && nSlot < STEAM_INPUT_MAX_COUNT )
+		{
+			m_eControllerType[nSlot] = 2;
+		}
+	}
+
+	pSteamInput->RunFrame( true );
+	return true;
+}
+
+void CInputSystem::PollSteamControllers()
+{
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( !pSteamInput )
+		return;
+
+	pSteamInput->RunFrame( true );
+
+	InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+	m_unNumSteamControllersConnected = (uint32)pSteamInput->GetConnectedControllers( handles );
+
+	if ( m_hActiveSteamInputHandle != 0 )
+	{
+		bool bStillConnected = false;
+		for ( uint32 i = 0; i < m_unNumSteamControllersConnected; ++i )
+		{
+			if ( handles[i] == m_hActiveSteamInputHandle )
+			{
+				bStillConnected = true;
+				break;
+			}
+		}
+		if ( !bStillConnected )
+		{
+			m_hActiveSteamInputHandle = 0;
+		}
+	}
+
+	if ( m_unNumSteamControllersConnected == 0 )
+		return;
+
+	static bool s_bInitialized = false;
+	if ( !s_bInitialized )
+	{
+		for ( int i = 0; i < ARRAYSIZE( g_DigitalMenuActions ); ++i )
+		{
+			g_DigitalMenuActions[i].hAction = pSteamInput->GetDigitalActionHandle( g_DigitalMenuActions[i].pszActionName );
+			Q_memset( g_DigitalMenuActions[i].bState, 0, sizeof( g_DigitalMenuActions[i].bState ) );
+		}
+
+		g_AnalogAction.hAction = pSteamInput->GetAnalogActionHandle( g_AnalogAction.pszActionName );
+
+		for ( int i = 0; i < GAME_ACTION_SET_COUNT; ++i )
+		{
+			g_GameActionSets[i].hActionSet = pSteamInput->GetActionSetHandle( g_GameActionSets[i].pszActionSetName );
+		}
+
+		ActivateSteamControllerActionSetForSlot( STEAM_INPUT_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
+		m_hActiveSteamInputHandle = 0;
+		s_bInitialized = true;
+	}
+
+	for ( int iAction = 0; iAction < ARRAYSIZE( g_DigitalMenuActions ); ++iAction )
+	{
+		SCDigitalMenuAction_t &action = g_DigitalMenuActions[iAction];
+		for ( uint32 iController = 0; iController < m_unNumSteamControllersConnected && iController < STEAM_INPUT_MAX_COUNT; ++iController )
+		{
+			InputDigitalActionData_t data = pSteamInput->GetDigitalActionData( handles[iController], action.hAction );
+			if ( !data.bActive )
+				continue;
+
+			if ( action.bState[iController] != data.bState )
+			{
+				action.bState[iController] = data.bState;
+				m_eActiveInputType = ACTIVE_INPUT_TYPE_STEAM_CONTROLLER;
+
+				ButtonCode_t code = ButtonCodeToJoystickButtonCode( action.eButtonCode, (int)iController );
+				if ( data.bState )
+				{
+					PostButtonPressedEvent( IE_ButtonPressed, m_nLastSampleTick, code, code );
+					m_hActiveSteamInputHandle = handles[iController];
+				}
+				else
+				{
+					PostButtonReleasedEvent( IE_ButtonReleased, m_nLastSampleTick, code, code );
+				}
+			}
+		}
+	}
+
+	for ( uint32 iController = 0; iController < m_unNumSteamControllersConnected && iController < STEAM_INPUT_MAX_COUNT; ++iController )
+	{
+		InputAnalogActionData_t analog = pSteamInput->GetAnalogActionData( handles[iController], g_AnalogAction.hAction );
+		if ( analog.bActive )
+		{
+			m_flRadialMenuStick[iController][0] = analog.x;
+			m_flRadialMenuStick[iController][1] = analog.y;
+			if ( fabsf( analog.x ) > 2.0f || fabsf( analog.y ) > 2.0f )
+			{
+				m_eActiveInputType = ACTIVE_INPUT_TYPE_STEAM_CONTROLLER;
+			}
+		}
+		else
+		{
+			m_flRadialMenuStick[iController][0] = 0.0f;
+			m_flRadialMenuStick[iController][1] = 0.0f;
+		}
+	}
+}
+
+int CInputSystem::GetNumSteamControllersConnected()
+{
+	return (int)m_unNumSteamControllersConnected;
+}
+
+bool CInputSystem::IsSteamControllerActive()
+{
+	return m_eActiveInputType == ACTIVE_INPUT_TYPE_STEAM_CONTROLLER;
+}
+
+bool CInputSystem::IsSteamControllerConnected()
+{
+	return m_bSteamControllerConnected;
+}
+
+void CInputSystem::PulseHapticOnSteamController( uint32 nControllerIndex, ESteamControllerPad ePad, unsigned short usDurationMicroSec )
+{
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( pSteamInput )
+	{
+		pSteamInput->Legacy_TriggerHapticPulse( (InputHandle_t)nControllerIndex, ePad, usDurationMicroSec );
+	}
+}
+
+int CInputSystem::GetSteamControllerIndexForSlot( int nSlot )
+{
+	for ( int i = 0; i < MAX_STEAM_CONTROLLERS; ++i )
+	{
+		if ( m_bSteamControllerSlotActive[i] && m_nSteamControllerSlot[i] == nSlot )
+		{
+			return m_nSteamControllerIndex[i];
+		}
+	}
+	return -1;
+}
+
+int CInputSystem::GetControllerTypeForSlot( int nSlot )
+{
+	if ( nSlot < 0 || nSlot >= STEAM_INPUT_MAX_COUNT )
+		return 0;
+	return m_eControllerType[nSlot];
+}
+
+bool CInputSystem::GetRadialMenuStickValues( int nSlot, float &fX, float &fY )
+{
+	if ( nSlot < 0 || nSlot >= STEAM_INPUT_MAX_COUNT )
+	{
+		fX = 0.0f;
+		fY = 0.0f;
+		return false;
+	}
+	fX = m_flRadialMenuStick[nSlot][0];
+	fY = m_flRadialMenuStick[nSlot][1];
+	return true;
+}
+
+void CInputSystem::SetActiveInputType( EActiveInputType_t eType, uint64 hController )
+{
+	m_eActiveInputType = eType;
+	if ( hController != 0 )
+	{
+		m_hActiveSteamInputHandle = hController;
+	}
+}
+
+uint64 CInputSystem::GetActionSetHandle( GameActionSet_t eActionSet )
+{
+	if ( (int)eActionSet < 0 || (int)eActionSet >= GAME_ACTION_SET_COUNT )
+		return 0;
+	return g_GameActionSets[eActionSet].hActionSet;
+}
+
+void CInputSystem::ActivateSteamControllerActionSetForSlot( uint64 nSlot, GameActionSet_t eActionSet )
+{
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( !pSteamInput )
+		return;
+	if ( (int)eActionSet < 0 || (int)eActionSet >= GAME_ACTION_SET_COUNT )
+		return;
+
+	InputActionSetHandle_t hActionSet = g_GameActionSets[eActionSet].hActionSet;
+	if ( nSlot == STEAM_INPUT_HANDLE_ALL_CONTROLLERS )
+	{
+		pSteamInput->ActivateActionSet( STEAM_INPUT_HANDLE_ALL_CONTROLLERS, hActionSet );
+		return;
+	}
+
+	InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+	int nConnected = pSteamInput->GetConnectedControllers( handles );
+	if ( (int64)nSlot >= 0 && nSlot < (uint64)nConnected )
+	{
+		pSteamInput->ActivateActionSet( handles[nSlot], hActionSet );
+	}
+}
+
+void CInputSystem::SetSteamInputRumble( float fLeftMotor, float fRightMotor, int userId, bool bSkipSlotCheck )
+{
+	if ( (uint32)userId >= (uint32)STEAM_INPUT_MAX_COUNT )
+		return;
+
+	if ( m_eActiveInputType != ACTIVE_INPUT_TYPE_STEAM_CONTROLLER )
+	{
+		if ( fLeftMotor != 0.0f || fRightMotor != 0.0f )
+			return;
+	}
+
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( !pSteamInput )
+		return;
+
+	InputHandle_t hController = m_hActiveSteamInputHandle;
+	if ( bSkipSlotCheck || hController == 0 )
+	{
+		InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+		int nConnected = pSteamInput->GetConnectedControllers( handles );
+		if ( userId >= nConnected || handles[userId] == 0 )
+			return;
+		hController = handles[userId];
+	}
+
+	unsigned short usLeft = (unsigned short)(uint16)(int)( fLeftMotor * 32767.0f );
+	unsigned short usRight = (unsigned short)(uint16)(int)( fRightMotor * 32767.0f );
+	pSteamInput->TriggerVibration( hController, usLeft, usRight );
+}
+
+int CInputSystem::GetActionOriginForSlotAndCode( int nSlot, ButtonCode_t code )
+{
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( !pSteamInput )
+		return 0;
+
+	InputHandle_t hController = m_hActiveSteamInputHandle;
+	if ( nSlot != -1 || hController == 0 )
+	{
+		InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+		int nConnected = pSteamInput->GetConnectedControllers( handles );
+		if ( nConnected <= 0 )
+			return 0;
+		int nIdx = ( nSlot >= 0 && nSlot < nConnected ) ? nSlot : 0;
+		hController = handles[nIdx];
+	}
+
+	for ( int i = 0; i < ARRAYSIZE( g_DigitalMenuActions ); ++i )
+	{
+		if ( g_DigitalMenuActions[i].eSCButtonCode == code && code != BUTTON_CODE_INVALID )
+		{
+			int origins[STEAM_INPUT_MAX_ORIGINS] = { 0 };
+			InputActionSetHandle_t hSet = GetActionSetHandle( GAME_ACTION_SET_MENUCONTROLS );
+			pSteamInput->GetDigitalActionOrigins( hController, hSet, g_DigitalMenuActions[i].hAction, origins );
+			return origins[0];
+		}
+	}
+
+	return 0;
+}
+
+uint64 CInputSystem::GetActiveSteamInputHandle()
+{
+	return m_hActiveSteamInputHandle;
+}
+
+bool CInputSystem::IsXinputControllerActive()
+{
+	return m_eActiveInputType == ACTIVE_INPUT_TYPE_XINPUT;
 }

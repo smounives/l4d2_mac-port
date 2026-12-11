@@ -7,7 +7,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "tier0/dbg.h"
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include "filesystem.h"
 #include "bitmap/tgawriter.h"
 #include "tier1/utlbuffer.h"

@@ -188,6 +188,9 @@ private:
 
 	bool m_bSkippedStats;
 	float m_flSkippableTime;
+
+	int m_nSkipGlyphTexture;
+	int m_nSkipGlyphOrigin;
 };
 
 extern CStatsCrawl *g_pStatsCrawlPanel;

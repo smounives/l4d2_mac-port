@@ -25,6 +25,14 @@
 #include <dlfcn.h>
 #include <limits.h>
 #include <string.h>
+#ifdef OSX
+#include <errno.h>
+#include <execinfo.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <time.h>
+#include <unistd.h>
+#endif
 #define MAX_PATH PATH_MAX
 #endif
 
@@ -132,9 +140,163 @@ int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdL
 	return main( hInstance, hPrevInstance, lpCmdLine, nCmdShow );
 }
 #elif defined (POSIX)
+#ifdef OSX
+static char g_szCrashLogPath[PATH_MAX] = "/tmp/L4D2-crash.log";
+
+static void CrashSafeWrite( int fd, const char *pBuf, size_t nLen )
+{
+	size_t nWritten = 0;
+	while ( nWritten < nLen )
+	{
+		ssize_t r = write( fd, pBuf + nWritten, nLen - nWritten );
+		if ( r < 0 )
+		{
+			if ( errno == EINTR )
+				continue;
+			break;
+		}
+		if ( r == 0 )
+			break;
+		nWritten += (size_t)r;
+	}
+}
+
+static void AppendStr( char *pBuf, size_t &nPos, size_t nCap, const char *psz )
+{
+	if ( !psz )
+		return;
+	while ( *psz && nPos + 1 < nCap )
+	{
+		pBuf[nPos++] = *psz++;
+	}
+}
+
+static void AppendDec( char *pBuf, size_t &nPos, size_t nCap, long long nVal )
+{
+	char tmp[32];
+	int idx = 0;
+	unsigned long long uVal;
+	if ( nVal < 0 )
+	{
+		if ( nPos + 1 < nCap )
+			pBuf[nPos++] = '-';
+		uVal = (unsigned long long)(-(nVal + 1)) + 1ULL;
+	}
+	else
+	{
+		uVal = (unsigned long long)nVal;
+	}
+	do
+	{
+		tmp[idx++] = (char)('0' + (uVal % 10ULL));
+		uVal /= 10ULL;
+	} while ( uVal != 0ULL && idx < (int)sizeof( tmp ) );
+	while ( idx > 0 && nPos + 1 < nCap )
+	{
+		pBuf[nPos++] = tmp[--idx];
+	}
+}
+
+static void AppendHex( char *pBuf, size_t &nPos, size_t nCap, uintptr_t uVal )
+{
+	static const char kHex[] = "0123456789abcdef";
+	AppendStr( pBuf, nPos, nCap, "0x" );
+	char tmp[20];
+	int idx = 0;
+	do
+	{
+		tmp[idx++] = kHex[uVal & 0xfU];
+		uVal >>= 4U;
+	} while ( uVal != 0U && idx < (int)sizeof( tmp ) );
+	while ( idx > 0 && nPos + 1 < nCap )
+	{
+		pBuf[nPos++] = tmp[--idx];
+	}
+}
+
+static void CrashSignalHandler( int sig, siginfo_t *info, void * /*uap*/ )
+{
+	char msg[512];
+	size_t pos = 0;
+	AppendStr( msg, pos, sizeof( msg ), "=== L4D2 CRASH pid=" );
+	AppendDec( msg, pos, sizeof( msg ), (long long)getpid() );
+	AppendStr( msg, pos, sizeof( msg ), " time=" );
+	AppendDec( msg, pos, sizeof( msg ), (long long)time( NULL ) );
+	AppendStr( msg, pos, sizeof( msg ), " sig=" );
+	AppendDec( msg, pos, sizeof( msg ), (long long)sig );
+	AppendStr( msg, pos, sizeof( msg ), " code=" );
+	AppendDec( msg, pos, sizeof( msg ), info ? (long long)info->si_code : 0LL );
+	AppendStr( msg, pos, sizeof( msg ), " addr=" );
+	AppendHex( msg, pos, sizeof( msg ), info ? (uintptr_t)info->si_addr : 0U );
+	AppendStr( msg, pos, sizeof( msg ), " ===\n" );
+
+	void *frames[64];
+	int nFrames = backtrace( frames, 64 );
+
+	CrashSafeWrite( STDERR_FILENO, msg, pos );
+	if ( nFrames > 0 )
+	{
+		backtrace_symbols_fd( frames, nFrames, STDERR_FILENO );
+	}
+
+	int fd = open( g_szCrashLogPath, O_WRONLY | O_CREAT | O_APPEND, 0644 );
+	if ( fd >= 0 )
+	{
+		CrashSafeWrite( fd, msg, pos );
+		if ( nFrames > 0 )
+		{
+			backtrace_symbols_fd( frames, nFrames, fd );
+		}
+		CrashSafeWrite( fd, "\n", 1 );
+		close( fd );
+	}
+
+	signal( sig, SIG_DFL );
+	raise( sig );
+}
+
+static void InstallCrashSignalHandlers()
+{
+	const char *pszHome = getenv( "HOME" );
+	if ( pszHome && pszHome[0] != '\0' )
+	{
+		snprintf( g_szCrashLogPath, sizeof( g_szCrashLogPath ), "%s/Library/Logs/L4D2-crash.log", pszHome );
+	}
+
+	struct sigaction sa;
+	memset( &sa, 0, sizeof( sa ) );
+	sa.sa_sigaction = CrashSignalHandler;
+	sigemptyset( &sa.sa_mask );
+	sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+
+	const int sigs[] = { SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE };
+	for ( size_t i = 0; i < sizeof( sigs ) / sizeof( sigs[0] ); ++i )
+	{
+		sigaction( sigs[i], &sa, NULL );
+	}
+}
+#endif
+
 int main( int argc, char *argv[] )
 {
+#ifdef OSX
+	InstallCrashSignalHandlers();
+#endif
 	void *launcher = dlopen( "bin/launcher" DLL_EXT_STRING, RTLD_NOW );
+#ifdef OSX
+	if ( !launcher )
+	{
+		launcher = dlopen( "@executable_path/launcher" DLL_EXT_STRING, RTLD_NOW );
+	}
+	if ( !launcher )
+	{
+		launcher = dlopen( "@executable_path/bin/launcher" DLL_EXT_STRING, RTLD_NOW );
+	}
+	if ( !launcher )
+	{
+		launcher = dlopen( "@executable_path/../../../bin/launcher" DLL_EXT_STRING, RTLD_NOW );
+	}
+#endif
 
 	if ( !launcher )
 	{

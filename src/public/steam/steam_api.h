@@ -81,7 +81,26 @@ S_API void SteamAPI_WriteMiniDump( uint32 uStructuredExceptionCode, void* pvExce
 S_API void SteamAPI_SetMiniDumpComment( const char *pchMsg );
 
 // interface pointers, configured by SteamAPI_Init()
+#if defined(OSX) && defined(X64BITS) && !defined(STEAM_API_EXPORTS)
+S_API void *SteamInternal_CreateInterface( const char *ver );
+extern "C" ISteamClient *__SteamAPI_RawSteamClient() __asm__("_SteamClient");
+inline ISteamClient *SteamClient()
+{
+	ISteamClient *pRaw = __SteamAPI_RawSteamClient();
+	if ( !pRaw )
+		return NULL;
+	static ISteamClient *s_pRawClient = NULL;
+	static ISteamClient *s_pClient012 = NULL;
+	if ( pRaw != s_pRawClient || !s_pClient012 )
+	{
+		s_pRawClient = pRaw;
+		s_pClient012 = (ISteamClient *)SteamInternal_CreateInterface( STEAMCLIENT_INTERFACE_VERSION );
+	}
+	return s_pClient012 ? s_pClient012 : pRaw;
+}
+#else
 S_API ISteamClient *SteamClient();
+#endif
 
 
 //

@@ -16,6 +16,7 @@
 #include "nav_colors.h"
 #ifdef TERROR
 #include "terrorshared.h"
+#include "terror/terrornav.h"
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -25,6 +26,78 @@ extern CBaseEntity *UTIL_FindEntityByClassnameNearest( const char *szName, const
 extern ConVar nav_area_bgcolor;
 
 unsigned int CNavLadder::m_nextID = 1;
+
+BEGIN_ENT_SCRIPTDESC_ROOT( CNavLadder, "Navigation ladders class" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetID, "GetID", "Get ladder ID." )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptConnectTo, "ConnectTo", "Connect this ladder to given area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptDisconnect, "Disconnect", "Disconnect this ladder from given area" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsConnected, "IsConnected", "Return true if given ladder is connected in given direction" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetBottomOrigin, "GetBottomOrigin", "World coords of the bottom of the ladder" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetTopOrigin, "GetTopOrigin", "World coords of the top of the ladder" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetBottomArea, "GetBottomArea", "Area of the bottom of the ladder" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetTopArea, "GetTopArea", "Area of the top of the ladder" )
+	DEFINE_SCRIPTFUNC( IsUsableByTeam, "Returns true if ladder is usable for team" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetLadderEntity, "GetLadderEntity", "Returns the ladder entity" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptIsInUse, "IsInUse", "Return true if someone is on this ladder (other than 'ignore')" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetLength, "GetLength", "Return the length of the ladder" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetWidth, "GetWidth", "Return the width of the ladder" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetDir, "GetDir", "Return the way the ladder faces (ie: surface normal of climbable side)" )
+	DEFINE_SCRIPTFUNC( GetPosAtHeight, "Return x,y coordinate of the ladder at a given height" )
+END_SCRIPTDESC();
+
+HSCRIPT CNavLadder::GetScriptInstance( void )
+{
+	if ( !m_hScriptInstance && g_pScriptVM )
+	{
+		m_hScriptInstance = g_pScriptVM->RegisterInstance( GetScriptDesc(), this );
+	}
+	return m_hScriptInstance;
+}
+
+void CNavLadder::ScriptConnectTo( HSCRIPT hArea )
+{
+	CNavArea *pArea = ToNavArea( hArea );
+	if ( pArea )
+	{
+		ConnectTo( pArea );
+	}
+}
+
+void CNavLadder::ScriptDisconnect( HSCRIPT hArea )
+{
+	CNavArea *pArea = ToNavArea( hArea );
+	if ( pArea )
+	{
+		Disconnect( pArea );
+	}
+}
+
+bool CNavLadder::ScriptIsConnected( HSCRIPT hArea, int dir ) const
+{
+	CNavArea *pArea = ToNavArea( hArea );
+	return pArea ? IsConnected( pArea, (LadderDirectionType)dir ) : false;
+}
+
+HSCRIPT CNavLadder::ScriptGetBottomArea( void ) const
+{
+	return m_bottomArea ? ((TerrorNavArea *)m_bottomArea)->GetScriptInstance() : NULL;
+}
+
+HSCRIPT CNavLadder::ScriptGetTopArea( void ) const
+{
+	return m_topForwardArea ? ((TerrorNavArea *)m_topForwardArea)->GetScriptInstance() : NULL;
+}
+
+HSCRIPT CNavLadder::ScriptGetLadderEntity( void ) const
+{
+	return ToHScript( GetLadderEntity() );
+}
+
+bool CNavLadder::ScriptIsInUse( HSCRIPT hIgnore ) const
+{
+	CBasePlayer *pIgnore = dynamic_cast<CBasePlayer *>( ToEnt( hIgnore ) );
+	return IsInUse( pIgnore );
+}
 
 //--------------------------------------------------------------------------------------------------------------
 /**
@@ -173,6 +246,12 @@ CNavLadder::~CNavLadder()
 		CNavArea *area = TheNavAreas[ it ];
 
 		area->OnDestroyNotify( this );
+	}
+
+	if ( g_pScriptVM && m_hScriptInstance )
+	{
+		g_pScriptVM->RemoveInstance( m_hScriptInstance );
+		m_hScriptInstance = NULL;
 	}
 }
 

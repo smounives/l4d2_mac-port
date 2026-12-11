@@ -19,6 +19,16 @@
 #include <vgui_controls/richtext.h>
 #include <vgui_controls/button.h>
 #include <vgui_controls/checkbutton.h>
+#if !defined( NO_STEAM )
+#include "steam/steam_api.h"
+#ifndef FLOATINGGAMEPADTEXTINPUTDISMISSED_T_DEFINED
+#define FLOATINGGAMEPADTEXTINPUTDISMISSED_T_DEFINED
+struct FloatingGamepadTextInputDismissed_t
+{
+	enum { k_iCallback = k_iSteamUtilsCallbacks + 38 };
+};
+#endif
+#endif
 
 class CBaseHudChatInputLine;
 class CBaseHudChatEntry;
@@ -227,6 +237,8 @@ public:
 	void			StopMessageMode( bool bFade = true );
 	void			Send( void );
 
+	virtual void	StartSteamMessageMode( void );
+
 	virtual void	ApplySchemeSettings(vgui::IScheme *pScheme);
 	virtual void	Paint( void );
 	virtual void	OnTick( void );
@@ -297,6 +309,14 @@ private:
 
 	int				m_iFilterFlags;
 	bool			m_bEnteringVoice;
+
+	int				m_nSavedYPos;
+	bool			m_bSteamKeyboardActive;
+	int				m_nTickCount;
+	int				m_nDismissTick;
+#if !defined( NO_STEAM )
+	STEAM_CALLBACK( CBaseHudChat, OnFloatingGamepadTextInputDismissed, FloatingGamepadTextInputDismissed_t, m_CallbackFloatingGamepadTextInputDismissed );
+#endif
 };
 
 class CBaseHudChatEntry : public vgui::TextEntry

@@ -1258,3 +1258,27 @@ void Cmd_ForwardToServer( const CCommand &args, bool bReliable )
 	GetLocalClient().SendStringCmd( str );
 #endif
 }
+
+bool Cbuf_EscapeCommandArg( const char *pszArg, char *pOut, int nOutSize )
+{
+	if ( !pszArg || !pOut || nOutSize <= 0 )
+		return false;
+
+	bool bNeedsQuotes = ( pszArg[0] == '\0' );
+	for ( const char *p = pszArg; *p; ++p )
+	{
+		unsigned char c = (unsigned char)*p;
+		if ( c == '"' )
+			return false;
+		if ( c <= ' ' || c == ';' || c == '/' )
+			bNeedsQuotes = true;
+	}
+
+	int nReq = bNeedsQuotes ? Q_snprintf( pOut, nOutSize, "\"%s\"", pszArg ) : Q_snprintf( pOut, nOutSize, "%s", pszArg );
+	if ( nReq < 0 || nReq >= nOutSize )
+	{
+		pOut[0] = '\0';
+		return false;
+	}
+	return true;
+}

@@ -53,6 +53,7 @@
 #include "tier0/memdbgon.h"
 
 // TERROR:
+ConVar steam_controller_haptics( "steam_controller_haptics", "1", FCVAR_RELEASE | FCVAR_REPLICATED );
 ConVar ZombieUseTolerance( "z_use_tolerance", "0.82", FCVAR_REPLICATED | FCVAR_CHEAT );
 
 ConVar player_use_radius("player_use_radius", "96", FCVAR_REPLICATED | FCVAR_CHEAT );

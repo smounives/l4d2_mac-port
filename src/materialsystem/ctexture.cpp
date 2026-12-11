@@ -34,7 +34,11 @@
 #endif
 #include "colorspace.h"
 #include "string.h"
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <stdlib.h>
 #include "utlmemory.h"
 #include "ihardwareconfiginternal.h"

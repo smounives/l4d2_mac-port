@@ -128,7 +128,7 @@ float FASTCALL _SSE_VectorNormalize (Vector& vec)
 			mulps		xmm4, xmm1			// r4 = vx * 1/radius, vy * 1/radius, vz * 1/radius, X
 			movaps		[edx], xmm4			// v = vx * 1/radius, vy * 1/radius, vz * 1/radius, X
 		}
-#elif defined( POSIX )
+#elif defined( POSIX ) && ( defined( __i386__ ) || defined( __x86_64__ ) )
 		__asm__ __volatile__(
 #ifdef ALIGNED_VECTOR
             "movaps          %2, %%xmm4 \n\t"
@@ -153,7 +153,12 @@ float FASTCALL _SSE_VectorNormalize (Vector& vec)
             : "m" (*v)
  		);
 #else
-	#error "Not Implemented"
+		(void)r;
+		radius = sqrtf( v[0] * v[0] + v[1] * v[1] + v[2] * v[2] );
+		float inv = radius ? ( 1.0f / radius ) : 0.0f;
+		result[0] = v[0] * inv;
+		result[1] = v[1] * inv;
+		result[2] = v[2] * inv;
 #endif
 		vec.x = result[0];
 		vec.y = result[1];
@@ -338,7 +343,14 @@ void FastSinCos( float x, float* s, float* c )  // any x
 #endif
 #endif
 
-#ifdef POSIX
+#if !defined( _WIN32 ) && !( defined( POSIX ) && ( defined( __i386__ ) || defined( __x86_64__ ) ) )
+void FastSinCos( float x, float *s, float *c )
+{
+	SinCos( x, s, c );
+}
+#endif
+
+#if defined( POSIX ) && ( defined( __i386__ ) || defined( __x86_64__ ) )
 // #define _PS_CONST(Name, Val) static const ALIGN16 float _ps_##Name[4] ALIGN16_POST = { Val, Val, Val, Val }
 #define _PS_CONST_TYPE(Name, Type, Val) static const ALIGN16 Type _ps_##Name[4] ALIGN16_POST = { Val, Val, Val, Val }
 
@@ -433,7 +445,7 @@ float FastCos( float x )
 
 	}
 
-#elif defined( POSIX )
+#elif defined( POSIX ) && ( defined( __i386__ ) || defined( __x86_64__ ) )
 
 	v4sf xmm1, xmm2 = _mm_setzero_ps(), xmm3, y;
 	v2si mm0, mm1, mm2, mm3;
@@ -528,7 +540,7 @@ float FastCos( float x )
 	_mm_store_ss( &x, _mm_xor_ps(y, sign_bit) );
 
 #else
-	#error "Not Implemented"
+	x = cosf( x );
 #endif
 
 	return x;

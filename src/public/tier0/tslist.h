@@ -30,9 +30,9 @@
 
 //-----------------------------------------------------------------------------
 
-#if defined(_WIN64)
-#define TSLIST_HEAD_ALIGNMENT MEMORY_ALLOCATION_ALIGNMENT
-#define TSLIST_NODE_ALIGNMENT MEMORY_ALLOCATION_ALIGNMENT
+#if defined(_WIN64) || defined(X64BITS)
+#define TSLIST_HEAD_ALIGNMENT 16
+#define TSLIST_NODE_ALIGNMENT 16
 #else
 #define TSLIST_HEAD_ALIGNMENT 8
 #define TSLIST_NODE_ALIGNMENT 8
@@ -48,8 +48,8 @@
 // gnuc has the align decoration at the end
 #define TSLIST_HEAD_ALIGN
 #define TSLIST_NODE_ALIGN
-#define TSLIST_HEAD_ALIGN_POST DECL_ALIGN(8)
-#define TSLIST_NODE_ALIGN_POST DECL_ALIGN(8)
+#define TSLIST_HEAD_ALIGN_POST DECL_ALIGN(TSLIST_HEAD_ALIGNMENT)
+#define TSLIST_NODE_ALIGN_POST DECL_ALIGN(TSLIST_NODE_ALIGNMENT)
 #else
 #error
 #endif
@@ -73,7 +73,7 @@ struct TSLIST_NODE_ALIGN TSLNodeBase_t
 	TSLNodeBase_t *Next; // name to match Windows
 } TSLIST_NODE_ALIGN_POST;
 
-union TSLHead_t
+union TSLIST_HEAD_ALIGN TSLHead_t
 {
 	struct Value_t
 	{
@@ -82,8 +82,12 @@ union TSLHead_t
 		int16	Sequence;
 	} value;
 
+#if defined(X64BITS) && defined(POSIX)
+	unsigned __int128 value128;
+#else
 	int64 value64;
-};
+#endif
+} TSLIST_HEAD_ALIGN_POST;
 #endif
 
 //-------------------------------------
@@ -101,6 +105,9 @@ public:
 
 #ifdef USE_NATIVE_SLIST
 		InitializeSListHead( &m_Head );
+#elif defined(X64BITS) && defined(POSIX)
+		COMPILE_TIME_ASSERT( sizeof(TSLHead_t) == 16 );
+		__atomic_store_n( &m_Head.value128, (unsigned __int128)0, __ATOMIC_RELAXED );
 #else
 		m_Head.value64 = (int64)0;
 #endif
@@ -134,12 +141,24 @@ public:
 
 		for (;;)
 		{
+#if defined(X64BITS) && defined(POSIX)
+			oldHead.value128 = __atomic_load_n( &m_Head.value128, __ATOMIC_ACQUIRE );
+			pNode->Next = oldHead.value.Next;
+			newHead.value128 = 0;
+			newHead.value.Next = pNode;
+			newHead.value.Depth = oldHead.value.Depth + 1;
+			newHead.value.Sequence = oldHead.value.Sequence + 1;
+
+			unsigned __int128 expected = oldHead.value128;
+			if ( __atomic_compare_exchange_n( &m_Head.value128, &expected, newHead.value128, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ) )
+#else
 			oldHead.value64 = m_Head.value64;
 			pNode->Next = oldHead.value.Next;
 			newHead.value.Next = pNode;
 			*((uint32 *)&newHead.value.Depth) = *((uint32 *)&oldHead.value.Depth) + 0x10001;
 
 			if ( ThreadInterlockedAssignIf64( &m_Head.value64, newHead.value64, oldHead.value64 ) )
+#endif
 			{
 				break;
 			}
@@ -166,6 +185,19 @@ public:
 
 		for (;;)
 		{
+#if defined(X64BITS) && defined(POSIX)
+			oldHead.value128 = __atomic_load_n( &m_Head.value128, __ATOMIC_ACQUIRE );
+			if ( !oldHead.value.Next )
+				return NULL;
+
+			newHead.value128 = 0;
+			newHead.value.Next = oldHead.value.Next->Next;
+			newHead.value.Depth = oldHead.value.Depth - 1;
+			newHead.value.Sequence = oldHead.value.Sequence;
+
+			unsigned __int128 expected = oldHead.value128;
+			if ( __atomic_compare_exchange_n( &m_Head.value128, &expected, newHead.value128, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ) )
+#else
 			oldHead.value64 = m_Head.value64;
 			if ( !oldHead.value.Next )
 				return NULL;
@@ -174,6 +206,7 @@ public:
 			*((uint32 *)&newHead.value.Depth) = *((uint32 *)&oldHead.value.Depth) - 1;
 
 			if ( ThreadInterlockedAssignIf64( &m_Head.value64, newHead.value64, oldHead.value64 ) )
+#endif
 			{
 				break;
 			}
@@ -196,6 +229,25 @@ public:
 		TSLHead_t oldHead;
 		TSLHead_t newHead;
 
+#if defined(X64BITS) && defined(POSIX)
+		for (;;)
+		{
+			oldHead.value128 = __atomic_load_n( &m_Head.value128, __ATOMIC_ACQUIRE );
+			if ( !oldHead.value.Next )
+				return NULL;
+
+			newHead.value128 = 0;
+			newHead.value.Next = NULL;
+			newHead.value.Depth = 0;
+			newHead.value.Sequence = oldHead.value.Sequence;
+
+			unsigned __int128 expected = oldHead.value128;
+			if ( __atomic_compare_exchange_n( &m_Head.value128, &expected, newHead.value128, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ) )
+				break;
+
+			ThreadPause();
+		}
+#else
 		do
 		{
 			ThreadPause();
@@ -208,6 +260,7 @@ public:
 			*((uint32 *)&newHead.value.Depth) = *((uint32 *)&oldHead.value.Depth) & 0xffff0000;
 
 		} while( !ThreadInterlockedAssignIf64( &m_Head.value64, newHead.value64, oldHead.value64 ) );
+#endif
 
 		return (TSLNodeBase_t *)oldHead.value.Next;
 #endif
@@ -496,8 +549,12 @@ public:
 			int32	sequence;
 		} value;
 
+#if defined(X64BITS) && defined(POSIX)
+		unsigned __int128 value128;
+#else
 		int64 value64;
-	} TSLIST_NODE_ALIGN_POST;
+#endif
+	} TSLIST_HEAD_ALIGN_POST;
 
 	CTSQueue()
 	{
@@ -513,6 +570,11 @@ public:
 			DebuggerBreak();
 		}
 		m_Count = 0;
+#if defined(X64BITS) && defined(POSIX)
+		COMPILE_TIME_ASSERT( sizeof(NodeLink_t) == 16 );
+		m_Head.value128 = 0;
+		m_Tail.value128 = 0;
+#endif
 		m_Head.value.sequence = m_Tail.value.sequence = 0;
 		m_Head.value.pNode = m_Tail.value.pNode = new Node_t; // list always contains a dummy node
 		m_Head.value.pNode->pNext = End();
@@ -612,7 +674,9 @@ public:
 	void FinishPush( Node_t *pNode, const NodeLink_t &oldTail )
 	{
 		NodeLink_t newTail;
-
+#if defined(X64BITS) && defined(POSIX)
+		newTail.value128 = 0;
+#endif
 		newTail.value.pNode = pNode;
 		newTail.value.sequence = oldTail.value.sequence + 1;
 
@@ -637,8 +701,12 @@ public:
 
 		for (;;)
 		{
+#if defined(X64BITS) && defined(POSIX)
+			oldTail.value128 = __atomic_load_n( &m_Tail.value128, __ATOMIC_ACQUIRE );
+#else
 			oldTail.value.sequence = m_Tail.value.sequence;
 			oldTail.value.pNode = m_Tail.value.pNode;
+#endif
 			if ( InterlockedCompareExchangeNode( &(oldTail.value.pNode->pNext), pNode, End() ) == End() )
 			{
 				break;
@@ -674,6 +742,13 @@ public:
 
 		for (;;)
 		{
+#if defined(X64BITS) && defined(POSIX)
+			head.value128 = __atomic_load_n( &m_Head.value128, __ATOMIC_ACQUIRE );
+			tailSequence		= __atomic_load_n( &pTail->value.sequence, __ATOMIC_ACQUIRE );
+			pNext				= __atomic_load_n( &head.value.pNode->pNext, __ATOMIC_ACQUIRE );
+
+			if ( pNext && head.value.sequence == __atomic_load_n( pHeadSequence, __ATOMIC_RELAXED ) )
+#else
 			head.value.sequence = *pHeadSequence; // must grab sequence first, which allows condition below to ensure pNext is valid
 			ThreadMemoryBarrier(); // need a barrier to prevent reordering of these assignments
 			head.value.pNode	= *pHeadNode;
@@ -681,6 +756,7 @@ public:
          	pNext				= head.value.pNode->pNext;
 
 			if ( pNext && head.value.sequence == *pHeadSequence ) // Checking pNext only to force optimizer to not reorder the assignment to pNext and the compare of the sequence
+#endif
 			{
 				if ( bTestOptimizer )
 				{
@@ -705,6 +781,9 @@ public:
 				else if ( pNext != End() )
 				{
 					elem = pNext->elem; // NOTE: next could be a freed node here, by design
+#if defined(X64BITS) && defined(POSIX)
+					newHead.value128 = 0;
+#endif
 					newHead.value.pNode = pNext;
 					newHead.value.sequence = head.value.sequence + 1;
 					if ( InterlockedCompareExchangeNodeLink( pHead, newHead, head ) )
@@ -762,7 +841,19 @@ public:
 private:
 	Node_t *End() { return (Node_t *)this; } // just need a unique signifier
 
-#ifndef _WIN64
+#if defined(X64BITS) && defined(POSIX)
+	Node_t *InterlockedCompareExchangeNode( Node_t * volatile *ppNode, Node_t *value, Node_t *comperand )
+	{
+		return (Node_t *)::ThreadInterlockedCompareExchangePointer( (void * volatile *)ppNode, value, comperand );
+	}
+
+	bool InterlockedCompareExchangeNodeLink( NodeLink_t volatile *pLink, const NodeLink_t &value, const NodeLink_t &comperand )
+	{
+		unsigned __int128 expected = comperand.value128;
+		return __atomic_compare_exchange_n( &pLink->value128, &expected, value.value128, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST );
+	}
+
+#elif !defined(_WIN64)
 	Node_t *InterlockedCompareExchangeNode( Node_t * volatile *ppNode, Node_t *value, Node_t *comperand )
 	{
 		return (Node_t *)::ThreadInterlockedCompareExchangePointer( (void **)ppNode, value, comperand );

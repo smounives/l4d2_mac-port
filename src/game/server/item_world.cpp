@@ -199,38 +199,45 @@ void CItem::Spawn( void )
 	// Constrained start?
 	if ( HasSpawnFlags( SF_ITEM_START_CONSTRAINED ) )
 	{
-		//Constrain the weapon in place
-		IPhysicsObject *pReferenceObject, *pAttachedObject;
-
-		pReferenceObject = g_PhysWorldObject;
-		pAttachedObject = VPhysicsGetObject();
-
-		if ( pReferenceObject && pAttachedObject )
-		{
-			constraint_fixedparams_t fixed;
-			fixed.Defaults();
-			fixed.InitWithCurrentObjectState( pReferenceObject, pAttachedObject );
-
-			fixed.constraint.forceLimit	= lbs2kg( 10000 );
-			fixed.constraint.torqueLimit = lbs2kg( 10000 );
-
-			if( IPhysics2Actor * pAttachedActor = pAttachedObject->GetPhysics2Actor() )
-			{
-				// <sergiy> why not just make this thing static?
-				m_pConstraint = g_pPhys2World->CreateFixedConstraint( NULL, pAttachedActor, NULL, fixed );
-			}
-			else
-			{
-				m_pConstraint = physenv->CreateFixedConstraint( pReferenceObject, pAttachedObject, NULL, fixed );
-			}
-
-			m_pConstraint->SetGameData( (void *) this );
-		}
+		ConstrainItem();
 	}
 #endif //CLIENT_DLL
 
 	NetworkQuantize();
 
+}
+
+void CItem::ConstrainItem( void )
+{
+#if !defined( CLIENT_DLL )
+	// Constrain the weapon in place
+	IPhysicsObject *pReferenceObject, *pAttachedObject;
+
+	pReferenceObject = g_PhysWorldObject;
+	pAttachedObject = VPhysicsGetObject();
+
+	if ( pReferenceObject && pAttachedObject )
+	{
+		constraint_fixedparams_t fixed;
+		fixed.Defaults();
+		fixed.InitWithCurrentObjectState( pReferenceObject, pAttachedObject );
+
+		fixed.constraint.forceLimit	= lbs2kg( 10000 );
+		fixed.constraint.torqueLimit = lbs2kg( 10000 );
+
+		if( IPhysics2Actor * pAttachedActor = pAttachedObject->GetPhysics2Actor() )
+		{
+			// <sergiy> why not just make this thing static?
+			m_pConstraint = g_pPhys2World->CreateFixedConstraint( NULL, pAttachedActor, NULL, fixed );
+		}
+		else
+		{
+			m_pConstraint = physenv->CreateFixedConstraint( pReferenceObject, pAttachedObject, NULL, fixed );
+		}
+
+		m_pConstraint->SetGameData( (void *) this );
+	}
+#endif
 }
 
 void CItem::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )

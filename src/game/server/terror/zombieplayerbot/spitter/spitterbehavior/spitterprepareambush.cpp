@@ -439,7 +439,7 @@ ActionResult< Spitter > SpitterAttack::Update( Spitter *me, float interval )
 	me->SetSpitTarget( m_hVictim );
 
 	// Always track the victim with our head.
-	pBody->AimHeadTowards( m_hVictim, IBody::CRITICAL, 0.5f );
+	pBody->AimHeadTowards( m_hVictim, IBody::CRITICAL, 0.5f, NULL, "Track Victim" );
 
 	if( m_bIsSpitting )
 	{

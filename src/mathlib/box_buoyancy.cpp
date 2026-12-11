@@ -50,6 +50,74 @@ FORCEINLINE fltx4 CombineXYZ_Special( const fltx4 & x, const fltx4 & y, const fl
 	return __vmrghw(r0, y);
 }
 
+#elif USE_STDC_FOR_SIMD
+FORCEINLINE fltx4 PermYXZW( const fltx4 & a )
+{
+	fltx4 r;
+	SubFloat( r, 0 ) = SubFloat( a, 1 );
+	SubFloat( r, 1 ) = SubFloat( a, 0 );
+	SubFloat( r, 2 ) = SubFloat( a, 2 );
+	SubFloat( r, 3 ) = SubFloat( a, 3 );
+	return r;
+}
+FORCEINLINE fltx4 PermXZYW( const fltx4 & a )
+{
+	fltx4 r;
+	SubFloat( r, 0 ) = SubFloat( a, 0 );
+	SubFloat( r, 1 ) = SubFloat( a, 2 );
+	SubFloat( r, 2 ) = SubFloat( a, 1 );
+	SubFloat( r, 3 ) = SubFloat( a, 3 );
+	return r;
+}
+FORCEINLINE fltx4 PermZYXW( const fltx4 & a )
+{
+	fltx4 r;
+	SubFloat( r, 0 ) = SubFloat( a, 2 );
+	SubFloat( r, 1 ) = SubFloat( a, 1 );
+	SubFloat( r, 2 ) = SubFloat( a, 0 );
+	SubFloat( r, 3 ) = SubFloat( a, 3 );
+	return r;
+}
+FORCEINLINE fltx4 PermXXYW( const fltx4 & a )
+{
+	fltx4 r;
+	SubFloat( r, 0 ) = SubFloat( a, 0 );
+	SubFloat( r, 1 ) = SubFloat( a, 0 );
+	SubFloat( r, 2 ) = SubFloat( a, 1 );
+	SubFloat( r, 3 ) = SubFloat( a, 3 );
+	return r;
+}
+FORCEINLINE fltx4 PermYZZW( const fltx4 & a )
+{
+	fltx4 r;
+	SubFloat( r, 0 ) = SubFloat( a, 1 );
+	SubFloat( r, 1 ) = SubFloat( a, 2 );
+	SubFloat( r, 2 ) = SubFloat( a, 2 );
+	SubFloat( r, 3 ) = SubFloat( a, 3 );
+	return r;
+}
+FORCEINLINE fltx4 Sum3SIMD( const fltx4 &a )
+{
+	return SplatXSIMD( a ) + SplatYSIMD( a ) + SplatZSIMD( a );
+}
+FORCEINLINE fltx4 CombineSIMD( const fltx4 & row0, const fltx4 & row1, const fltx4 & row2, const fltx4 & row3 )
+{
+	fltx4 r;
+	SubFloat( r, 0 ) = SubFloat( row0, 0 );
+	SubFloat( r, 1 ) = SubFloat( row1, 0 );
+	SubFloat( r, 2 ) = SubFloat( row2, 0 );
+	SubFloat( r, 3 ) = SubFloat( row3, 0 );
+	return r;
+}
+FORCEINLINE fltx4 CombineXYZ_Special( const fltx4 & x, const fltx4 & y, const fltx4 & z )
+{
+	fltx4 r;
+	SubFloat( r, 0 ) = SubFloat( x, 0 );
+	SubFloat( r, 1 ) = SubFloat( y, 0 );
+	SubFloat( r, 2 ) = SubFloat( z, 0 );
+	SubFloat( r, 3 ) = SubFloat( z, 2 );
+	return r;
+}
 #else
 FORCEINLINE fltx4 PermYXZW( const fltx4 & a )
 {

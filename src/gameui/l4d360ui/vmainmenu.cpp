@@ -39,6 +39,8 @@
 #include "fmtstr.h"
 
 #include "matchmaking/left4dead/imatchext_l4d.h"
+#include "inputsystem/iinputsystem.h"
+#include "../common/steam_input_shim.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -48,6 +50,7 @@ using namespace L4D360UI;
 
 //=============================================================================
 static ConVar connect_lobby( "connect_lobby", "", FCVAR_HIDDEN, "Sets the lobby ID to connect to on start." );
+static ConVar controller_popup( "controller_popup_shown", "0", 0, "Tracks if controller popup has been shown" );
 static ConVar ui_old_options_menu( "ui_old_options_menu", "0", FCVAR_HIDDEN, "Brings up the old tabbed options dialog from Keyboard/Mouse when set to 1." );
 static ConVar ui_play_online_browser( "ui_play_online_browser",
 #if defined( _DEMO ) && !defined( _X360 )
@@ -58,6 +61,10 @@ static ConVar ui_play_online_browser( "ui_play_online_browser",
 									 FCVAR_RELEASE,
 #endif
 									 "Whether play online displays a browser or plain search dialog." );
+static ConVar ui_quickmatch_mode( "ui_quickmatch_mode", "coop", FCVAR_HIDDEN );
+static const char *g_szPreferredControlName = "BtnGameModes";
+ConVar ui_force_cloud_dialog( "ui_force_cloud_dialog", "0", FCVAR_DEVELOPMENTONLY | FCVAR_HIDDEN );
+ConVar ui_force_addon_dialog( "ui_force_addon_dialog", "0", FCVAR_DEVELOPMENTONLY | FCVAR_HIDDEN );
 
 void Demo_DisableButton( Button *pButton );
 void OpenGammaDialog( VPANEL parent );
@@ -200,10 +207,22 @@ void MainMenu::OnCommand( const char *command )
 
 	bool bOpeningFlyout = false;
 
-	if ( char const *szQuickMatch = StringAfterPrefix( command, "QuickMatch_" ) )
+	if ( char const *szQuickMatchMode = StringAfterPrefix( command, "QuickMatch_" ) )
 	{
-		szQuickMatch = ResolveGameModeName( szQuickMatch );
-
+		ui_quickmatch_mode.SetValue( szQuickMatchMode );
+		FlyoutMenu *pQuickMatchFlyout = dynamic_cast< FlyoutMenu* >( FindChildByName( "FlmQuickMatchFlyout" ) );
+		if ( pQuickMatchFlyout )
+		{
+			OnCommand( "FlmQuickMatchFlyout" );
+		}
+		else
+		{
+			OnCommand( "QuickMatchServer_any" );
+		}
+		return;
+	}
+	else if ( char const *szServerType = StringAfterPrefix( command, "QuickMatchServer_" ) )
+	{
 		if ( CheckAndDisplayErrorIfNotLoggedIn() ||
 			CUIGameData::Get()->CheckAndDisplayErrorIfNotSignedInToLive( this ) )
 			return;
@@ -222,16 +241,24 @@ void MainMenu::OnCommand( const char *command )
 			);
 		KeyValues::AutoDelete autodelete( pSettings );
 
+		const char *szQuickMatch = ResolveGameModeName( ui_quickmatch_mode.GetString() );
 		pSettings->SetString( "Game/mode", szQuickMatch );
+
+		if ( Q_stricmp( szServerType, "any" ) )
+		{
+			pSettings->SetString( "Options/server", szServerType );
+		}
 
 		// TCR: We need to respect the default difficulty
 		if ( GameModeHasDifficulty( szQuickMatch ) )
 			pSettings->SetString( "Game/difficulty", GameModeGetDefaultDifficulty( szQuickMatch ) );
 
 		g_pMatchFramework->MatchSession( pSettings );
+		return;
 	}
 	else if ( char const *szCustomMatch = StringAfterPrefix( command, "CustomMatch_" ) )
 	{
+		g_szPreferredControlName = "BtnGameModes";
 		szCustomMatch = ResolveGameModeName( szCustomMatch );
 
 		if ( CheckAndDisplayErrorIfNotLoggedIn() ||
@@ -392,6 +419,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if ( !Q_stricmp( command, "PlayChallenge" ) )
 	{
+		g_szPreferredControlName = "BtnGameModes";
 #if !defined( NO_STEAM )
 		if ( CL4DBasePanel::GetSingleton().AddOnsLoaded() == false )
 		{
@@ -464,6 +492,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if ( !Q_strcmp( command, "SoloPlay" ) )
 	{
+		g_szPreferredControlName = "BtnGameModes";
 		KeyValues *pSettings = KeyValues::FromString(
 			"Settings",
 			" System { "
@@ -482,6 +511,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if ( !Q_strcmp( command, "DeveloperCommentary" ) )
 	{
+		g_szPreferredControlName = "BtnExtras";
 #ifdef _X360
 		if ( XBX_GetNumGameUsers() > 1 )
 		{
@@ -519,6 +549,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if ( !Q_strcmp( command, "StatsAndAchievements" ) )
 	{
+		g_szPreferredControlName = "BtnStatsAndAchievements";
 		// If PC make sure that the Steam user is logged in
 		if ( CheckAndDisplayErrorIfNotLoggedIn() )
 			return;
@@ -588,6 +619,18 @@ void MainMenu::OnCommand( const char *command )
 		}
 		CL4DBasePanel::GetSingleton().OpenWindow(WT_CONTROLLER, this, true );
 	}
+	else if (!Q_strcmp(command, "SteamController"))
+	{
+		g_szPreferredControlName = "BtnOptions";
+		if ( ISteamInput006 *pSteamInput = GetSteamInputInterface() )
+		{
+			InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+			if ( pSteamInput->GetConnectedControllers( handles ) > 0 )
+			{
+				pSteamInput->ShowBindingPanel( handles[0] );
+			}
+		}
+	}
 	else if (!Q_strcmp(command, "Storage"))
 	{
 #ifdef _X360
@@ -650,6 +693,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if (!Q_strcmp(command, "QuitGame"))
 	{
+		g_szPreferredControlName = "BtnQuit";
 		if ( IsPC() )
 		{
 			GenericConfirmation* confirmation = 
@@ -676,6 +720,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if ( !Q_stricmp( command, "QuitGame_NoConfirm" ) )
 	{
+		g_szPreferredControlName = "BtnQuit";
 		if ( IsPC() )
 		{
 			engine->ClientCmd_Unrestricted( "quit" );
@@ -714,6 +759,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if (!Q_strcmp(command, "ChangeGamers"))	// guest SIGN-IN command
 	{
+		g_szPreferredControlName = "BtnChangeGamers";
 		CAttractScreen::SetAttractMode( CAttractScreen::ATTRACT_GUESTSIGNIN, XBX_GetUserId( iUserSlot ) );
 		OnCommand( "ActivateAttractScreen" );
 	}
@@ -733,6 +779,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if (!Q_strcmp(command, "Audio"))
 	{
+		g_szPreferredControlName = "BtnOptions";
 		if ( ui_old_options_menu.GetBool() )
 		{
 			CL4DBasePanel::GetSingleton().OpenOptionsDialog( this );
@@ -749,6 +796,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if (!Q_strcmp(command, "Video"))
 	{
+		g_szPreferredControlName = "BtnOptions";
 		if ( ui_old_options_menu.GetBool() )
 		{
 			CL4DBasePanel::GetSingleton().OpenOptionsDialog( this );
@@ -765,6 +813,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if (!Q_strcmp(command, "Brightness"))
 	{
+		g_szPreferredControlName = "BtnOptions";
 		if ( ui_old_options_menu.GetBool() )
 		{
 			CL4DBasePanel::GetSingleton().OpenOptionsDialog( this );
@@ -777,6 +826,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if (!Q_strcmp(command, "KeyboardMouse"))
 	{
+		g_szPreferredControlName = "BtnOptions";
 		if ( ui_old_options_menu.GetBool() )
 		{
 			CL4DBasePanel::GetSingleton().OpenOptionsDialog( this );
@@ -793,6 +843,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if (!Q_strcmp(command, "MultiplayerSettings"))
 	{
+		g_szPreferredControlName = "BtnOptions";
 		if ( ui_old_options_menu.GetBool() )
 		{
 			CL4DBasePanel::GetSingleton().OpenOptionsDialog( this );
@@ -809,6 +860,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if (!Q_strcmp(command, "CloudSettings"))
 	{
+		g_szPreferredControlName = "BtnOptions";
 		// standalone cloud settings dialog, PC only
 		if ( m_ActiveControl )
 		{
@@ -838,6 +890,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if ( !Q_stricmp( command, "ShowBlogPost" ) )
 	{
+		g_szPreferredControlName = "BtnBlogPost";
 		CL4DBasePanel::GetSingleton().OpenWindow( WT_BLOGPOST, this, true, NULL );
 		CL4DBasePanel::GetSingleton().PlayUISound( UISOUND_ACCEPT );
 		OnPlayerSeenBlogPost();
@@ -862,6 +915,7 @@ void MainMenu::OnCommand( const char *command )
 	}
 	else if( !Q_strcmp( command, "Addons" ) )
 	{
+		g_szPreferredControlName = "BtnAddons";
 #if !defined( NO_STEAM )
 		if ( CL4DBasePanel::GetSingleton().AddOnsLoaded() == false )
 		{
@@ -892,6 +946,31 @@ void MainMenu::OnCommand( const char *command )
 				pchCommand = "FlmOptionsGuestFlyout";
 			}
 #endif
+		}
+		else if ( !Q_stricmp( command, "FlmQuickMatchFlyout" ) )
+		{
+			g_szPreferredControlName = "BtnGameModes";
+			struct ModeCmdPair { const char *szMode; const char *szCommand; };
+			static ModeCmdPair s_modeCommands[] = {
+				{ "coop", "FlmCampaignFlyout" },
+				{ "challenge", "PlayChallenge" },
+				{ "versus", "VersusSoftLock" },
+				{ "mutation12", "FlmRealismVersusFlyout" },
+				{ "realism", "FlmRealismFlyout" },
+				{ "survival", "SurvivalCheck" },
+				{ "mutation15", "FlmVersusSurvivalFlyout" },
+				{ "scavenge", "ScavengeCheck" },
+			};
+			const char *szMode = ui_quickmatch_mode.GetString();
+			command = NULL;
+			for ( int i = 0; i < ARRAYSIZE( s_modeCommands ); ++i )
+			{
+				if ( !Q_strcmp( szMode, s_modeCommands[i].szMode ) )
+				{
+					command = s_modeCommands[i].szCommand;
+					break;
+				}
+			}
 		}
 		else if ( !Q_strcmp(command, "FlmVersusFlyout") )
 		{
@@ -938,7 +1017,7 @@ void MainMenu::OnCommand( const char *command )
 					for ( int iGameMode = 0; iGameMode < pGameModes->GetNumGameInfos(); iGameMode++ )
 					{
 						L4D360HybridButton *pHybrid = pGameModes->GetHybridButton( iGameMode );
-						if ( pHybrid && pHybrid->GetCommand() && !Q_strcmp( pHybrid->GetCommand()->GetString( "command"), command ) )
+						if ( pHybrid && pHybrid->GetCommand() && command && !Q_strcmp( pHybrid->GetCommand()->GetString( "command"), command ) )
 						{
 							pHybrid->NavigateFrom();
 							// open the menu next to the button that got clicked
@@ -953,7 +1032,7 @@ void MainMenu::OnCommand( const char *command )
 				if ( !bFound )
 				{
 					L4D360HybridButton *hybrid = dynamic_cast<L4D360HybridButton *>( GetChild( iChild ) );
-					if ( hybrid && hybrid->GetCommand() && !Q_strcmp( hybrid->GetCommand()->GetString( "command"), command ) )
+					if ( hybrid && hybrid->GetCommand() && command && !Q_strcmp( hybrid->GetCommand()->GetString( "command"), command ) )
 					{
 						hybrid->NavigateFrom();
 						// open the menu next to the button that got clicked
@@ -1091,6 +1170,7 @@ void MainMenu::OnThink()
 		{
 			const MaterialSystem_Config_t &config = materials->GetCurrentConfigForVideoCard();
 			pFlyout->SetControlEnabled( "BtnBrightness", !config.Windowed() );
+			pFlyout->SetControlEnabled( "BtnSteamController", g_pInputSystem && g_pInputSystem->GetNumSteamControllersConnected() > 0 );
 		}
 	}
 
@@ -1184,8 +1264,10 @@ void MainMenu::OnOpen()
 
 	{
 		static CGameUIConVarRef cl_cloud_settings( "cl_cloud_settings" );
-		if ( cl_cloud_settings.GetInt() == -1 )
+		if ( cl_cloud_settings.GetInt() == -1 || ui_force_cloud_dialog.GetInt() != 0 )
 		{
+			ui_force_cloud_dialog.SetValue( 0 );
+			CL4DBasePanel::GetSingleton().CloseAllWindows( 0 );
 			CL4DBasePanel::GetSingleton().OpenWindow( WT_STEAMCLOUDCONFIRM, this, false );
 			bSteamCloudVisible = true;
 		}
@@ -1193,8 +1275,10 @@ void MainMenu::OnOpen()
 
 	if ( !bSteamCloudVisible )
 	{
-		if ( AddonAssociation::CheckAndSeeIfShouldShow() )
+		if ( AddonAssociation::CheckAndSeeIfShouldShow() || ui_force_addon_dialog.GetInt() != 0 )
 		{
+			ui_force_addon_dialog.SetValue( 0 );
+			CL4DBasePanel::GetSingleton().CloseAllWindows( 0 );
 			CL4DBasePanel::GetSingleton().OpenWindow( WT_ADDONASSOCIATION, this, false );
 		}
 	}
@@ -1211,17 +1295,56 @@ void MainMenu::RunFrame()
 
 #endif // !NO_STEAM
 
+	if ( g_pInputSystem && !g_pInputSystem->GetNumSteamControllersConnected() && g_pInputSystem->GetJoystickCount() <= 0 && !controller_popup.GetBool() )
+	{
+		static SplitScreenConVarRef cl_mouselook( "cl_mouselook" );
+		cl_mouselook.SetValue( 0, 1 );
+		cl_mouselook.SetValue( 1, 1 );
+
+		CGameUIConVarRef joy_xcontroller_cfg_loaded( "joy_xcontroller_cfg_loaded" );
+		if ( joy_xcontroller_cfg_loaded.GetBool() )
+		{
+			engine->ClientCmd_Unrestricted( "exec undo360controller.cfg" );
+			joy_xcontroller_cfg_loaded.SetValue( 0 );
+		}
+
+		controller_popup.SetValue( 1 );
+	}
+
 	BaseClass::RunFrame();
 }
 
 //=============================================================================
-#ifdef _X360
 void MainMenu::Activate()
 {
 	BaseClass::Activate();
+#ifdef _X360
 	OnFlyoutMenuClose( NULL );
-}
+#else
+	if ( m_ActiveControl )
+	{
+		bool bValidActive = false;
+		for ( int i = 0; i < GetChildCount(); ++i )
+		{
+			if ( GetChild( i ) == m_ActiveControl )
+			{
+				bValidActive = true;
+				break;
+			}
+		}
+		if ( !bValidActive )
+		{
+			m_ActiveControl = NULL;
+		}
+	}
+	if ( vgui::Panel *pPreferred = FindChildByName( g_szPreferredControlName ) )
+	{
+		if ( m_ActiveControl )
+			m_ActiveControl->NavigateFrom();
+		pPreferred->NavigateTo();
+	}
 #endif
+}
 
 //=============================================================================
 void MainMenu::PaintBackground() 
@@ -1233,11 +1356,11 @@ void MainMenu::SetFooterState()
 	CL4DFooterPanel *footer = L4D360UI::CL4DBasePanel::GetSingleton().GetFooterPanel();
 	if ( footer )
 	{
-		CL4DFooterPanel::FooterButtons_t buttons = FB_ABUTTON;
+		CL4DFooterPanel::FooterButtons_t buttons = FB_ABUTTON | FB_XBUTTON;
 #if defined( _X360 )
-		if ( XBX_GetPrimaryUserIsGuest() == 0 )
+		if ( XBX_GetPrimaryUserIsGuest() != 0 )
 		{
-			buttons |= FB_XBUTTON;
+			buttons &= ~FB_XBUTTON;
 		}
 #endif
 
@@ -1251,6 +1374,8 @@ void MainMenu::SetFooterState()
 void MainMenu::ApplySchemeSettings( IScheme *pScheme )
 {
 	BaseClass::ApplySchemeSettings( pScheme );
+
+	m_ActiveControl = NULL;
 
 	const char *pSettings = "Resource/UI/L4D360UI/MainMenu.res";
 
@@ -1364,35 +1489,18 @@ void MainMenu::ApplySchemeSettings( IScheme *pScheme )
 
 	SetFooterState();
 
-	if ( IsX360() )
-	{		
-		GameModes *pGameModes =  dynamic_cast< GameModes* >( FindChildByName( "BtnGameModes" ) );	
-		if ( pGameModes )
-		{
-			char lastActive[MAX_PATH];
-			if ( pGameModes->GetLastActiveNameId( lastActive, sizeof( lastActive ) ) )
-			{
-				pGameModes->SetActive( lastActive, true );
-			}
-			else
-			{
-				pGameModes->SetActive( "BtnPlaySolo", true );
-			}
-			m_ActiveControl = pGameModes;
-		}
-	}
-
-	if ( IsPC() )
+	if ( GameModes *pGameModes = dynamic_cast< GameModes* >( FindChildByName( "BtnGameModes" ) ) )
 	{
-		vgui::Panel *firstPanel = FindChildByName( "BtnCoOp" );
-		if ( firstPanel )
+		char lastActive[MAX_PATH];
+		if ( pGameModes->GetLastActiveNameId( lastActive, sizeof( lastActive ) ) )
 		{
-			if ( m_ActiveControl )
-			{
-				m_ActiveControl->NavigateFrom( );
-			}
-			firstPanel->NavigateTo();
+			pGameModes->SetActive( lastActive, true );
 		}
+		else
+		{
+			pGameModes->SetActive( "BtnPlaySolo", true );
+		}
+		m_ActiveControl = pGameModes;
 	}
 
 #if defined( _X360 ) && defined( _DEMO )

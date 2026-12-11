@@ -335,7 +335,10 @@ void PackEntities_NetworkBackDoor(
 	InvalidateSharedEdictChangeInfos();
 }
 
-static ConVar sv_parallel_packentities( "sv_parallel_packentities", "1" );
+// NOTE: CFrameSnapshotManager::m_PackedEntities (CUtlFixedMemory) is reallocated while packing;
+// worker threads read it without the write mutex, which corrupts the block array and crashes
+// in CUtlFixedMemory::FindBlock(). Keep packing single threaded for stability.
+static ConVar sv_parallel_packentities( "sv_parallel_packentities", "0" );
 
 struct PackWork_t
 {

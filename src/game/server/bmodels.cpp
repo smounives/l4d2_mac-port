@@ -1375,7 +1375,7 @@ public:
 	void InputEnable( inputdata_t &inputdata );
 	void InputDisable( inputdata_t &inputdata );
 
-private:
+protected:
 
 	string_t						m_iFilterName;
 	CHandle<CBaseFilter>			m_hFilter;
@@ -1462,4 +1462,36 @@ void CFuncVPhysicsClip::InputDisable( inputdata_t &inputdata )
 {
 	VPhysicsGetObject()->EnableCollisions(false);
 	m_bDisabled = true;
+}
+
+class CScriptVPhysicsClip : public CFuncVPhysicsClip
+{
+	DECLARE_CLASS( CScriptVPhysicsClip, CFuncVPhysicsClip );
+	DECLARE_DATADESC();
+
+public:
+	void Spawn( void );
+
+private:
+	Vector m_vExtent;
+};
+
+BEGIN_DATADESC( CScriptVPhysicsClip )
+	DEFINE_KEYFIELD( m_vExtent, FIELD_VECTOR, "extent" ),
+END_DATADESC()
+
+LINK_ENTITY_TO_CLASS( script_clip_vphysics, CScriptVPhysicsClip );
+
+void CScriptVPhysicsClip::Spawn( void )
+{
+	SetMoveType( MOVETYPE_PUSH );
+	SetSolid( SOLID_OBB );
+	AddSolidFlags( FSOLID_NOT_SOLID );
+	AddEffects( EF_NODRAW );
+	CollisionProp()->SetCollisionBounds( -m_vExtent, m_vExtent );
+	CreateVPhysics();
+	if ( IPhysicsObject *pPhysicsObject = VPhysicsGetObject() )
+	{
+		pPhysicsObject->EnableCollisions( !m_bDisabled );
+	}
 }

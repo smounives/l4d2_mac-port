@@ -327,6 +327,12 @@ public:
 	void				OnAmmoPickedUp( void );
 	void				ScriptGivePrimaryAmmo( int nCount );
 	void				ScriptGiveNamedItem( const char *pszName );
+	void				ScriptGiveNamedItemWithSkin( const char *pszName, int iSkin );
+	void				ScriptDropItem( const char *pszItem );
+	bool				ScriptSwitchToItem( const char *pszItem );
+	HSCRIPT				ScriptGetLastKnownArea( void ) const;
+	bool				ScriptIsInCombat( void ) const;
+	HSCRIPT				ScriptGetSpecialInfectedDominatingMe( void );
 	int					ScriptGetButtons( void ) const;
 	virtual bool		Weapon_CanUse( CBaseCombatWeapon *pWeapon );
 	bool				CanUseWeapon( CSWeaponID weaponID ) const;
@@ -3061,5 +3067,7 @@ private:
 };
 
 extern CUtlVector< CSurvivorDeathModel * > g_DeadSurvivors;
+
+extern void PrecachePlayerModelAndMaterials( CBaseAnimating *entity, const char *pathname, const char *pszVariantName, CUtlVector< const char * > *modelPaths );
 
 #endif // TERRORPLAYER_H

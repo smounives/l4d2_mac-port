@@ -71,6 +71,7 @@ END_SEND_TABLE()
 //=========================================================
 //=========================================================
 CUtlVector<Witch *>TheWitches;
+static CUtlVector< const char * > WitchModels;
 
 
 //----------------------------------------------------------------------------------------------------------
@@ -84,6 +85,7 @@ Witch::Witch( void )
 	m_flRageRampStartTime = -1.f;
 	m_flRageRampDuration = 0.f;
 	m_hPendingHarasser = NULL;
+	m_nDamageTypes = 0;
 
 	TheWitches.AddToTail( this );
 }
@@ -111,7 +113,7 @@ void Witch::Spawn( void )
 	}
 	else
 	{
-		SetModel( "models/infected/witch.mdl" );
+		SetModel( WitchModels.Count() > 0 ? WitchModels[0] : "models/infected/witch.mdl" );
 	}
 
 	BaseClass::Spawn();
@@ -155,13 +157,21 @@ void Witch::Precache()
 		return;
 	}
 
+	for ( int i = 0; i < WitchModels.Count(); ++i )
+	{
+		if ( WitchModels[i] )
+		{
+			delete[] WitchModels[i];
+		}
+	}
+	WitchModels.RemoveAll();
+
+	PrecachePlayerModelAndMaterials( this, "models/infected/witch.mdl", "WitchVariant", &WitchModels );
+	PrecacheParticleSystem( "witch_eye_glow" );
+
 	if ( FStrEq( STRING( gpGlobals->mapname ), "c6m1_riverbank" ) )
 	{
 		PrecacheModel( "models/infected/witch_bride.mdl" );
-	}
-	else
-	{
-		PrecacheModel( "models/infected/witch.mdl" );
 	}
 
 	PrecacheScriptSound( "WitchZombie.Despair" );
@@ -230,12 +240,60 @@ int	Witch::OnTakeDamage_Alive( const CTakeDamageInfo &info )
 	}
 
 	// Update Witch damage counter
+	if ( player && IsASurvivorTeam( player->GetTeamNumber() ) )
+	{
+		m_nDamageTypes |= info.GetDamageType();
+	}
+
 	int damage = healthPrev - healthAfter;
 	if ( player )
 	{
 		player->IncrementDamageToWitch( damage );
 	}
 	return ret;
+}
+
+void Witch::Event_Killed( const CTakeDamageInfo &info )
+{
+	BaseClass::Event_Killed( info );
+
+	ZombieDeath deathNotice( this, ZOMBIE_WITCH );
+	ForEachPlayer( deathNotice );
+
+	CTerrorPlayer *attacker = ToTerrorPlayer( info.GetAttacker() );
+	int iAttackerUserID = attacker ? attacker->GetUserID() : -1;
+
+	bool bOneShotKill = false;
+	if ( ( m_damageInflictorList.Find( iAttackerUserID ) > -1 ) && ( 1 == m_damageInflictorList.Count() ) && ( gpGlobals->curtime < ( 0.100f + m_fFirstDamageTime ) ) )
+	{
+		bOneShotKill = true;
+	}
+
+	bool bMeleeOnly = false;
+	if ( m_nDamageTypes != 0 )
+	{
+		bMeleeOnly = ( attacker != NULL ) && ( ( m_nDamageTypes & ~( DMG_SLASH | DMG_MELEE | DMG_REMOVENORAGDOLL | DMG_HEADSHOT | DMG_DISMEMBER ) ) == 0 );
+	}
+	m_nDamageTypes = 0;
+
+	IGameEvent *event = gameeventmanager->CreateEvent( "witch_killed" );
+	if ( event )
+	{
+		event->SetInt( "userid", iAttackerUserID );
+		event->SetInt( "witchid", entindex() );
+		event->SetBool( "oneshot", bOneShotKill );
+		event->SetBool( "melee_only", bMeleeOnly );
+		event->SetBool( "bride", GetGender() == GENDER_BRIDE );
+		gameeventmanager->FireEvent( event );
+	}
+
+	if ( attacker )
+	{
+		char szModifiers[256];
+		float flDist = attacker->GetAbsOrigin().DistTo( GetAbsOrigin() );
+		V_snprintf( szModifiers, sizeof( szModifiers ), "SubjectIsA:%s,Distance:%f,OneShot:%s", ZombieClassName( GetClass() ), flDist, bOneShotKill ? "1" : "0" );
+		attacker->SpeakIfAllowed( "KilledZombie", SPEECH_PRIORITY_NORMAL, szModifiers );
+	}
 }
 
 

@@ -1,0 +1,45 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-macos, arm64e-macos ]
+install-name:    '@loader_path/libsteam_api.dylib'
+current-version: 1.0.0
+compatibility-version: 1.0.0
+exports:
+  - targets:         [ arm64-macos, arm64e-macos ]
+    symbols:
+      [ _GetHSteamPipe,
+        _GetHSteamUser,
+        _SteamAPI_GetHSteamPipe,
+        _SteamAPI_GetHSteamUser,
+        _SteamAPI_GetSteamInstallPath,
+        _SteamAPI_Init,
+        _SteamAPI_InitSafe,
+        _SteamAPI_IsSteamRunning,
+        _SteamAPI_RegisterCallResult,
+        _SteamAPI_RegisterCallback,
+        _SteamAPI_RestartAppIfNecessary,
+        _SteamAPI_RunCallbacks,
+        _SteamAPI_SetBreakpadAppID,
+        _SteamAPI_SetMiniDumpComment,
+        _SteamAPI_SetTryCatchCallbacks,
+        _SteamAPI_Shutdown,
+        _SteamAPI_UnregisterCallResult,
+        _SteamAPI_UnregisterCallback,
+        _SteamAPI_UseBreakpadCrashHandler,
+        _SteamAPI_WriteMiniDump,
+        _SteamClient,
+        _SteamGameServer_BSecure,
+        _SteamGameServer_GetHSteamPipe,
+        _SteamGameServer_GetHSteamUser,
+        _SteamGameServer_GetIPCCallCount,
+        _SteamGameServer_GetSteamID,
+        _SteamGameServer_InitSafe,
+        _SteamGameServer_RunCallbacks,
+        _SteamGameServer_Shutdown,
+        _SteamInternal_ContextInit,
+        _SteamInternal_CreateInterface,
+        _SteamInternal_FindOrCreateGameServerInterface,
+        _SteamInternal_FindOrCreateUserInterface,
+        _SteamInternal_GameServer_Init,
+        _g_pSteamClientGameServer ]
+...

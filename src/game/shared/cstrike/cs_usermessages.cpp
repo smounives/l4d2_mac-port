@@ -86,5 +86,6 @@ void RegisterUserMessages()
 	usermessages->Register( "VoteStart", -1 );
 	usermessages->Register( "VotePass", -1 );
 	usermessages->Register( "VoteFail", 1 );
+	usermessages->Register( "SavedConvar", -1 );
 }
 

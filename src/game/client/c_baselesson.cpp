@@ -972,21 +972,21 @@ void CIconLesson::UpdateLocatorTarget( CLocatorTarget *pLocatorTarget, C_BaseEnt
 #define LESSON_VARIABLE_INIT_INFO( _varEnum, _varName, _varType ) \
 	void Init_##_varEnum ( void ) \
 	{ \
-		iOffset = offsetof( CScriptedIconLesson, CScriptedIconLesson::_varName ); \
+		iOffset = offsetof( CScriptedIconLesson, _varName ); \
 		varType = LessonParamTypeFromString( #_varType ); \
 	}
 
 #define LESSON_VARIABLE_INIT_INFO_EHANDLE( _varEnum, _varName, _varType ) \
 	void Init_##_varEnum( void ) \
 	{ \
-		iOffset = offsetof( CScriptedIconLesson, CScriptedIconLesson::_varName ); \
+		iOffset = offsetof( CScriptedIconLesson, _varName ); \
 		varType = FIELD_EHANDLE; \
 	}
 
 #define LESSON_VARIABLE_INIT_INFO_STRING( _varEnum, _varName, _varType ) \
 	void Init_##_varEnum( void ) \
 	{ \
-		iOffset = offsetof( CScriptedIconLesson, CScriptedIconLesson::_varName ); \
+		iOffset = offsetof( CScriptedIconLesson, _varName ); \
 		varType = FIELD_STRING; \
 	}
 

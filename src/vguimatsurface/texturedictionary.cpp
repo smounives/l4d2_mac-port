@@ -68,7 +68,7 @@ public:
 
  	bool IsReference() const { return ( m_Flags & TEXTURE_IS_REFERENCE ) ? true : false; }
 
-	void SetTextureRGBA( const char* rgba, int wide, int tall, ImageFormat format );
+	void SetTextureRGBA( const char* rgba, int wide, int tall, ImageFormat format, bool bFiltering = false );
 	void SetSubTextureRGBA( int drawX, int drawY, unsigned const char *rgba, int subTextureWide, int subTextureTall );
 
 	float	m_s0, m_t0, m_s1, m_t1;
@@ -126,6 +126,7 @@ public:
 
 	void SetTextureRGBA( int id, const char* rgba, int wide, int tall );
 	void SetTextureRGBAEx( int id, const char* rgba, int wide, int tall, ImageFormat format );
+	void SetTextureRGBAEx2( int id, const char* rgba, int wide, int tall, ImageFormat format, bool bFiltering );
 	void SetSubTextureRGBA( int id, int drawX, int drawY, unsigned const char *rgba, int subTextureWide, int subTextureTall );
 
 	int	FindTextureIdForTextureFile( char const *pFileName );
@@ -372,7 +373,7 @@ void CMatSystemTexture::ReleaseRegen( void )
 	}
 }
 
-void CMatSystemTexture::SetTextureRGBA( const char *rgba, int width, int height, ImageFormat format )
+void CMatSystemTexture::SetTextureRGBA( const char *rgba, int width, int height, ImageFormat format, bool bFiltering )
 {
 	Assert( IsProcedural() );
 	if ( !IsProcedural() )
@@ -394,7 +395,7 @@ void CMatSystemTexture::SetTextureRGBA( const char *rgba, int width, int height,
 			format,
 			TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT | 
 			TEXTUREFLAGS_NOMIP | TEXTUREFLAGS_NOLOD | TEXTUREFLAGS_SRGB |
-			TEXTUREFLAGS_PROCEDURAL | TEXTUREFLAGS_SINGLECOPY | TEXTUREFLAGS_POINTSAMPLE );
+			TEXTUREFLAGS_PROCEDURAL | TEXTUREFLAGS_SINGLECOPY | ( bFiltering ? 0 : TEXTUREFLAGS_POINTSAMPLE ) );
 
 		KeyValues *pVMTKeyValues = new KeyValues( "UnlitGeneric" );
 		pVMTKeyValues->SetInt( "$vertexcolor", 1 );
@@ -486,6 +487,13 @@ CRC32_t CMatSystemTexture::GetCRC() const
 
 void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 {
+	// Retain the new material before releasing the old one so rebinding an
+	// unretained IMaterial* with refcount == 1 does not destroy it mid-swap.
+	if ( pMaterial )
+	{
+		pMaterial->IncrementReferenceCount();
+	}
+
 	// Decrement references to old texture
 	CleanUpMaterial();
 
@@ -498,9 +506,6 @@ void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 		m_s1 = m_t1 = 1.0f;
 		return;
 	}
-
-	// Increment its reference count
-	m_pMaterial->IncrementReferenceCount();
 
 	// Compute texture size
 	m_iWide = m_pMaterial->GetMappingWidth();
@@ -548,6 +553,12 @@ void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 //-----------------------------------------------------------------------------
 void CMatSystemTexture::ReferenceOtherProcedural( CMatSystemTexture *pTexture, IMaterial *pMaterial )
 {
+	// Retain the new material before releasing the old one in case it matches m_pMaterial.
+	if ( pMaterial )
+	{
+		pMaterial->IncrementReferenceCount();
+	}
+
 	// Decrement references to old texture
 	CleanUpMaterial();
 
@@ -573,9 +584,6 @@ void CMatSystemTexture::ReferenceOtherProcedural( CMatSystemTexture *pTexture, I
 	m_t1 = pTexture->m_t1;
 
 	Assert( (pMaterial->GetMappingWidth() == m_iWide) && (pMaterial->GetMappingHeight() == m_iTall) );
-
-	// Increment its reference count
-	m_pMaterial->IncrementReferenceCount();
 
 	bool bFound;
 	IMaterialVar *tv = m_pMaterial->FindVar( "$baseTexture", &bFound );
@@ -659,13 +667,18 @@ void CTextureDictionary::SetTextureRGBA( int id, const char* rgba, int wide, int
 
 void CTextureDictionary::SetTextureRGBAEx( int id, const char* rgba, int wide, int tall, ImageFormat format )
 {
+	SetTextureRGBAEx2( id, rgba, wide, tall, format, false );
+}
+
+void CTextureDictionary::SetTextureRGBAEx2( int id, const char* rgba, int wide, int tall, ImageFormat format, bool bFiltering )
+{
 	if (!IsValidId(id))
 	{
 		Msg( "SetTextureRGBA: Invalid texture id %i\n", id );
 		return;
 	}
 	CMatSystemTexture &texture = m_Textures[id];
-	texture.SetTextureRGBA( rgba, wide, tall, format );
+	texture.SetTextureRGBA( rgba, wide, tall, format, bFiltering );
 }
 
 void CTextureDictionary::SetSubTextureRGBA( int id, int drawX, int drawY, unsigned const char *rgba, int subTextureWide, int subTextureTall )

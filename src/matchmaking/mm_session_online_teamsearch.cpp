@@ -53,7 +53,7 @@ protected:
 	// No voice
 	virtual void Voice_ProcessTalkers( KeyValues *pMachine, bool bAdd ) {}
 	virtual void Voice_CaptureAndTransmitLocalVoiceData() {}
-	virtual void Voice_Playback( KeyValues *msg ) {}
+	virtual void Voice_Playback( KeyValues *msg, XUID xuidSender ) {}
 	virtual void Voice_UpdateLocalHeadsetsStatus() {}
 	virtual void Voice_UpdateMutelist() {}
 

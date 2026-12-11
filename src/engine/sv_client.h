@@ -148,6 +148,8 @@ public:
 	CCheckTransmitInfo		m_PrevPackInfo;		// Used to speed up CheckTransmit.
 	CBitVec<MAX_EDICTS>		m_PrevTransmitEdict;
 	float					m_flTimeClientBecameFullyConnected;
+	double					m_dblLastStringCmdTime;
+	int						m_nStringCmdCount;
 };
 
 #endif // SV_CLIENT_H

@@ -27,6 +27,9 @@
 #define TRANSITION_TO_MOVIE_DELAY_TIME	0.5f	// how long to wait before starting the fade
 #define TRANSITION_TO_MOVIE_FADE_TIME	0.7f	// how fast to fade
 
+class ITexture;
+class ITextureRegenerator;
+
 namespace L4D360UI 
 {
 	enum WINDOW_TYPE 
@@ -227,6 +230,16 @@ namespace L4D360UI
 		BIKMaterial_t	m_VideoHandle;
 		static const BIKMaterial_t s_InvalidVideoHandle = BIKHANDLE_INVALID;
 		IBik *m_pVideoPlayer;
+#elif defined ( OSX )
+		void			*m_VideoHandle;
+		static void * const s_InvalidVideoHandle;
+		void			*m_pVideoPlayer;
+		ITexture		*m_pMacVideoTexture;
+		ITextureRegenerator *m_pMacVideoRegenerator;
+#else
+		int				m_VideoHandle;
+		static const int s_InvalidVideoHandle = -1;
+		void			*m_pVideoPlayer;
 #endif
 		IMaterial		*m_pMovieMaterial;
 		float			m_flU0, m_flV0, m_flU1, m_flV1;

@@ -24,7 +24,9 @@ const tchar* GetProcessorVendorId();
 
 static bool cpuid(unsigned long function, unsigned long& out_eax, unsigned long& out_ebx, unsigned long& out_ecx, unsigned long& out_edx)
 {
-#if defined(GNUC)
+#if defined(__aarch64__) || defined(__arm64__)
+	return false;
+#elif defined(GNUC)
 	asm("mov %%ebx, %%esi\n\t"
 		"cpuid\n\t"
 		"xchg %%esi, %%ebx"
@@ -274,6 +276,9 @@ const tchar* GetProcessorVendorId()
 	memset( VendorID, 0, sizeof(VendorID) );
 	if ( !cpuid(0,unused, VendorIDRegisters[0], VendorIDRegisters[2], VendorIDRegisters[1] ) )
 	{
+#if defined(__aarch64__) || defined(__arm64__)
+		_tcscpy( VendorID, _T( "Apple" ) );
+#else
 		if ( IsPC() )
 		{
 			_tcscpy( VendorID, _T( "Generic_x86" ) ); 
@@ -282,6 +287,7 @@ const tchar* GetProcessorVendorId()
 		{
 			_tcscpy( VendorID, _T( "PowerPC" ) ); 
 		}
+#endif
 	}
 	else
 	{
@@ -609,12 +615,31 @@ const CPUInformation* GetCPUInformation()
 	mib[1] = HW_NCPU;
 	len = sizeof(num_cpu);
 	sysctl(mib, 2, &num_cpu, &len, NULL, 0);
-	pi.m_nPhysicalProcessors = num_cpu;
-	pi.m_nLogicalProcessors  = num_cpu;
+	int physical_cpu = num_cpu, logical_cpu = num_cpu;
+	len = sizeof(physical_cpu);
+	sysctlbyname("hw.physicalcpu", &physical_cpu, &len, NULL, 0);
+	len = sizeof(logical_cpu);
+	sysctlbyname("hw.logicalcpu", &logical_cpu, &len, NULL, 0);
+	pi.m_nPhysicalProcessors = physical_cpu;
+	pi.m_nLogicalProcessors  = logical_cpu;
 
 #endif
 
 	// Determine Processor Features:
+#if defined(__aarch64__) || defined(__arm64__)
+	pi.m_bRDTSC        = true;
+	pi.m_bCMOV         = true;
+	pi.m_bFCMOV        = true;
+	pi.m_bMMX          = false;
+	pi.m_bSSE          = false;
+	pi.m_bSSE2         = false;
+	pi.m_bSSE3         = false;
+	pi.m_bSSSE3        = false;
+	pi.m_bSSE4a        = false;
+	pi.m_bSSE41        = false;
+	pi.m_bSSE42        = false;
+	pi.m_b3DNow        = false;
+#else
 	pi.m_bRDTSC        = CheckRDTSCTechnology();
 	pi.m_bCMOV         = CheckCMOVTechnology();
 	pi.m_bFCMOV        = CheckFCMOVTechnology();
@@ -627,6 +652,7 @@ const CPUInformation* GetCPUInformation()
 	pi.m_bSSE41        = CheckSSE41Technology();
 	pi.m_bSSE42        = CheckSSE42Technology();
 	pi.m_b3DNow        = Check3DNowTechnology();
+#endif
 	pi.m_szProcessorID = (tchar*)GetProcessorVendorId();
 	pi.m_bHT		   = pi.m_nPhysicalProcessors < pi.m_nLogicalProcessors; //HTSupported();
 

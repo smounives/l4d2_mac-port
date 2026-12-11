@@ -8,6 +8,9 @@
 #pragma once
 
 #ifdef OSX
+#ifndef GL_SILENCE_DEPRECATION
+#define GL_SILENCE_DEPRECATION
+#endif
 #include <OpenGL/gl.h>
 #include <OpenGL/glext.h>
 #elif defined(DX_TO_GL_ABSTRACTION)

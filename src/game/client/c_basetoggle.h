@@ -48,6 +48,15 @@ private:
 
 
 //--------------------------------------------------------------------------------------------------------
+class C_ScriptBaseButton: public C_BaseButton
+{
+public:
+	DECLARE_CLASS( C_ScriptBaseButton, C_BaseButton );
+	DECLARE_CLIENTCLASS();
+};
+
+
+//--------------------------------------------------------------------------------------------------------
 //
 //	CButtonTimed - func_button_timed
 //

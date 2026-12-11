@@ -4036,6 +4036,19 @@ void CPhysicsProp::OnSpawnBreakProp(CBreakableProp *pSpawnedProp)
 	BaseClass::OnSpawnBreakProp(pSpawnedProp);
 }
 
+void CPhysicsProp::OnBreak( const Vector &vecVelocity, const AngularImpulse &angVel, CBaseEntity *pBreaker )
+{
+	BaseClass::OnBreak( vecVelocity, angVel, pBreaker );
+
+	if ( !DebugZombieBreakables.GetBool() )
+	{
+		if ( m_breakableType > 0 && !IsAlive() )
+		{
+			TheNavMesh->OnBreakableBroken( this );
+		}
+	}
+}
+
 
 //-----------------------------------------------------------------------------
 // Purpose: 

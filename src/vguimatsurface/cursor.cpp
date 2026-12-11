@@ -10,7 +10,7 @@
 	#define OEMRESOURCE //for OCR_* cursor junk
 	#include "winlite.h"
 #endif
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	#include <Carbon/Carbon.h>
 #endif
 #include <appframework/ilaunchermgr.h>
@@ -261,6 +261,40 @@ void CursorSelect(HCursor hCursor)
 
 	ActivateCurrentCursor();
 
+#elif defined( USE_SDL )
+	switch (hCursor)
+	{
+	case dc_user:
+	case dc_none:
+	case dc_blank:
+		s_bCursorVisible = false;
+		break;
+
+	default:
+		// We don't support custom cursors at the moment (but could, if necessary).
+		// Fall through and use the arrow for now...
+		Assert(0);
+		hCursor = dc_arrow;
+
+	case dc_arrow:
+	case dc_waitarrow:
+	case dc_ibeam:
+	case dc_hourglass:
+	case dc_crosshair:
+	case dc_up:
+	case dc_sizenwse:
+	case dc_sizenesw:
+	case dc_sizewe:
+	case dc_sizens:
+	case dc_sizeall:
+	case dc_no:
+	case dc_hand:
+		s_bCursorVisible = true;
+		s_hCurrentCursor = s_pDefaultCursor[hCursor];
+		break;
+	}
+
+	ActivateCurrentCursor();
 #elif defined( OSX )
 
 	if ( hCursor == dc_none || hCursor == dc_user || hCursor == dc_blank )
@@ -354,42 +388,6 @@ void CursorSelect(HCursor hCursor)
 			SetThemeCursor( kThemePointingHandCursor );
 			break;
 	};
-	
-#elif defined( USE_SDL )
-	switch (hCursor)
-	{
-	case dc_user:
-	case dc_none:
-	case dc_blank:
-		s_bCursorVisible = false;
-		break;
-
-	default:
-		// We don't support custom cursors at the moment (but could, if necessary).
-		// Fall through and use the arrow for now...
-		Assert(0);
-		hCursor = dc_arrow;
-
-	case dc_arrow:
-	case dc_waitarrow:
-	case dc_ibeam:
-	case dc_hourglass:
-	case dc_crosshair:
-	case dc_up:
-	case dc_sizenwse:
-	case dc_sizenesw:
-	case dc_sizewe:
-	case dc_sizens:
-	case dc_sizeall:
-	case dc_no:
-	case dc_hand:
-		s_bCursorVisible = true;
-		s_hCurrentCursor = s_pDefaultCursor[hCursor];
-		break;
-	}
-
-	ActivateCurrentCursor();
-
 #else
 #error
 #endif
@@ -405,17 +403,17 @@ void ActivateCurrentCursor()
 	{
 #if defined( WIN32 ) && !defined( USE_SDL )
 		::SetCursor(s_hCurrentCursor);
-#elif defined( OSX )
-		if ( !CGCursorIsVisible() && !CommandLine()->FindParm("-keepmousehooked") )
-		{
-		  CGDisplayShowCursor(kCGDirectMainDisplay);
-		}
 #elif defined( USE_SDL )
 		if (s_hCurrentlySetCursor != s_hCurrentCursor)
 		{
 			s_hCurrentlySetCursor = s_hCurrentCursor;
 			g_pLauncherMgr->SetMouseCursor( s_hCurrentlySetCursor );
 			g_pLauncherMgr->SetMouseVisible(true);
+		}
+#elif defined( OSX )
+		if ( !CGCursorIsVisible() && !CommandLine()->FindParm("-keepmousehooked") )
+		{
+		  CGDisplayShowCursor(kCGDirectMainDisplay);
 		}
 
 #else
@@ -426,17 +424,17 @@ void ActivateCurrentCursor()
 	{
 #if defined( WIN32 ) && !defined( USE_SDL )
 		::SetCursor(NULL);
-#elif defined( OSX )
-		if ( CGCursorIsVisible() && !CommandLine()->FindParm("-keepmousehooked") )
-		{
-			CGDisplayHideCursor(kCGDirectMainDisplay);
-		}
 #elif defined( USE_SDL )
 		if (s_hCurrentlySetCursor != s_pDefaultCursor[dc_none])
 		{
 			s_hCurrentlySetCursor = s_pDefaultCursor[dc_none];
 			g_pLauncherMgr->SetMouseCursor( s_hCurrentlySetCursor );
 			g_pLauncherMgr->SetMouseVisible(false);
+		}
+#elif defined( OSX )
+		if ( CGCursorIsVisible() && !CommandLine()->FindParm("-keepmousehooked") )
+		{
+			CGDisplayHideCursor(kCGDirectMainDisplay);
 		}
 #else
 #error
@@ -484,6 +482,41 @@ void CursorGetPos(void *hwnd, int &x, int &y)
 	VCRHook_GetCursorPos( &pt );
 	VCRHook_ScreenToClient((HWND)hwnd, &pt);
 	x = pt.x; y = pt.y;
+#elif defined ( USE_SDL ) 
+	if ( s_bCursorVisible )
+	{
+		SDL_GetMouseState( &x, &y );
+
+		int windowHeight = 0;
+		int windowWidth = 0;
+		SDL_GetWindowSize( ( SDL_Window * )g_pLauncherMgr->GetWindowRef(), &windowWidth, &windowHeight );
+
+		int width = 0, height = 0;
+		g_pMaterialSystem->GetBackBufferDimensions( width, height );
+		if ( width <= 0 || height <= 0 )
+		{
+			CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
+			int rx, ry;
+			pRenderContext->GetViewport( rx, ry, width, height );
+		}
+
+		if ( windowWidth > 0 && windowHeight > 0 && width > 0 && height > 0 && ( width != windowWidth || height != windowHeight ) )
+		{
+			// scale the x/y back into the co-ords of the back buffer, not the scaled up window 
+			x = (int)( x * (float)width / (float)windowWidth + 0.5f );
+			y = (int)( y * (float)height / (float)windowHeight + 0.5f );
+		}
+	}
+	else 
+	{
+		// cursor is invisible, just say we have it pinned to the middle of the screen
+		CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
+		int rx, ry, width, height;
+		pRenderContext->GetViewport( rx, ry, width, height );
+		x = rx + width/2;
+		y = ry + height/2;
+		//printf( "Mouse(inv) x:%d y:%d %d %d\n", x, y, width, height );
+	}
 #elif defined( OSX )
 	
 	if ( s_bCursorVisible )
@@ -522,38 +555,6 @@ void CursorGetPos(void *hwnd, int &x, int &y)
 		//printf( "Mouse(inv) x:%d y:%d %d %d\n", x, y, width, height );
 	}
 
-#elif defined ( USE_SDL ) 
-	if ( s_bCursorVisible )
-	{
-		SDL_GetMouseState( &x, &y );
-
-		int windowHeight = 0;
-		int windowWidth = 0;
-		//unsigned int ignored;
-		SDL_GetWindowSize( ( SDL_Window * )g_pLauncherMgr->GetWindowRef(), &windowWidth, &windowHeight );
-
-		CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
-		int rx, ry, width, height;
-		pRenderContext->GetViewport( rx, ry, width, height );
-	
-		if ( width != windowWidth || height != windowHeight  )
-		{
-			// scale the x/y back into the co-ords of the back buffer, not the scaled up window 
-			//DevMsg( "Mouse x:%d y:%d %d %d %d %d\n", x, y, width, windowWidth, height, abs( height - windowHeight ) );
-			x = x * (float)width/windowWidth;
-			y = y * (float)height/windowHeight;
-		}
-	}
-	else 
-	{
-		// cursor is invisible, just say we have it pinned to the middle of the screen
-		CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
-		int rx, ry, width, height;
-		pRenderContext->GetViewport( rx, ry, width, height );
-		x = rx + width/2;
-		y = ry + height/2;
-		//printf( "Mouse(inv) x:%d y:%d %d %d\n", x, y, width, height );
-	}
 #else
 #error
 #endif

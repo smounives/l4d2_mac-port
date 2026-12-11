@@ -22,6 +22,9 @@ enum
 	JOYSTICK_MAX_BUTTON_COUNT = 32,
 	JOYSTICK_POV_BUTTON_COUNT = 4,
 	JOYSTICK_AXIS_BUTTON_COUNT = MAX_JOYSTICK_AXES * 2,
+
+	STEAM_CONTROLLER_MAX_BUTTON_COUNT = 30,
+	STEAM_CONTROLLER_AXIS_BUTTON_COUNT = 16,
 };
 
 #define JOYSTICK_BUTTON_INTERNAL( _joystick, _button ) ( JOYSTICK_FIRST_BUTTON + ((_joystick) * JOYSTICK_MAX_BUTTON_COUNT) + (_button) )
@@ -31,6 +34,12 @@ enum
 #define JOYSTICK_BUTTON( _joystick, _button ) ( (ButtonCode_t)JOYSTICK_BUTTON_INTERNAL( _joystick, _button ) )
 #define JOYSTICK_POV_BUTTON( _joystick, _button ) ( (ButtonCode_t)JOYSTICK_POV_BUTTON_INTERNAL( _joystick, _button ) )
 #define JOYSTICK_AXIS_BUTTON( _joystick, _button ) ( (ButtonCode_t)JOYSTICK_AXIS_BUTTON_INTERNAL( _joystick, _button ) )
+
+#define STEAM_CONTROLLER_BUTTON_INTERNAL( _controller, _button ) ( STEAM_CONTROLLER_FIRST_BUTTON + ((_controller) * STEAM_CONTROLLER_MAX_BUTTON_COUNT) + (_button) )
+#define STEAM_CONTROLLER_AXIS_BUTTON_INTERNAL( _controller, _button ) ( STEAM_CONTROLLER_FIRST_AXIS_BUTTON + ((_controller) * STEAM_CONTROLLER_AXIS_BUTTON_COUNT) + (_button) )
+
+#define STEAM_CONTROLLER_BUTTON( _controller, _button ) ( (ButtonCode_t)STEAM_CONTROLLER_BUTTON_INTERNAL( _controller, _button ) )
+#define STEAM_CONTROLLER_AXIS_BUTTON( _controller, _button ) ( (ButtonCode_t)STEAM_CONTROLLER_AXIS_BUTTON_INTERNAL( _controller, _button ) )
 
 enum ButtonCode_t
 {
@@ -176,6 +185,16 @@ enum ButtonCode_t
 
 	JOYSTICK_LAST = JOYSTICK_LAST_AXIS_BUTTON,
 
+	// Steam Controller
+	STEAM_CONTROLLER_FIRST = JOYSTICK_LAST + 1,
+
+	STEAM_CONTROLLER_FIRST_BUTTON = STEAM_CONTROLLER_FIRST,
+	STEAM_CONTROLLER_LAST_BUTTON = STEAM_CONTROLLER_BUTTON_INTERNAL( MAX_STEAM_CONTROLLERS-1, STEAM_CONTROLLER_MAX_BUTTON_COUNT-1 ),
+	STEAM_CONTROLLER_FIRST_AXIS_BUTTON,
+	STEAM_CONTROLLER_LAST_AXIS_BUTTON = STEAM_CONTROLLER_AXIS_BUTTON_INTERNAL( MAX_STEAM_CONTROLLERS-1, STEAM_CONTROLLER_AXIS_BUTTON_COUNT-1 ),
+
+	STEAM_CONTROLLER_LAST = STEAM_CONTROLLER_LAST_AXIS_BUTTON,
+
 	BUTTON_CODE_LAST,
 	BUTTON_CODE_COUNT = BUTTON_CODE_LAST - KEY_FIRST + 1,
 
@@ -207,6 +226,38 @@ enum ButtonCode_t
 	KEY_XSTICK2_LEFT,							// UAXIS NEGATIVE
 	KEY_XSTICK2_DOWN,							// VAXIS POSITIVE
 	KEY_XSTICK2_UP,								// VAXIS NEGATIVE
+
+	// Helpers for Steam Controller
+	STEAM_CONTROLLER_A = STEAM_CONTROLLER_FIRST_BUTTON,
+	STEAM_CONTROLLER_B,
+	STEAM_CONTROLLER_X,
+	STEAM_CONTROLLER_Y,
+	STEAM_CONTROLLER_DPAD_UP,
+	STEAM_CONTROLLER_DPAD_RIGHT,
+	STEAM_CONTROLLER_DPAD_DOWN,
+	STEAM_CONTROLLER_DPAD_LEFT,
+	STEAM_CONTROLLER_LEFT_BUMPER,
+	STEAM_CONTROLLER_RIGHT_BUMPER,
+	STEAM_CONTROLLER_LEFT_TRIGGER,
+	STEAM_CONTROLLER_RIGHT_TRIGGER,
+	STEAM_CONTROLLER_LEFT_GRIP,
+	STEAM_CONTROLLER_RIGHT_GRIP,
+	STEAM_CONTROLLER_LEFT_PAD_TOUCH,
+	STEAM_CONTROLLER_RIGHT_PAD_TOUCH,
+	STEAM_CONTROLLER_LEFT_PAD_CLICK,
+	STEAM_CONTROLLER_RIGHT_PAD_CLICK,
+	STEAM_CONTROLLER_LPAD_UP,
+	STEAM_CONTROLLER_LPAD_RIGHT,
+	STEAM_CONTROLLER_LPAD_DOWN,
+	STEAM_CONTROLLER_LPAD_LEFT,
+	STEAM_CONTROLLER_RPAD_UP,
+	STEAM_CONTROLLER_RPAD_RIGHT,
+	STEAM_CONTROLLER_RPAD_DOWN,
+	STEAM_CONTROLLER_RPAD_LEFT,
+	STEAM_CONTROLLER_SELECT,
+	STEAM_CONTROLLER_START,
+	STEAM_CONTROLLER_STEAM,
+	STEAM_CONTROLLER_NULL,
 };
 
 inline bool IsAlpha( ButtonCode_t code )
@@ -264,6 +315,21 @@ inline bool IsJoystickAxisCode( ButtonCode_t code )
 	return ( code >= JOYSTICK_FIRST_AXIS_BUTTON ) && ( code <= JOYSTICK_LAST_AXIS_BUTTON );
 }
 
+inline bool IsSteamControllerCode( ButtonCode_t code )
+{
+	return ( code >= STEAM_CONTROLLER_FIRST ) && ( code <= STEAM_CONTROLLER_LAST );
+}
+
+inline bool IsSteamControllerButtonCode( ButtonCode_t code )
+{
+	return ( code >= STEAM_CONTROLLER_FIRST_BUTTON ) && ( code <= STEAM_CONTROLLER_LAST_BUTTON );
+}
+
+inline bool IsSteamControllerAxisCode( ButtonCode_t code )
+{
+	return ( code >= STEAM_CONTROLLER_FIRST_AXIS_BUTTON ) && ( code <= STEAM_CONTROLLER_LAST_AXIS_BUTTON );
+}
+
 inline ButtonCode_t GetBaseButtonCode( ButtonCode_t code )
 {
 	if ( IsJoystickButtonCode( code ) )
@@ -282,6 +348,18 @@ inline ButtonCode_t GetBaseButtonCode( ButtonCode_t code )
 	{
 		int offset = ( code - JOYSTICK_FIRST_AXIS_BUTTON ) % JOYSTICK_AXIS_BUTTON_COUNT;
 		return (ButtonCode_t)( JOYSTICK_FIRST_AXIS_BUTTON + offset );
+	}
+
+	if ( IsSteamControllerButtonCode( code ) )
+	{
+		int offset = ( code - STEAM_CONTROLLER_FIRST_BUTTON ) % STEAM_CONTROLLER_MAX_BUTTON_COUNT;
+		return (ButtonCode_t)( STEAM_CONTROLLER_FIRST_BUTTON + offset );
+	}
+
+	if ( IsSteamControllerAxisCode( code ) )
+	{
+		int offset = ( code - STEAM_CONTROLLER_FIRST_AXIS_BUTTON ) % STEAM_CONTROLLER_AXIS_BUTTON_COUNT;
+		return (ButtonCode_t)( STEAM_CONTROLLER_FIRST_AXIS_BUTTON + offset );
 	}
 
 	return code;
@@ -307,16 +385,29 @@ inline int GetJoystickForCode( ButtonCode_t code )
 		int offset = ( code - JOYSTICK_FIRST_AXIS_BUTTON ) / JOYSTICK_AXIS_BUTTON_COUNT;
 		return offset;
 	}
+	if ( IsSteamControllerButtonCode( code ) )
+	{
+		int offset = ( code - STEAM_CONTROLLER_FIRST_BUTTON ) / STEAM_CONTROLLER_MAX_BUTTON_COUNT;
+		return offset;
+	}
+	if ( IsSteamControllerAxisCode( code ) )
+	{
+		int offset = ( code - STEAM_CONTROLLER_FIRST_AXIS_BUTTON ) / STEAM_CONTROLLER_AXIS_BUTTON_COUNT;
+		return offset;
+	}
 
 	return 0;
 }
 
 inline ButtonCode_t ButtonCodeToJoystickButtonCode( ButtonCode_t code, int nDesiredJoystick )
 {
-	if ( !IsJoystickCode( code ) || nDesiredJoystick == 0 )
+	if ( (!IsJoystickCode( code ) && !IsSteamControllerCode( code )) || nDesiredJoystick == 0 )
 		return code;
 
-	nDesiredJoystick = clamp( nDesiredJoystick, 0, MAX_JOYSTICKS - 1 );
+	if ( IsJoystickCode( code ) )
+		nDesiredJoystick = clamp( nDesiredJoystick, 0, MAX_JOYSTICKS - 1 );
+	else
+		nDesiredJoystick = clamp( nDesiredJoystick, 0, MAX_STEAM_CONTROLLERS - 1 );
 
 	code = GetBaseButtonCode( code );
 
@@ -337,6 +428,18 @@ inline ButtonCode_t ButtonCodeToJoystickButtonCode( ButtonCode_t code, int nDesi
 	{
 		int nOffset = code - JOYSTICK_FIRST_AXIS_BUTTON;
 		return JOYSTICK_AXIS_BUTTON( nDesiredJoystick, nOffset );
+	}
+
+	if ( IsSteamControllerButtonCode( code ) )
+	{
+		int nOffset = code - STEAM_CONTROLLER_FIRST_BUTTON;
+		return STEAM_CONTROLLER_BUTTON( nDesiredJoystick, nOffset );
+	}
+
+	if ( IsSteamControllerAxisCode( code ) )
+	{
+		int nOffset = code - STEAM_CONTROLLER_FIRST_AXIS_BUTTON;
+		return STEAM_CONTROLLER_AXIS_BUTTON( nDesiredJoystick, nOffset );
 	}
 
 	return code;

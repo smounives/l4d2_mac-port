@@ -30,6 +30,8 @@
 #include "tier1/convar_serverbounded.h"
 #include "c_baseplayer.h"
 #include "ienginevgui.h"
+#include "terror/hud/radialmenu.h"
+#include "../common/steam_input_shim.h"
 
 #if defined( _X360 )
 #include "xbox/xbox_win32stubs.h"
@@ -106,6 +108,13 @@ static ConVar joy_pitchsensitivity_default( "joy_pitchsensitivity_default", "-1.
 static ConVar sv_stickysprint_default( "sv_stickysprint_default", "0", FCVAR_NONE );
 static ConVar joy_lookspin_default( "joy_lookspin_default", "0.35", FCVAR_NONE );
 
+static ConVar sc_enable( "sc_enable", "1.0", FCVAR_ARCHIVE | FCVAR_SS, "Enable SteamController" );
+static ConVar sc_yaw_sensitivity( "sc_yaw_sensitivity", "1.0", FCVAR_ARCHIVE | FCVAR_SS, "SteamController yaw factor." );
+static ConVar sc_yaw_sensitivity_default( "sc_yaw_sensitivity_default", "1.0", FCVAR_NONE );
+static ConVar sc_pitch_sensitivity( "sc_pitch_sensitivity", "0.9", FCVAR_ARCHIVE | FCVAR_SS, "SteamController pitch factor." );
+static ConVar sc_pitch_sensitivity_default( "sc_pitch_sensitivity_default", "0.9", FCVAR_NONE );
+static ConVar sc_mouse_sensitivity( "sc_mouse_sensitivity", "0.10", FCVAR_ARCHIVE | FCVAR_SS, "SteamInput global mouse sensitivity factor" );
+
 static ConVar joy_cfg_preset( "joy_cfg_preset", "0", FCVAR_ARCHIVE_XBOX | FCVAR_SS );
 
 void joy_movement_stick_Callback( IConVar *var, const char *pOldString, float flOldValue )
@@ -115,9 +124,12 @@ void joy_movement_stick_Callback( IConVar *var, const char *pOldString, float fl
 static ConVar joy_movement_stick("joy_movement_stick", "0", FCVAR_ARCHIVE | FCVAR_ARCHIVE_XBOX | FCVAR_SS, "Which stick controls movement (0 is left stick)", joy_movement_stick_Callback );
 
 static ConVar joy_xcontroller_cfg_loaded( "joy_xcontroller_cfg_loaded", "0", 0, "If 0, the 360controller.cfg file will be executed on startup & option changes." );
+ConVar cl_autoaim( "cl_autoaim", "1", FCVAR_ARCHIVE | FCVAR_USERINFO | FCVAR_SS, "Set to 1 to use autoaim on joysticks, 0 to disable" );
 
 extern ConVar lookspring;
 extern ConVar cl_forwardspeed;
+extern ConVar cl_backspeed;
+extern ConVar in_forceuser;
 extern ConVar lookstrafe;
 extern ConVar in_joystick;
 extern ConVar_ServerBounded *m_pitch;
@@ -306,6 +318,12 @@ static float ResponseCurve( int curve, float x, int axis, float sensitivity )
 //-----------------------------------------------
 float AutoAimDampening( float x, int axis, float dist )
 {
+	static SplitScreenConVarRef s_cl_autoaim( "cl_autoaim" );
+	if ( s_cl_autoaim.IsValid() && !s_cl_autoaim.GetBool( GET_ACTIVE_SPLITSCREEN_SLOT() ) )
+	{
+		return 1.0f;
+	}
+
 	// Help the user stay on target if the feature is enabled and the user
 	// is not making a gross stick movement.
 	if ( joy_autoaimdampen.GetFloat() > 0.0f && fabs(x) < joy_autoaimdampenrange.GetFloat() )
@@ -507,8 +525,17 @@ static float ResponseCurveLookAccelerated( int nSlot, float x, int axis, float o
 
 //-----------------------------------------------
 //-----------------------------------------------
-static float ResponseCurveLook( int nSlot, int curve, float x, int axis, float otherAxis, float dist, float frametime )
+float CInput::ResponseCurveLook( int nSlot, int curve, float x, int axis, float otherAxis, float dist, float frametime )
 {
+	if ( fabsf( x ) > 0.0f )
+	{
+		static SplitScreenConVarRef s_cl_inputmode( "cl_inputmode" );
+		if ( s_cl_inputmode.IsValid() )
+		{
+			s_cl_inputmode.SetValue( nSlot, 1 );
+		}
+	}
+
 	switch( curve )
 	{
 	case 1://Promotion of acceleration
@@ -1078,6 +1105,409 @@ void CInput::JoyStickMove( float frametime, CUserCmd *cmd )
 
 	// Bound pitch
 	viewangles[PITCH] = clamp( viewangles[ PITCH ], -cl_pitchup.GetFloat(), cl_pitchdown.GetFloat() );
+
+	engine->SetViewAngles( viewangles );
+}
+
+//-----------------------------------------------------------------------------
+// Steam Input / Steam Controller parity
+//-----------------------------------------------------------------------------
+static void OpenRadialMenuQA( bool bDown )
+{
+	if ( bDown )
+		OpenRadialMenu( "QA" );
+	else
+		CloseRadialMenu( "QA", true );
+}
+
+static void OpenRadialMenuOrders( bool bDown )
+{
+	if ( bDown )
+		OpenRadialMenu( "Orders" );
+	else
+		CloseRadialMenu( "Orders", true );
+}
+
+static void RadialMenuAccept( bool bDown )
+{
+	if ( bDown )
+	{
+		CloseRadialMenu( "QA", true );
+		CloseRadialMenu( "Orders", true );
+	}
+}
+
+static void RadialMenuDecline( bool bDown )
+{
+	if ( bDown )
+	{
+		CloseRadialMenu( "QA", false );
+		CloseRadialMenu( "Orders", false );
+	}
+}
+
+struct SCDigitalGameAction_t
+{
+	const char *pszCommand;
+	void (*pfnCallback)( bool bDown );
+	InputDigitalActionHandle_t hAction;
+	bool bState;
+};
+
+static SCDigitalGameAction_t g_SCDigitalActions[29] =
+{
+	{ "+attack",		NULL,					0, false },
+	{ "+attack2",		NULL,					0, false },
+	{ "+zoom",			NULL,					0, false },
+	{ "+reload",		NULL,					0, false },
+	{ "+use",			NULL,					0, false },
+	{ "+jump",			NULL,					0, false },
+	{ "+duck",			NULL,					0, false },
+	{ "toggle_duck",	NULL,					0, false },
+	{ "+speed",			NULL,					0, false },
+	{ "changeclass",	NULL,					0, false },
+	{ "togglescores",	NULL,					0, false },
+	{ "impulse 100",	NULL,					0, false }, // mapped from action "flashlight"
+	{ "slot1",			NULL,					0, false },
+	{ "slot2",			NULL,					0, false },
+	{ "slot3",			NULL,					0, false },
+	{ "slot4",			NULL,					0, false },
+	{ "slot5",			NULL,					0, false },
+	{ "+lookspin",		NULL,					0, false },
+	{ "invnext",		NULL,					0, false },
+	{ "invprev",		NULL,					0, false },
+	{ "lastinv",		NULL,					0, false },
+	{ "+voicerecord",	NULL,					0, false },
+	{ "radial_orders",	OpenRadialMenuOrders,	0, false },
+	{ "radial_qa",		OpenRadialMenuQA,		0, false },
+	{ "+resetcamera",	NULL,					0, false },
+	{ "impulse 201",	NULL,					0, false }, // mapped from action "spray"
+	{ "radial_accept",	RadialMenuAccept,		0, false },
+	{ "radial_cancel",	RadialMenuDecline,		0, false },
+	{ "sc_say",			NULL,					0, false },
+};
+
+static const char *g_SCDigitalActionNames[29] =
+{
+	"attack",
+	"attack2",
+	"zoom",
+	"reload",
+	"use",
+	"jump",
+	"duck",
+	"toggle_duck",
+	"speed",
+	"changeclass",
+	"togglescores",
+	"flashlight",
+	"slot1",
+	"slot2",
+	"slot3",
+	"slot4",
+	"slot5",
+	"lookspin",
+	"invnext",
+	"invprev",
+	"lastinv",
+	"voicerecord",
+	"radial_orders",
+	"radial_qa",
+	"resetcamera",
+	"spray",
+	"radial_accept",
+	"radial_cancel",
+	"sc_say",
+};
+
+void CInput::SteamController_SetSampleTime( float frametime )
+{
+	FOR_EACH_VALID_SPLITSCREEN_PLAYER( i )
+	{
+		m_PerUser[ i ].m_flRemainingSteamControllerSampleTime = frametime;
+	}
+}
+
+void CInput::ApplySteamControllerCameraMove( int nSlot, QAngle &viewangles, CUserCmd *cmd, Vector2D vecCamera, float &flYawDelta )
+{
+	PerUserInput_t &user = GetPerUser( nSlot );
+
+	if ( CAM_IsThirdPerson() && vecCamera.x != 0.0f )
+	{
+		user.m_vecCameraOffset[ YAW ] -= vecCamera.x;
+		cam_idealyaw.SetValue( user.m_vecCameraOffset[ YAW ] - viewangles[ YAW ] );
+	}
+	else
+	{
+		ConVarRef m_yaw_ref( "m_yaw" );
+		float flYawMove = ( m_yaw_ref.IsValid() ? m_yaw_ref.GetFloat() : 0.022f ) * vecCamera.x;
+		viewangles[ YAW ] -= flYawMove;
+		flYawDelta -= flYawMove;
+	}
+
+	if ( CAM_IsThirdPerson() && thirdperson_platformer.GetBool() )
+	{
+		if ( vecCamera.y != 0.0f )
+		{
+			user.m_vecCameraOffset[ PITCH ] += vecCamera.y;
+			cam_idealpitch.SetValue( user.m_vecCameraOffset[ PITCH ] - viewangles[ PITCH ] );
+		}
+	}
+	else
+	{
+		float flPitchFactor = m_pitch ? m_pitch->GetFloat() : 0.022f;
+		viewangles[ PITCH ] -= flPitchFactor * vecCamera.y;
+		viewangles[ PITCH ] = clamp( viewangles[ PITCH ], -cl_pitchup.GetFloat(), cl_pitchdown.GetFloat() );
+	}
+
+	cmd->mousedx = (short)(int)vecCamera.x;
+	cmd->mousedy = (short)(int)vecCamera.y;
+}
+
+void CInput::SteamControllerMove( int nSlot, float frametime, CUserCmd *cmd )
+{
+	static bool s_bWasUIVisible = false;
+
+	bool bUIVisible = ( enginevgui && enginevgui->IsGameUIVisible() );
+	if ( bUIVisible || !sc_enable.GetBool() )
+	{
+		if ( !s_bWasUIVisible )
+		{
+			g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_INPUT_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_MENUCONTROLS );
+			s_bWasUIVisible = true;
+		}
+		return;
+	}
+
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( !pSteamInput )
+		return;
+
+	if ( s_bWasUIVisible )
+	{
+		s_bWasUIVisible = false;
+		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_INPUT_HANDLE_ALL_CONTROLLERS, GAME_ACTION_SET_GAMECONTROLS );
+	}
+
+	InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+	int nControllers = pSteamInput->GetConnectedControllers( handles );
+	if ( nControllers <= 0 )
+		return;
+
+	static int s_nControllersInitialized = 0;
+	static InputAnalogActionHandle_t s_hMoveAction = 0;
+	static InputAnalogActionHandle_t s_hCameraAction = 0;
+	static InputAnalogActionHandle_t s_hJoystickCameraAction = 0;
+
+	if ( s_nControllersInitialized != nControllers )
+	{
+		s_hMoveAction = pSteamInput->GetAnalogActionHandle( "Move" );
+		s_hCameraAction = pSteamInput->GetAnalogActionHandle( "Camera" );
+		s_hJoystickCameraAction = pSteamInput->GetAnalogActionHandle( "JoystickCamera" );
+
+		for ( int i = 0; i < ARRAYSIZE( g_SCDigitalActions ); ++i )
+		{
+			g_SCDigitalActions[i].hAction = pSteamInput->GetDigitalActionHandle( g_SCDigitalActionNames[i] );
+			g_SCDigitalActions[i].bState = false;
+		}
+		s_nControllersInitialized = nControllers;
+	}
+
+	QAngle viewangles;
+	engine->GetViewAngles( viewangles );
+	view->StopPitchDrift();
+
+	PerUserInput_t &user = GetPerUser( nSlot );
+
+	float flOriginalSampleTime = user.m_flRemainingSteamControllerSampleTime;
+	static ConVarRef s_joy_variable_frametime( "joy_variable_frametime" );
+	bool bVarFrametime = !s_joy_variable_frametime.IsValid() || s_joy_variable_frametime.GetBool();
+	float flSampleTime = MIN( flOriginalSampleTime, frametime );
+	user.m_flRemainingSteamControllerSampleTime -= flSampleTime;
+	float flLookFrametime = bVarFrametime ? flSampleTime : gpGlobals->frametime;
+
+	static ConVarRef s_joy_lookspin_default( "joy_lookspin_default" );
+	static SplitScreenConVarRef s_sc_yaw_sensitivity( "sc_yaw_sensitivity" );
+	static SplitScreenConVarRef s_sc_pitch_sensitivity( "sc_pitch_sensitivity" );
+	static SplitScreenConVarRef s_cl_inputmode( "cl_inputmode" );
+	static ConVarRef s_joy_response_look( "joy_response_look" );
+	static SplitScreenConVarRef s_joy_inverty( "joy_inverty" );
+
+	float flYawDelta = 0.0f;
+	int nLimit = MIN( nControllers, MAX_STEAM_CONTROLLERS );
+
+	for ( int iController = 0; iController < nLimit; ++iController )
+	{
+		if ( nSlot != -1 && iController != nSlot )
+			continue;
+
+		InputHandle_t hController = handles[iController];
+		if ( hController == 0 )
+			continue;
+
+		for ( int iAct = 0; iAct < ARRAYSIZE( g_SCDigitalActions ); ++iAct )
+		{
+			SCDigitalGameAction_t &act = g_SCDigitalActions[iAct];
+			if ( act.hAction == 0 )
+				continue;
+
+			InputDigitalActionData_t data = pSteamInput->GetDigitalActionData( hController, act.hAction );
+			if ( !data.bActive || data.bState == act.bState )
+				continue;
+
+			act.bState = data.bState;
+			if ( GetClientMode() )
+			{
+				GetClientMode()->KeyInput( data.bState ? 1 : 0, STEAM_CONTROLLER_A, act.pszCommand );
+			}
+
+			if ( act.pfnCallback )
+			{
+				act.pfnCallback( data.bState );
+			}
+			else if ( data.bState || act.pszCommand[0] == '+' )
+			{
+				char szCmd[128];
+				V_snprintf( szCmd, sizeof( szCmd ), "%s", act.pszCommand );
+				if ( !data.bState )
+					szCmd[0] = '-';
+				in_forceuser.SetValue( iController );
+				engine->ClientCmd_Unrestricted( szCmd );
+				g_pInputSystem->SetActiveInputType( ACTIVE_INPUT_TYPE_STEAM_CONTROLLER, hController );
+			}
+		}
+
+		// Movement analog stick
+		if ( s_hMoveAction != 0 )
+		{
+			InputAnalogActionData_t moveData = pSteamInput->GetAnalogActionData( hController, s_hMoveAction );
+			if ( moveData.bActive )
+			{
+				cmd->forwardmove += moveData.y * ( moveData.y > 0.0f ? cl_forwardspeed.GetFloat() : cl_backspeed.GetFloat() );
+				cmd->sidemove += moveData.x * cl_sidespeed.GetFloat();
+			}
+		}
+
+		// Direct Camera / Mouse analog action
+		if ( s_hCameraAction != 0 )
+		{
+			InputAnalogActionData_t camData = pSteamInput->GetAnalogActionData( hController, s_hCameraAction );
+			if ( camData.bActive )
+			{
+				float flAdjust = flLookFrametime * GetHud().GetFOVSensitivityAdjust();
+				C_BasePlayer *pLocalPlayer = C_BasePlayer::GetLocalPlayer( nSlot );
+
+				// +resetcamera smoothing
+				if ( user.m_flResetFrameTime == 0.0f && ( in_resetcamera.GetPerUser( nSlot ).state & 1 ) && pLocalPlayer && !pLocalPlayer->IsObserver() )
+				{
+					float flDuration = ( s_joy_lookspin_default.IsValid() ? s_joy_lookspin_default.GetFloat() : 0.35f ) * 0.5f;
+					if ( flDuration > 0.0f )
+					{
+						user.m_flResetFrameTime = flDuration;
+						user.m_flResetRate = -viewangles[PITCH] / flDuration;
+					}
+				}
+
+				if ( ( in_lookspin.GetPerUser( nSlot ).state & 2 ) && user.m_flSpinFrameTime == 0.0f && pLocalPlayer && !pLocalPlayer->IsObserver() )
+				{
+					float flSpinDuration = s_joy_lookspin_default.IsValid() ? s_joy_lookspin_default.GetFloat() : 0.35f;
+					if ( flSpinDuration > 0.0f )
+					{
+						user.m_flSpinFrameTime = flSpinDuration;
+						user.m_flSpinRate = ( user.m_flLastYawAngle >= 0.0f ) ? ( 180.0f / flSpinDuration ) : ( -180.0f / flSpinDuration );
+					}
+				}
+
+				if ( user.m_flResetFrameTime != 0.0f )
+				{
+					float flStep = MIN( user.m_flResetFrameTime, flLookFrametime );
+					user.m_flResetFrameTime -= flStep;
+					float flDelta = user.m_flResetRate * flStep;
+					viewangles[PITCH] += flDelta;
+					cmd->mousedy = (short)(int)flDelta;
+				}
+				else if ( user.m_flSpinFrameTime != 0.0f )
+				{
+					float flStep = MIN( user.m_flSpinFrameTime, flLookFrametime );
+					user.m_flSpinFrameTime -= flStep;
+					float flDelta = user.m_flSpinRate * flStep;
+					viewangles[YAW] += flDelta;
+					cmd->mousedx = (short)(int)flDelta;
+				}
+				else
+				{
+					float flMouseSens = sc_mouse_sensitivity.GetFloat();
+					float dx = camData.x * flMouseSens;
+					float dy = camData.y * flMouseSens;
+					float flDist = sqrtf( dx * dx + dy * dy );
+					if ( flDist > 2.0f )
+					{
+						g_pInputSystem->SetActiveInputType( ACTIVE_INPUT_TYPE_STEAM_CONTROLLER, hController );
+					}
+					if ( flDist > 0.0f && !user.m_fCameraInterceptingMouse )
+					{
+						if ( s_cl_inputmode.IsValid() )
+							s_cl_inputmode.SetValue( nSlot, 2 );
+						ApplySteamControllerCameraMove( nSlot, viewangles, cmd, Vector2D( dx, -dy ), flYawDelta );
+					}
+				}
+			}
+		}
+
+		// Joystick-emulated Camera analog action
+		if ( s_hJoystickCameraAction != 0 )
+		{
+			InputAnalogActionData_t joyCam = pSteamInput->GetAnalogActionData( hController, s_hJoystickCameraAction );
+			if ( joyCam.bActive && flOriginalSampleTime > 0.0f )
+			{
+				float jx = joyCam.x;
+				float jy = joyCam.y;
+				float flAdjust = flLookFrametime * GetHud().GetFOVSensitivityAdjust();
+				float flDist = sqrtf( jx * jx + jy * jy );
+				int nCurve = s_joy_response_look.IsValid() ? s_joy_response_look.GetInt() : 0;
+
+				if ( CAM_IsThirdPerson() && thirdperson_platformer.GetBool() )
+				{
+					if ( jx != 0.0f || jy != 0.0f )
+					{
+						user.m_vecCameraOffset[PITCH] += jy * s_sc_pitch_sensitivity.GetFloat( nSlot );
+						user.m_vecCameraOffset[YAW] += jx * s_sc_yaw_sensitivity.GetFloat( nSlot );
+						cam_idealpitch.SetValue( user.m_vecCameraOffset[PITCH] - viewangles[PITCH] );
+						cam_idealyaw.SetValue( user.m_vecCameraOffset[YAW] - viewangles[YAW] );
+					}
+				}
+				else
+				{
+					if ( bVarFrametime || flOriginalSampleTime != gpGlobals->frametime )
+					{
+						float fYawOut = ResponseCurveLook( nSlot, nCurve, jx, YAW, jy, flDist, flLookFrametime );
+						float flYawMove = fYawOut * s_sc_yaw_sensitivity.GetFloat( nSlot ) * flAdjust * cl_yawspeed.GetFloat();
+						flYawDelta += flYawMove;
+						viewangles[YAW] += flYawMove;
+						cmd->mousedx += (short)(int)flYawMove;
+
+						float fPitchOut = ResponseCurveLook( nSlot, nCurve, jy, PITCH, jx, flDist, flLookFrametime );
+						float flPitchMove = fPitchOut * s_sc_pitch_sensitivity.GetFloat( nSlot ) * flAdjust * cl_pitchspeed.GetFloat();
+						if ( !s_joy_inverty.IsValid() || !s_joy_inverty.GetBool( nSlot ) )
+							flPitchMove = -flPitchMove;
+						viewangles[PITCH] += flPitchMove;
+						cmd->mousedy += (short)(int)flPitchMove;
+					}
+
+					if ( fabs( jx ) > 0.5f || fabs( jy ) > 0.5f )
+					{
+						if ( s_cl_inputmode.IsValid() )
+							s_cl_inputmode.SetValue( nSlot, 1 );
+					}
+				}
+
+				viewangles[PITCH] = clamp( viewangles[PITCH], -cl_pitchup.GetFloat(), cl_pitchdown.GetFloat() );
+			}
+		}
+	}
+
+	if ( flYawDelta != 0.0f )
+		user.m_flLastYawAngle = flYawDelta;
 
 	engine->SetViewAngles( viewangles );
 }

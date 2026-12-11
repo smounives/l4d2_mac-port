@@ -1005,8 +1005,8 @@ bool CWeaponCSBase::Deploy()
 #ifdef CLIENT_DLL
 	m_iAlpha =  80;
 #else
-	
 	m_flDecreaseShotsFired = gpGlobals->curtime;
+#endif
 
 	CCSPlayer *pPlayer = GetPlayerOwner();
 
@@ -1015,9 +1015,10 @@ bool CWeaponCSBase::Deploy()
 		pPlayer->m_iShotsFired = 0;
 		pPlayer->m_bResumeZoom = false;
 		pPlayer->m_iLastZoom = 0;
+#ifndef CLIENT_DLL
 		pPlayer->SetFOV( pPlayer, 0 );
-	}
 #endif
+	}
 
 	return BaseClass::Deploy();
 }

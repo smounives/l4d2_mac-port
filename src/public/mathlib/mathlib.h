@@ -308,11 +308,17 @@ void inline SinCos( float radians, float *sine, float *cosine )
 		fstp DWORD PTR [eax]
 	}
 #elif defined( POSIX )
+#if defined( __i386__ ) || defined( __x86_64__ )
 	register double __cosr, __sinr;
  	__asm __volatile__ ("fsincos" : "=t" (__cosr), "=u" (__sinr) : "0" ((double)radians));
 
   	*sine = __sinr;
   	*cosine = __cosr;
+#elif defined( OSX )
+	__sincosf( radians, sine, cosine );
+#else
+	sincosf( radians, sine, cosine );
+#endif
 #endif
 }
 
@@ -1096,10 +1102,12 @@ FORCEINLINE int RoundFloatToInt(float f)
 		fld f
 		fistp nResult
 	}
-#else
+#elif defined( __i386__ ) || defined( __x86_64__ )
 	__asm __volatile__ (
 		"fistpl %0;": "=m" (nResult): "t" (f) : "st"
 	);
+#else
+	nResult = static_cast<int>( lrintf( f ) );
 #endif
 	return nResult;
 #endif
@@ -1133,10 +1141,12 @@ FORCEINLINE unsigned char RoundFloatToByte(float f)
 		fld f
 		fistp nResult
 	}
-#else
+#elif defined( __i386__ ) || defined( __x86_64__ )
 	__asm __volatile__ (
 		"fistpl %0;": "=m" (nResult): "t" (f) : "st"
 	);
+#else
+	nResult = static_cast<int>( lrintf( f ) );
 #endif
 
 #ifdef Assert
@@ -1172,13 +1182,16 @@ FORCEINLINE unsigned long RoundFloatToUnsignedLong(float f)
 		fld f
 		fistp       qword ptr nResult
 	}
-#else
+	return *((unsigned long*)nResult);
+#elif defined( __i386__ ) || defined( __x86_64__ )
 	__asm __volatile__ (
 		"fistpl %0;": "=m" (nResult): "t" (f) : "st"
 	);
-#endif
-
 	return *((unsigned long*)nResult);
+#else
+	(void)nResult;
+	return static_cast<unsigned long>( static_cast<uint32>( llrintf( f ) ) );
+#endif
 #endif
 }
 

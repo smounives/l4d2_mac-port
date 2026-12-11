@@ -86,7 +86,7 @@ public:
 		if ( !IsValidIterator( it ) )
 			return InvalidIndex();
 
-		return ( int )( HeaderToBlock( it.m_pBlockHeader ) + it.m_nIndex );
+		return it.m_pBlockHeader->m_nBaseIndex + it.m_nIndex;
 	}
 	bool IsIdxAfter( int i, const Iterator_t &it ) const
 	{
@@ -139,21 +139,54 @@ protected:
 
 	bool IsInBlock( int i, BlockHeader_t *pBlockHeader ) const
 	{
-		T *p = ( T* )i;
-		const T *p0 = HeaderToBlock( pBlockHeader );
-		return p >= p0 && p < p0 + pBlockHeader->m_nBlockSize;
+		return i >= pBlockHeader->m_nBaseIndex && i < pBlockHeader->m_nBaseIndex + pBlockHeader->m_nBlockSize;
 	}
 
 	struct BlockHeader_t
 	{
 		BlockHeader_t *m_pNext;
 		int m_nBlockSize;
+		int m_nBaseIndex;
 	};
 
-	const T *HeaderToBlock( const BlockHeader_t *pHeader ) const { return ( T* )( pHeader + 1 ); }
+	const BlockHeader_t *FindBlock( int i ) const
+	{
+		if ( i <= 0 || m_nNumBlocks <= 0 )
+			return NULL;
+		if ( m_nNumBlocks == 1 )
+		{
+			const BlockHeader_t *p = m_ppBlocks[0];
+			return ( i <= p->m_nBlockSize ) ? p : NULL;
+		}
+		int lo = 0;
+		int hi = m_nNumBlocks - 1;
+		while ( lo <= hi )
+		{
+			int mid = ( lo + hi ) >> 1;
+			const BlockHeader_t *p = m_ppBlocks[mid];
+			if ( i < p->m_nBaseIndex )
+			{
+				hi = mid - 1;
+			}
+			else if ( i >= p->m_nBaseIndex + p->m_nBlockSize )
+			{
+				lo = mid + 1;
+			}
+			else
+			{
+				return p;
+			}
+		}
+		return NULL;
+	}
+
+	const T *HeaderToBlock( const BlockHeader_t *pHeader ) const { return ( const T* )( pHeader + 1 ); }
+	T *HeaderToBlock( BlockHeader_t *pHeader ) const { return ( T* )( pHeader + 1 ); }
 	const BlockHeader_t *BlockToHeader( const T *pBlock ) const { return ( BlockHeader_t* )( pBlock ) - 1; }
 
 	BlockHeader_t* m_pBlocks;
+	BlockHeader_t** m_ppBlocks;
+	int m_nNumBlocks;
 	int m_nAllocationCount;
 	int m_nGrowSize;
 };
@@ -164,7 +197,7 @@ protected:
 
 template< class T >
 CUtlFixedMemory<T>::CUtlFixedMemory( int nGrowSize, int nInitAllocationCount )
-: m_pBlocks( 0 ), m_nAllocationCount( 0 ), m_nGrowSize( 0 )
+: m_pBlocks( 0 ), m_ppBlocks( 0 ), m_nNumBlocks( 0 ), m_nAllocationCount( 0 ), m_nGrowSize( 0 )
 {
 	Init( nGrowSize, nInitAllocationCount );
 }
@@ -183,6 +216,8 @@ template< class T >
 void CUtlFixedMemory<T>::Swap( CUtlFixedMemory< T > &mem )
 {
 	V_swap( m_pBlocks, mem.m_pBlocks );
+	V_swap( m_ppBlocks, mem.m_ppBlocks );
+	V_swap( m_nNumBlocks, mem.m_nNumBlocks );
 	V_swap( m_nAllocationCount, mem.m_nAllocationCount );
 	V_swap( m_nGrowSize, mem.m_nGrowSize );
 }
@@ -207,29 +242,33 @@ void CUtlFixedMemory<T>::Init( int nGrowSize /* = 0 */, int nInitSize /* = 0 */ 
 template< class T >
 inline T& CUtlFixedMemory<T>::operator[]( int i )
 {
-	Assert( IsIdxValid(i) );
-	return *( T* )i;
+	const BlockHeader_t *pHeader = FindBlock( i );
+	Assert( pHeader );
+	return const_cast<T *>( HeaderToBlock( pHeader ) )[ i - pHeader->m_nBaseIndex ];
 }
 
 template< class T >
 inline const T& CUtlFixedMemory<T>::operator[]( int i ) const
 {
-	Assert( IsIdxValid(i) );
-	return *( T* )i;
+	const BlockHeader_t *pHeader = FindBlock( i );
+	Assert( pHeader );
+	return HeaderToBlock( pHeader )[ i - pHeader->m_nBaseIndex ];
 }
 
 template< class T >
 inline T& CUtlFixedMemory<T>::Element( int i )
 {
-	Assert( IsIdxValid(i) );
-	return *( T* )i;
+	const BlockHeader_t *pHeader = FindBlock( i );
+	Assert( pHeader );
+	return const_cast<T *>( HeaderToBlock( pHeader ) )[ i - pHeader->m_nBaseIndex ];
 }
 
 template< class T >
 inline const T& CUtlFixedMemory<T>::Element( int i ) const
 {
-	Assert( IsIdxValid(i) );
-	return *( T* )i;
+	const BlockHeader_t *pHeader = FindBlock( i );
+	Assert( pHeader );
+	return HeaderToBlock( pHeader )[ i - pHeader->m_nBaseIndex ];
 }
 
 
@@ -257,7 +296,7 @@ inline bool CUtlFixedMemory<T>::IsIdxValid( int i ) const
 	}
 	return false;
 #else
-	return i != InvalidIndex();
+	return FindBlock( i ) != NULL;
 #endif
 }
 
@@ -288,6 +327,7 @@ void CUtlFixedMemory<T>::Grow( int num )
 		Assert( ( n - 1 ) * nBlockSize < num );
 		nBlockSize *= n;
 	}
+	int nBaseIndex = m_nAllocationCount + 1;
 	m_nAllocationCount += nBlockSize;
 
 	MEM_ALLOC_CREDIT_CLASS();
@@ -298,6 +338,15 @@ void CUtlFixedMemory<T>::Grow( int num )
 	}
 	pBlockHeader->m_pNext = NULL;
 	pBlockHeader->m_nBlockSize = nBlockSize;
+	pBlockHeader->m_nBaseIndex = nBaseIndex;
+
+	BlockHeader_t **ppNewBlocks = ( BlockHeader_t** )realloc( m_ppBlocks, sizeof( BlockHeader_t* ) * ( m_nNumBlocks + 1 ) );
+	if ( !ppNewBlocks )
+	{
+		Error( "CUtlFixedMemory overflow!\n" );
+	}
+	m_ppBlocks = ppNewBlocks;
+	m_ppBlocks[ m_nNumBlocks++ ] = pBlockHeader;
 
 	if ( !m_pBlocks )
 	{
@@ -345,6 +394,12 @@ void CUtlFixedMemory<T>::Purge()
 		pbh = pbh->m_pNext;
 		free( pFree );
 	}
+	if ( m_ppBlocks )
+	{
+		free( m_ppBlocks );
+		m_ppBlocks = NULL;
+	}
+	m_nNumBlocks = 0;
 	m_pBlocks = NULL;
 	m_nAllocationCount = 0;
 }

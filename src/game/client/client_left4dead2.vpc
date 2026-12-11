@@ -96,7 +96,7 @@ $Configuration
 						"$(ProjectDir)\..\..\devtools\bin\drmpe -split:$(TargetPath) -path:$(ProjectDir)\..\..\devtools\bin\ceg -output:$OUTCEGDIR -logfile:$(IntDir)\drmpe.log -drmclean" "\n" [$RETAIL]
 
 		$CommandLine	"$BASE" \
-						:ValveStart" "\n" \
+						":ValveStart" "\n" \
 						"call $SRCDIR\vpc_scripts\valve_p4_edit.cmd $OUTBINDIR\$(TargetFileName) $SRCDIR" "\n" \
 						"copy $QUOTE$(TargetDir)$QUOTE$(TargetFileName) $OUTBINDIR\$(TargetFileName)" "\n" \
 						"if ERRORLEVEL 1 goto BuildEventFailed" "\n" \
@@ -297,6 +297,7 @@ $Project "Client (Left 4 Dead 2)"
 			$File	"terror\terrorclient.h"
 			$File	"terror\terrorclientmode.cpp"
 			$File	"terror\terrorclientmode.h"
+			$File	"terror\l4d_steamvideo.cpp"
 			$File	"$SRCDIR\game\shared\terror\terrorgamemovement.cpp"
 			$File	"$SRCDIR\game\shared\terror\terrorgamemovement.h"
 			$File	"$SRCDIR\game\shared\terror\terrorgamerules.cpp"

@@ -2184,33 +2184,7 @@ void CServerGameDLL::ApplyGameSettings( KeyValues *pKV )
 	}
 	*/
 	
-	if ( int iExtra = pKV->GetInt( "GameExtras/csguns" ) )
-	{
-		DevMsg( "            extras csguns = %s\n", ( iExtra > 0 ) ? "enabled" : "disabled" );
-
-		bool bAllowed = !!( iExtra > 0 );
-		CSWeaponAllowed weapon = CS_WEAPON_ALLOWED_NONE;
-
-		// 50% chance to select to spawn one of the german weapons.
-		if ( bAllowed && random->RandomInt( 0, 1 ) )
-		{
-			// this being set to non-0 means the knife is allowed to spawn
-			weapon = (CSWeaponAllowed)random->RandomInt( CS_WEAPON_ALLOWED_SMG_MP5, CS_WEAPON_ALLOWED_SNIPER_AWP );			
-		}
-		else
-		{
-			bAllowed = false;
-		}	
-
-		if ( TheDirector )
-		{
-			CDirectorItemManager *pItemManager = TheDirector->GetItemManager();
-			if ( pItemManager )
-			{
-				pItemManager->SetWeaponAllowed_CSWeapon( bAllowed, weapon );
-			}
-		}
-	}
+	// CS:S weapons are enabled globally since The Last Stand update (see CDirectorItemManager).
 
 	//
 	// Change map as the last command

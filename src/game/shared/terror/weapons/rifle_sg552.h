@@ -30,7 +30,10 @@ public:
 	DECLARE_DATADESC();
 #endif
 
+	DECLARE_ACTTABLE();
+
 	virtual CSWeaponID GetWeaponID( void ) const		{ return WEAPON_RIFLE_SG552; }
+	virtual Activity WeaponTranslateMainActivity( Activity actDesired );
 	virtual Activity TranslateViewmodelActivity( Activity vmActivity ) const;
 	virtual bool IsFullyAutomatic( void ) const;
 

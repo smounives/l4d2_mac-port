@@ -165,7 +165,7 @@ public:
 	void			WriteByte( unsigned int val );
 	void			WriteShort(int val);
 	void			WriteWord( unsigned int val );
-	void			WriteLong(long val);
+	void			WriteLong(int32 val);
 	void			WriteLongLong(int64 val);
 	void			WriteFloat(float val);
 	bool			WriteBytes( const void *pBuf, int nBytes );
@@ -307,7 +307,7 @@ inline void bf_write::WriteUBitLong( unsigned int curData, int numbits, bool bCh
 	// Make sure it doesn't overflow.
 	if ( bCheckRange && numbits < 32 )
 	{
-		if ( curData >= (unsigned long)(1 << numbits) )
+		if ( curData >= (1U << numbits) )
 		{
 			CallErrorHandler( BITBUFERROR_VALUE_OUT_OF_RANGE, GetDebugName() );
 		}
@@ -315,7 +315,7 @@ inline void bf_write::WriteUBitLong( unsigned int curData, int numbits, bool bCh
 	Assert( numbits >= 0 && numbits <= 32 );
 #endif
 
-	extern unsigned long g_BitWriteMasks[32][33];
+	extern uint32 g_BitWriteMasks[32][33];
 
 	// Bounds checking..
 	if ((m_iCurBit+numbits) > m_nDataBits)
@@ -331,9 +331,9 @@ inline void bf_write::WriteUBitLong( unsigned int curData, int numbits, bool bCh
 
 	// Mask in a dword.
 	unsigned int iDWord = iCurBit >> 5;
-	Assert( (iDWord*4 + sizeof(long)) <= (unsigned int)m_nDataBytes );
+	Assert( (iDWord*4 + sizeof(uint32)) <= (unsigned int)m_nDataBytes );
 
-	unsigned long iCurBitMasked = iCurBit & 31;
+	uint32 iCurBitMasked = iCurBit & 31;
 
 	uint32 dword = LoadLittleDWord( (uint32*)m_pData, iDWord );
 
@@ -470,7 +470,7 @@ public:
 	int				ReadByte();
 	int				ReadShort();
 	int				ReadWord();
-	long			ReadLong();
+	int32			ReadLong();
 	int64			ReadLongLong();
 	float			ReadFloat();
 	bool			ReadBytes(void *pOut, int nBytes);
@@ -616,9 +616,9 @@ inline int old_bf_read::ReadOneBit()
 
 inline float old_bf_read::ReadBitFloat()
 {
-	long val;
+	uint32 val;
 
-	Assert(sizeof(float) == sizeof(long));
+	Assert(sizeof(float) == sizeof(uint32));
 	Assert(sizeof(float) == 4);
 
 	if(CheckForOverflow(32))
@@ -627,11 +627,11 @@ inline float old_bf_read::ReadBitFloat()
 	int bit = m_iCurBit & 0x7;
 	int byte = m_iCurBit >> 3;
 	val = m_pData[byte] >> bit;
-	val |= ((int)m_pData[byte + 1]) << (8 - bit);
-	val |= ((int)m_pData[byte + 2]) << (16 - bit);
-	val |= ((int)m_pData[byte + 3]) << (24 - bit);
+	val |= ((uint32)m_pData[byte + 1]) << (8 - bit);
+	val |= ((uint32)m_pData[byte + 2]) << (16 - bit);
+	val |= ((uint32)m_pData[byte + 3]) << (24 - bit);
 	if (bit != 0)
-		val |= ((int)m_pData[byte + 4]) << (32 - bit);
+		val |= ((uint32)m_pData[byte + 4]) << (32 - bit);
 	m_iCurBit += 32;
 	return *((float*)&val);
 }
@@ -639,7 +639,7 @@ inline float old_bf_read::ReadBitFloat()
 
 inline unsigned int old_bf_read::ReadUBitLong( int numbits )
 {
-	extern unsigned long g_ExtraMasks[32];
+	extern uint32 g_ExtraMasks[32];
 
 	if ( (m_iCurBit+numbits) > m_nDataBits )
 	{
@@ -820,7 +820,7 @@ public:
 	}
 
 
-	FORCEINLINE void WriteLong(long val)
+	FORCEINLINE void WriteLong(int32 val)
 	{
 		WriteSBitLong( val, 32 );
 	}
@@ -925,7 +925,7 @@ FORCEINLINE void CBitWrite::WriteUBitLong( unsigned int nData, int nNumBits, boo
 	// Make sure it doesn't overflow.
 	if ( bCheckRange && nNumBits < 32 )
 	{
-		Assert( nData <= (unsigned long)(1 << nNumBits ) );
+		Assert( nData <= (1U << nNumBits) );
 	}
 	Assert( nNumBits >= 0 && nNumBits <= 32 );
 #endif
@@ -1072,6 +1072,12 @@ public:
 	FORCEINLINE int ReadWord( void );
 	FORCEINLINE float ReadFloat( void );
 	void ReadBits(void *pOut, int nBits);
+	int ReadBitsClamped_ptr( void *pOutData, size_t outSizeBytes, size_t nBits );
+	template <typename T, size_t S>
+	int ReadBitsClamped( T (&pOutData)[S], size_t nBits )
+	{
+		return ReadBitsClamped_ptr( pOutData, S * sizeof(T), nBits );
+	}
 
 	// Returns false if bufLen isn't large enough to hold the
 	// string in the buffer.
@@ -1125,7 +1131,7 @@ FORCEINLINE void CBitRead::GrabNextDWord( bool bOverFlowImmediately )
 		}
 		else
 		{
-			Assert( reinterpret_cast<int>(m_pDataIn) + 3 < reinterpret_cast<int>(m_pBufferEnd));
+			Assert( reinterpret_cast<intp>(m_pDataIn) + 3 < reinterpret_cast<intp>(m_pBufferEnd));
 			m_nInBufWord = LittleDWord( *( m_pDataIn++ ) );
 		}
 }
@@ -1201,12 +1207,12 @@ FORCEINLINE int CBitRead::ReadSBitLong( int numbits )
 
 FORCEINLINE int CBitRead::ReadLong( void )
 {
-	return ( int ) ReadUBitLong( sizeof(long) << 3 );
+	return ( int ) ReadUBitLong( sizeof(int32) << 3 );
 }
 
 FORCEINLINE float CBitRead::ReadFloat( void )
 {
-	uint32 nUval = ReadUBitLong( sizeof(long) << 3 );
+	uint32 nUval = ReadUBitLong( sizeof(uint32) << 3 );
 	return * ( ( float * ) &nUval );
 }
 

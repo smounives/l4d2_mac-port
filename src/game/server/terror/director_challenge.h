@@ -99,6 +99,7 @@ public:
 	bool NoSurvivorBots( bool *pResult ) const;
 	int GetAdditionalInfectedFlags( void ) const;
 	bool AllowWeaponSpawn( const CSWeaponID weapon ) const;
+	bool AllowFallenSurvivorItem( const CSWeaponID weapon ) const;
 	bool ConvertWeaponSpawn( const CSWeaponID weapon, char *pBuffer, const int nBufferBytes ) const;
 	int  ConvertZombieClass( int zombieClass ) const;
 	bool GiveDefaultItems( CTerrorPlayer *pPlayer );

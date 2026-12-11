@@ -80,7 +80,7 @@ public:
 	virtual void SampleDevices( void ) = 0;
 
 	// FIXME: Currently force-feedback is only supported on the Xbox 360
-	virtual void SetRumble( float fLeftMotor, float fRightMotor, int userId = INVALID_USER_ID ) = 0;
+	virtual void SetRumble( float fLeftMotor, float fRightMotor, int userId = INVALID_USER_ID, bool bForceControllerIndex = false ) = 0;
 	virtual void StopRumble( int userId = INVALID_USER_ID ) = 0;
 
 	// Resets the input state
@@ -112,6 +112,21 @@ public:
 
 	// read and clear accumulated raw input values
 	virtual bool GetRawMouseAccumulators( int& accumX, int& accumY ) = 0;
+
+	// Steam Input / Steam Controller parity
+	virtual int GetNumSteamControllersConnected() = 0;
+	virtual bool IsSteamControllerActive() = 0;
+	virtual bool IsSteamControllerConnected() = 0;
+	virtual void PulseHapticOnSteamController( uint32 nControllerIndex, ESteamControllerPad ePad, unsigned short usDurationMicroSec ) = 0;
+	virtual int GetSteamControllerIndexForSlot( int nSlot ) = 0;
+	virtual int GetControllerTypeForSlot( int nSlot ) = 0;
+	virtual bool GetRadialMenuStickValues( int nSlot, float &fX, float &fY ) = 0;
+	virtual void SetActiveInputType( EActiveInputType_t eType, uint64 hController ) = 0;
+	virtual void ActivateSteamControllerActionSetForSlot( uint64 nSlot, GameActionSet_t eActionSet ) = 0;
+	virtual uint64 GetActionSetHandle( GameActionSet_t eActionSet ) = 0;
+	virtual int GetActionOriginForSlotAndCode( int nSlot, ButtonCode_t code ) = 0;
+	virtual uint64 GetActiveSteamInputHandle() = 0;
+	virtual bool IsXinputControllerActive() = 0;
 };
 
 

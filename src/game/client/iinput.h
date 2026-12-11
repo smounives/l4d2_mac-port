@@ -58,7 +58,10 @@ public:
 	// Extra initialization for some joysticks
 	virtual void		Joystick_Advanced( bool bSilent ) = 0;
 	virtual void		Joystick_SetSampleTime( float frametime ) = 0;
+	virtual void		SteamController_SetSampleTime( float frametime ) = 0;
 	virtual void		IN_SetSampleTime( float frametime ) = 0;
+	virtual void		SetLastUsedInput( int nInput ) = 0;
+	virtual int			GetLastUsedInput( void ) = 0;
 
 	// Accumulate mouse delta
 	virtual void		AccumulateMouse( int nSlot ) = 0;

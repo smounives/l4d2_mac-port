@@ -379,6 +379,27 @@ bool FileSystem_GetExecutableDir( char *exedir, int exeDirLen )
 
 	Q_FixSlashes( exedir );
 
+#ifdef OSX
+	{
+		size_t len = strlen( exedir );
+		while ( len > 1 && exedir[len - 1] == '/' )
+			exedir[--len] = '\0';
+		const char *kSuffix = "/Contents/MacOS";
+		size_t sLen = strlen( kSuffix );
+		if ( len > sLen && Q_stricmp( exedir + len - sLen, kSuffix ) == 0 )
+		{
+			size_t appLen = len - sLen;
+			if ( appLen > 4 && Q_strnicmp( exedir + appLen - 4, ".app", 4 ) == 0 )
+			{
+				exedir[appLen] = '\0';
+				char *lastSlash = strrchr( exedir, '/' );
+				if ( lastSlash )
+					*lastSlash = '\0';
+			}
+		}
+	}
+#endif
+
 	// Return the bin directory as the executable dir if it's not in there
 	// because that's really where we're running from...
 	char ext[MAX_PATH];

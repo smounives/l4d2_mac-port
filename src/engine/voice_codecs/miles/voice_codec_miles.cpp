@@ -19,6 +19,37 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+#if defined(OSX)
+
+class FrameEncoder_Miles : public IFrameEncoder
+{
+protected:
+	virtual ~FrameEncoder_Miles() {}
+
+public:
+	FrameEncoder_Miles() {}
+	virtual bool	Init( int quality, int &rawFrameSize, int &encodedFrameSize ) { return false; }
+	virtual void	Release() { delete this; }
+	virtual void	EncodeFrame( const char *pUncompressed, char *pCompressed ) {}
+	virtual void	DecodeFrame( const char *pCompressed, char *pDecompressed ) {}
+	virtual bool	ResetState() { return true; }
+};
+
+class IVoiceCodec;
+extern IVoiceCodec* CreateVoiceCodec_Frame(IFrameEncoder *pEncoder);
+void* CreateVoiceCodec_Miles()
+{
+	IFrameEncoder *pEncoder = new FrameEncoder_Miles;
+	if(!pEncoder)
+		return NULL;
+
+	return CreateVoiceCodec_Frame(pEncoder);
+}
+
+EXPOSE_INTERFACE_FN(CreateVoiceCodec_Miles, IVoiceCodec, "vaudio_miles")
+
+#else
+
 void Con_Printf( const char *pMsg, ... )
 {
 }
@@ -315,5 +346,7 @@ void* CreateVoiceCodec_Miles()
 }
 
 EXPOSE_INTERFACE_FN(CreateVoiceCodec_Miles, IVoiceCodec, "vaudio_miles")
+
+#endif // !OSX
 
 

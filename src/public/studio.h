@@ -601,6 +601,9 @@ struct mstudio_rle_anim_t
 #define STUDIO_FRAME_ANIMPOS	0x04 // Vector48 in framedata
 #define STUDIO_FRAME_ANIMROT	0x08 // Quaternion48 in framedata
 #define STUDIO_FRAME_FULLANIMPOS	0x10 // Vector in framedata
+#define STUDIO_FRAME_CONST_POS2	0x20 // Vector in constants
+#define STUDIO_FRAME_CONST_ROT2	0x40 // Quaternion48S in constants
+#define STUDIO_FRAME_ANIM_ROT2	0x80 // Quaternion48S in framedata
 
 
 struct mstudio_frame_anim_t
@@ -1152,6 +1155,9 @@ private:
 };
 
 // skin info
+#ifdef PLATFORM_64BITS
+#pragma pack(push, 4)
+#endif
 struct mstudiotexture_t
 {
 	DECLARE_BYTESWAP_DATADESC();
@@ -1163,8 +1169,15 @@ struct mstudiotexture_t
 	mutable IMaterial		*material;  // fixme: this needs to go away . .isn't used by the engine, but is used by studiomdl
 	mutable void			*clientmaterial;	// gary, replace with client material pointer if used
 	
+#ifdef PLATFORM_64BITS
+	int						unused[8];
+#else
 	int						unused[10];
+#endif
 };
+#ifdef PLATFORM_64BITS
+#pragma pack(pop)
+#endif
 
 // eyeball
 struct mstudioeyeball_t
@@ -1241,6 +1254,9 @@ struct mstudioiface_t
 
 struct mstudiomodel_t;
 
+#ifdef PLATFORM_64BITS
+#pragma pack(push, 4)
+#endif
 struct mstudio_modelvertexdata_t
 {
 	DECLARE_BYTESWAP_DATADESC();
@@ -1258,6 +1274,9 @@ struct mstudio_modelvertexdata_t
 	const void			*pVertexData;
 	const void			*pTangentData;
 };
+#ifdef PLATFORM_64BITS
+#pragma pack(pop)
+#endif
 
 struct mstudio_meshvertexdata_t
 {
@@ -1273,7 +1292,12 @@ struct mstudio_meshvertexdata_t
 	int					GetGlobalVertexIndex( int i ) const;
 
 	// indirection to this mesh's model's vertex data
+	const mstudio_modelvertexdata_t	*GetModelVertexData() const;
+#ifdef PLATFORM_64BITS
+	int32					modelvertexdata;
+#else
 	const mstudio_modelvertexdata_t	*modelvertexdata;
+#endif
 
 	// used for fixup calcs when culling top level lods
 	// expected number of mesh verts at desired lod
@@ -1319,6 +1343,9 @@ private:
 };
 
 // studio models
+#ifdef PLATFORM_64BITS
+#pragma pack(push, 4)
+#endif
 struct mstudiomodel_t
 {
 	DECLARE_BYTESWAP_DATADESC();
@@ -1354,8 +1381,15 @@ struct mstudiomodel_t
 
 	mstudio_modelvertexdata_t vertexdata;
 
+#ifdef PLATFORM_64BITS
+	int					unused[6];		// remove as appropriate
+#else
 	int					unused[8];		// remove as appropriate
+#endif
 };
+#ifdef PLATFORM_64BITS
+#pragma pack(pop)
+#endif
 
 inline bool mstudio_modelvertexdata_t::HasTangentData( void ) const 
 {
@@ -1414,9 +1448,19 @@ inline mstudiomodel_t *mstudiomesh_t::pModel() const
 	return (mstudiomodel_t *)(((byte *)this) + modelindex); 
 }
 
+inline const mstudio_modelvertexdata_t *mstudio_meshvertexdata_t::GetModelVertexData( void ) const
+{
+#ifdef PLATFORM_64BITS
+	mstudiomesh_t *meshptr = (mstudiomesh_t *)((byte *)this - offsetof(mstudiomesh_t, vertexdata));
+	return &(meshptr->pModel()->vertexdata);
+#else
+	return modelvertexdata;
+#endif
+}
+
 inline bool mstudio_meshvertexdata_t::HasTangentData( void ) const
 {
-	return modelvertexdata->HasTangentData();
+	return GetModelVertexData()->HasTangentData();
 }
 
 inline const mstudio_meshvertexdata_t *mstudiomesh_t::GetVertexData( void *pModelData )
@@ -1424,9 +1468,11 @@ inline const mstudio_meshvertexdata_t *mstudiomesh_t::GetVertexData( void *pMode
 	// get this mesh's model's vertex data (allow for mstudiomodel_t::GetVertexData
 	// returning NULL if the data has been converted to 'thin' vertices)
 	this->pModel()->GetVertexData( pModelData );
+#ifndef PLATFORM_64BITS
 	vertexdata.modelvertexdata = &( this->pModel()->vertexdata );
+#endif
 
-	if ( !vertexdata.modelvertexdata->pVertexData )
+	if ( !vertexdata.GetModelVertexData()->pVertexData )
 		return NULL;
 
 	return &vertexdata;
@@ -1446,37 +1492,37 @@ inline int mstudio_meshvertexdata_t::GetModelVertexIndex( int i ) const
 
 inline int mstudio_meshvertexdata_t::GetGlobalVertexIndex( int i ) const
 {
-	return modelvertexdata->GetGlobalVertexIndex( GetModelVertexIndex( i ) );
+	return GetModelVertexData()->GetGlobalVertexIndex( GetModelVertexIndex( i ) );
 }
 
 inline Vector *mstudio_meshvertexdata_t::Position( int i ) const 
 {
-	return modelvertexdata->Position( GetModelVertexIndex( i ) ); 
+	return GetModelVertexData()->Position( GetModelVertexIndex( i ) ); 
 };
 
 inline Vector *mstudio_meshvertexdata_t::Normal( int i ) const 
 {
-	return modelvertexdata->Normal( GetModelVertexIndex( i ) ); 
+	return GetModelVertexData()->Normal( GetModelVertexIndex( i ) ); 
 };
 
 inline Vector4D *mstudio_meshvertexdata_t::TangentS( int i ) const
 {
-	return modelvertexdata->TangentS( GetModelVertexIndex( i ) );
+	return GetModelVertexData()->TangentS( GetModelVertexIndex( i ) );
 }
 
 inline Vector2D *mstudio_meshvertexdata_t::Texcoord( int i ) const 
 {
-	return modelvertexdata->Texcoord( GetModelVertexIndex( i ) ); 
+	return GetModelVertexData()->Texcoord( GetModelVertexIndex( i ) ); 
 };
 
 inline mstudioboneweight_t *mstudio_meshvertexdata_t::BoneWeights( int i ) const 
 {
-	return modelvertexdata->BoneWeights( GetModelVertexIndex( i ) ); 
+	return GetModelVertexData()->BoneWeights( GetModelVertexIndex( i ) ); 
 };
 
 inline mstudiovertex_t *mstudio_meshvertexdata_t::Vertex( int i ) const
 {
-	return modelvertexdata->Vertex( GetModelVertexIndex( i ) );
+	return GetModelVertexData()->Vertex( GetModelVertexIndex( i ) );
 }
 
 // a group of studio model data
@@ -2016,8 +2062,8 @@ struct vertexStreamFileHeader_t
 	DECLARE_BYTESWAP_DATADESC();
 	int		id;								// MODEL_STREAM_FILE_ID
 	int		version;						// MODEL_STREAM_FILE_VERSION
-	long	checksum;						// same as studiohdr_t, ensures sync
-	long	flags;							// flags
+	int32	checksum;						// same as studiohdr_t, ensures sync
+	int32	flags;							// flags
 	int		numVerts;						// number of vertices
 	int		uv2StreamStart;					// offset from base to uv2 stream
 	int		uv2ElementSize;					// size of each uv2 element
@@ -2055,7 +2101,7 @@ struct vertexFileHeader_t
 	DECLARE_BYTESWAP_DATADESC();
 	int		id;								// MODEL_VERTEX_FILE_ID
 	int		version;						// MODEL_VERTEX_FILE_VERSION
-	long	checksum;						// same as studiohdr_t, ensures sync
+	int32	checksum;						// same as studiohdr_t, ensures sync
 	int		numLODs;						// num of valid lods
 	int		numLODVertexes[MAX_NUM_LODS];	// num verts for desired root lod
 	int		numFixups;						// num of vertexFileFixup_t
@@ -2226,13 +2272,23 @@ struct studiohdr2_t
 	int reserved[59];
 };
 
+#ifdef PLATFORM_64BITS
+struct studiohdr_ptr32_t
+{
+	int32 raw;
+	inline void *operator=( void *p ) { raw = (int32)(intp)p; return p; }
+	inline operator void *() const { return (void *)(intp)raw; }
+	inline explicit operator intp() const { return (intp)raw; }
+};
+#endif
+
 struct studiohdr_t
 {
 	DECLARE_BYTESWAP_DATADESC();
 	int					id;
 	int					version;
 
-	long				checksum;		// this has to be the same in the phy and vtx files to load!
+	int32				checksum;		// this has to be the same in the phy and vtx files to load!
 	
 	inline const char *	pszName( void ) const { return name; }
 	char				name[64];
@@ -2427,7 +2483,11 @@ struct studiohdr_t
 	const studiohdr_t	*FindModel( void **cache, char const *modelname ) const;
 
 	// implementation specific back pointer to virtual data
+#ifdef PLATFORM_64BITS
+	mutable studiohdr_ptr32_t virtualModel;
+#else
 	mutable void		*virtualModel;
+#endif
 	virtualmodel_t		*GetVirtualModel( void ) const;
 
 	// for demand loaded animation blocks
@@ -2436,7 +2496,11 @@ struct studiohdr_t
 	int					numanimblocks;
 	int					animblockindex;
 	inline mstudioanimblock_t *pAnimBlock( int i ) const { Assert( i > 0 && i < numanimblocks); return (mstudioanimblock_t *)(((byte *)this) + animblockindex) + i; };
+#ifdef PLATFORM_64BITS
+	mutable studiohdr_ptr32_t animblockModel;
+#else
 	mutable void		*animblockModel;
+#endif
 	byte *				GetAnimBlock( int i ) const;
 
 	int					bonetablebynameindex;
@@ -2444,8 +2508,13 @@ struct studiohdr_t
 
 	// used by tools only that don't cache, but persist mdl's peer data
 	// engine uses virtualModel to back link to cache pointers
+#ifdef PLATFORM_64BITS
+	studiohdr_ptr32_t	pVertexBase;
+	studiohdr_ptr32_t	pIndexBase;
+#else
 	void				*pVertexBase;
 	void				*pIndexBase;
+#endif
 
 	// if STUDIOHDR_FLAGS_CONSTANT_DIRECTIONAL_LIGHT_DOT is set,
 	// this value is used to calculate directional components of lighting 
@@ -3348,6 +3417,11 @@ inline int Studio_LoadVertexes( const vertexFileHeader_t *pTempVvdHdr, vertexFil
 		{
 			// working bottom up, skip over copying higher detail lods
 			continue;
+		}
+
+		if ( pFixupTable[i].numVertexes < 0 || ( pFixupTable[i].numVertexes + target ) > numVertexes )
+		{
+			Error( "Unable to load corrupted map." );
 		}
 
 		// copy vertexes

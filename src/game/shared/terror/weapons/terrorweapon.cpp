@@ -18,6 +18,7 @@
 #include "ammodef.h"
 #include "prophealthcabinet.h"
 #include "terrorgamerules.h"
+#include "fmtstr.h"
 
 #if defined( CLIENT_DLL )
 
@@ -174,6 +175,19 @@ END_PREDICTION_DATA()
 BEGIN_DATADESC( CTerrorWeapon )
 	//DEFINE_FUNCTION( GiveThink ),
 END_DATADESC()
+
+BEGIN_ENT_SCRIPTDESC( CTerrorWeapon, CBaseAnimating, "Weapon" )
+	DEFINE_SCRIPTFUNC( GetMaxClip1, "" )
+	DEFINE_SCRIPTFUNC( GetMaxClip2, "" )
+	DEFINE_SCRIPTFUNC( GetDefaultClip1, "" )
+	DEFINE_SCRIPTFUNC( GetDefaultClip2, "" )
+	DEFINE_SCRIPTFUNC( Clip1, "" )
+	DEFINE_SCRIPTFUNC( Clip2, "" )
+	DEFINE_SCRIPTFUNC( GiveDefaultAmmo, "" )
+	DEFINE_SCRIPTFUNC( Reload, "" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptSetClip1, "SetClip1", "" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptSetClip2, "SetClip2", "" )
+END_SCRIPTDESC()
 
 #endif
 
@@ -2170,12 +2184,19 @@ const char *CTerrorWeapon::GetViewModel( int viewmodelindex /* = 0  */ ) const
 {
 	CTerrorPlayer *player = GetPlayerOwner();
 
-	if ( player && player->IsOnASurvivorTeam() )
+	if ( player && player->IsPlayer() )
 	{
-		return GetTerrorWeaponData().GetViewModelName( SurvivorCharacterName( player->GetCharacter() ), IsDualWielding() );
+		if ( IsASurvivorTeam( player->GetTeamNumber() ) )
+		{
+			return GetTerrorWeaponData().GetViewModelName( SurvivorCharacterName( player->GetCharacter() ), IsDualWielding() );
+		}
+		else if ( player->GetTeamNumber() == TEAM_ZOMBIE )
+		{
+			return GetTerrorWeaponData().GetViewModelName( ZombieClassName( player->GetClass() ), false );
+		}
 	}
 
-	return BaseClass::GetViewModel();
+	return BaseClass::GetViewModel( viewmodelindex );
 }
 
 #ifdef GAME_DLL
@@ -2188,7 +2209,7 @@ bool CTerrorWeapon::ShouldPrecache( void )
 		CDirectorItemManager *pItemManager = TheDirector->GetItemManager();
 		if ( pItemManager )
 		{
-			return pItemManager->IsWeaponAllowedToExist( GetWeaponID() );
+			return pItemManager->IsWeaponAllowedToExist( GetWeaponID(), true );
 		}
 	}
 
@@ -2586,6 +2607,15 @@ const char *CTerrorWeaponInfo::GetViewModelName( const char *character, bool dua
 	if ( dualWielding && *m_dualViewModel )
 	{
 		return m_dualViewModel;
+	}
+
+	if ( KeyValues *pMap = CTerrorGameRules::GetMissionCurrentMap() )
+	{
+		const char *pszVariant = pMap->GetString( CFmtStrN<256>( "%sArmsVariant", character ), "" );
+		if ( pszVariant && *pszVariant )
+		{
+			return pszVariant;
+		}
 	}
 
 	return szViewModel;

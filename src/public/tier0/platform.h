@@ -52,7 +52,11 @@
 #define BINK_ENABLED_FOR_X360
 #endif
 
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #ifdef POSIX
 
 // Visual Studio likes to put an underscore in front of anything that looks like a portable function.
@@ -92,7 +96,7 @@
 #define _wtoi64(arg) wcstoll(arg, NULL, 10)
 #define __cdecl
 
-typedef unsigned int HMODULE;
+typedef void *HMODULE;
 typedef void *HANDLE;
 typedef void *HWND;
 
@@ -191,7 +195,10 @@ typedef void *HWND;
 typedef unsigned char uint8;
 typedef signed char int8;
 
-#ifdef __x86_64__
+#if defined(__x86_64__) || defined(__aarch64__) || defined(__arm64__) || defined(__LP64__)
+#ifndef PLATFORM_64BITS
+#define PLATFORM_64BITS 1
+#endif
 #define X64BITS
 #endif
 
@@ -396,8 +403,13 @@ typedef void * HINSTANCE;
 
 #ifdef GNUC
 #undef offsetof
-//#define offsetof( type, var ) __builtin_offsetof( type, var ) 
+#if ( defined(__clang__) && defined(OSX) )
 #define offsetof(s,m)	(size_t)&(((s *)0)->m)
+#elif defined(__clang__) || ( defined(__GNUC__) && __GNUC__ >= 4 )
+#define offsetof( type, var ) __builtin_offsetof( type, var )
+#else
+#define offsetof(s,m)	(size_t)&(((s *)0)->m)
+#endif
 #else
 #undef offsetof
 #include <stddef.h> // offsetof define
@@ -417,7 +429,11 @@ typedef void * HINSTANCE;
 	// On OSX, SIGTRAP doesn't really stop the thread cold when debugging.
 	// So if being debugged, use INT3 which is precise.
 #ifdef OSX
+#if defined(__i386__) || defined(__x86_64__)
 #define DebuggerBreak()  if ( Plat_IsInDebugSession() ) __asm ( "int $3" ); else { raise(SIGTRAP); }
+#else
+#define DebuggerBreak()  if ( Plat_IsInDebugSession() ) __builtin_debugtrap(); else { raise(SIGTRAP); }
+#endif
 #else
 #define DebuggerBreak()  raise(SIGTRAP)
 #endif
@@ -811,11 +827,13 @@ inline void SetupFPUControlWord()
 
 inline void SetupFPUControlWord()
 {
+#if defined(__i386__) || defined(__x86_64__)
 	__volatile unsigned short int __cw;
 	__asm __volatile ("fnstcw %0" : "=m" (__cw));
 	__cw = __cw & 0x0FCC0;	// keep infinity control, keep rounding mode
 	__cw = __cw | 0x023F;	// set 53-bit, no exceptions
 	__asm __volatile ("fldcw %0" : : "m" (__cw));
+#endif
 }
 
 #endif // _MSC_VER
@@ -1133,6 +1151,10 @@ inline uint64 Plat_Rdtsc()
 	uint32 lo, hi;
 	__asm__ __volatile__ ( "rdtsc" : "=a" (lo), "=d" (hi));
 	return ( ( ( uint64 )hi ) << 32 ) | lo;
+#elif defined( __aarch64__ ) || defined( __arm64__ )
+	uint64 val;
+	__asm__ __volatile__ ( "mrs %0, cntvct_el0" : "=r" (val) );
+	return val;
 #else
 	#error
 #endif

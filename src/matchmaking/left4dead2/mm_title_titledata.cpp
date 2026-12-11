@@ -73,6 +73,19 @@ TitleDataFieldsDescription_t const * CMatchTitle::DescribeTitleDataStorage()
 		// 2011 Holiday Achievement
 		TD_ENTRY( "TD2.COUNT.ACH_COLLECT_HOLIDAY_GIFTS",		DB_TD2,	DT_U8,		offsetof( TitleData2, iCountCollectHolidayGifts			) ),
 
+		// The Last Stand Update
+		TD_ENTRY( "TD2.COUNT.ACH_COLLECT_GOLDEN_CROWBARS",		DB_TD2,	DT_U8,		offsetof( TitleData2, iCountCollectGoldenCrowbars		) ),
+		TD_ENTRY( "TD2.COMP.ACH_COLLECT_GOLDEN_CROWBARS",		DB_TD2,	DT_U32,		offsetof( TitleData2, iCompCollectGoldenCrowbars		) ),
+		TD_ENTRY( "TD2.COUNT.ACH_EARN_ALL_BRONZE_MEDALS",		DB_TD2,	DT_U8,		offsetof( TitleData2, iCountEarnAllBronzeMedals			) ),
+		TD_ENTRY( "TD2.COMP.ACH_EARN_ALL_BRONZE_MEDALS",		DB_TD2,	DT_U64,		offsetof( TitleData2, iCompEarnAllBronzeMedals			) ),
+		TD_ENTRY( "TD2.COUNT.ACH_EARN_ALL_SILVER_MEDALS",		DB_TD2,	DT_U8,		offsetof( TitleData2, iCountEarnAllSilverMedals			) ),
+		TD_ENTRY( "TD2.COMP.ACH_EARN_ALL_SILVER_MEDALS",		DB_TD2,	DT_U64,		offsetof( TitleData2, iCompEarnAllSilverMedals			) ),
+		TD_ENTRY( "TD2.COUNT.ACH_EARN_ALL_GOLD_MEDALS",			DB_TD2,	DT_U8,		offsetof( TitleData2, iCountEarnAllGoldMedals			) ),
+		TD_ENTRY( "TD2.COMP.ACH_EARN_ALL_GOLD_MEDALS",			DB_TD2,	DT_U64,		offsetof( TitleData2, iCompEarnAllGoldMedals			) ),
+		TD_ENTRY( "TD2.COUNT.ACH_VS_SPIT_ON_GAS_CANS",			DB_TD2,	DT_U8,		offsetof( TitleData2, iCountVsSpitOnGasCans				) ),
+		TD_ENTRY( "TD2.COUNT.ACH_KILL_X_JOCKEYS_WITH_MELEE",		DB_TD2,	DT_U8,		offsetof( TitleData2, iCountKillXJockeysWithMelee			) ),
+		TD_ENTRY( "TD2.COUNT.ACH_KILL_X_INFECTED_LIFETIME",		DB_TD2,	DT_U16,		offsetof( TitleData2, iCountKillXInfectedLifetime		) ),
+
 		// END MARKER
 		TD_ENTRY( NULL, DB_TD1, DT_U8, 0 )
 	};

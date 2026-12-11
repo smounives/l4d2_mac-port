@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: Contains all texture state for the material system surface to use
 //
@@ -47,6 +47,7 @@ public:
 
 	virtual void SetTextureRGBA( int id, const char* rgba, int wide, int tall ) = 0;
 	virtual void SetTextureRGBAEx( int id, const char* rgba, int wide, int tall, ImageFormat format ) = 0;
+	virtual void SetTextureRGBAEx2( int id, const char* rgba, int wide, int tall, ImageFormat format, bool bFiltering ) { SetTextureRGBAEx( id, rgba, wide, tall, format ); }
 
 	virtual int	FindTextureIdForTextureFile( char const *pFileName ) = 0;
 	virtual void SetSubTextureRGBA( int id, int drawX, int drawY, unsigned const char *rgba, int subTextureWide, int subTextureTall ) = 0;

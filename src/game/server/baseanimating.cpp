@@ -190,7 +190,84 @@ BEGIN_ENT_SCRIPTDESC( CBaseAnimating, CBaseEntity, "Animating models" )
 	#ifdef PORTAL2
 	DEFINE_SCRIPTFUNC( GetObjectScaleLevel, "The scale size of the entity" )
 	#endif // PORTAL2
+	DEFINE_SCRIPTFUNC( LookupAttachment, "Get the named attachement id" )
+	DEFINE_SCRIPTFUNC( GetAttachmentBone, "Get the named attachement's parent bone index" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetBoneOrigin, "GetBoneOrigin", "Get the bone id's origin vector" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetBoneAngles, "GetBoneAngles", "Get the bone id's angles as a p,y,r vector" )
+	DEFINE_SCRIPTFUNC( LookupActivity, "Get the named activity index" )
+	DEFINE_SCRIPTFUNC( LookupBone, "Get the named bone index" )
+	DEFINE_SCRIPTFUNC( LookupSequence, "Looks up a sequence by sequence name or activity name" )
+	DEFINE_SCRIPTFUNC( SetSequence, "Set a sequence by id" )
+	DEFINE_SCRIPTFUNC( ResetSequence, "Reset a sequence by id. If the id is different than the current sequence, switch to the new sequence" )
+	DEFINE_SCRIPTFUNC( GetSequence, "Get the current sequence id" )
+	DEFINE_SCRIPTFUNC( GetSequenceActivityName, "Get the activity name for a sequence by id" )
+	DEFINE_SCRIPTFUNC( GetSequenceName, "Get a sequence name by id" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetSequenceDuration, "GetSequenceDuration", "Get a sequence duration by id" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetAttachmentOrigin, "GetAttachmentOrigin", "Get the attachement id's origin vector" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetAttachmentAngles, "GetAttachmentAngles", "Get the attachement id's angles as a p,y,r vector" )
+	DEFINE_SCRIPTFUNC( IsSequenceFinished, "Ask whether the main sequence is done playing" )
+	DEFINE_SCRIPTFUNC( SetBodygroup, "Sets a bodygroup" )
+	DEFINE_SCRIPTFUNC( GetBodygroup, "Get a bodygroup by id" )
+	DEFINE_SCRIPTFUNC( GetBodygroupName, "Get the bodygroup id's name" )
+	DEFINE_SCRIPTFUNC( FindBodygroupByName, "Find a bodygroup id by name" )
+	DEFINE_SCRIPTFUNC( GetBodygroupPartName, "Get name by group and part" )
+	DEFINE_SCRIPTFUNC( GetModelScale, "" )
+	DEFINE_SCRIPTFUNC( SetModelScale, "(scale, change_duration) Changes a model's scale over time" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptSetPoseParameter, "SetPoseParameter", "(id, value) Sets a pose parameter value" )
 END_SCRIPTDESC();
+
+Vector CBaseAnimating::ScriptGetBoneOrigin( int iBone )
+{
+	CStudioHdr *pStudioHdr = GetModelPtr();
+	if ( !pStudioHdr || iBone < 0 || iBone >= pStudioHdr->numbones() )
+		return vec3_origin;
+
+	matrix3x4_t boneToWorld;
+	GetBoneTransform( iBone, boneToWorld );
+	Vector vOrigin;
+	MatrixPosition( boneToWorld, vOrigin );
+	return vOrigin;
+}
+
+QAngle CBaseAnimating::ScriptGetBoneAngles( int iBone )
+{
+	CStudioHdr *pStudioHdr = GetModelPtr();
+	if ( !pStudioHdr || iBone < 0 || iBone >= pStudioHdr->numbones() )
+		return vec3_angle;
+
+	matrix3x4_t boneToWorld;
+	GetBoneTransform( iBone, boneToWorld );
+	QAngle qAngles;
+	MatrixAngles( boneToWorld, qAngles );
+	return qAngles;
+}
+
+float CBaseAnimating::ScriptGetSequenceDuration( int iSequence )
+{
+	return SequenceDuration( iSequence );
+}
+
+Vector CBaseAnimating::ScriptGetAttachmentOrigin( int iAttachment )
+{
+	static Vector vOrigin = vec3_origin;
+	static QAngle qAngles = vec3_angle;
+	GetAttachment( iAttachment, vOrigin, qAngles );
+	return vOrigin;
+}
+
+QAngle CBaseAnimating::ScriptGetAttachmentAngles( int iAttachment )
+{
+	matrix3x4_t attachmentToWorld;
+	GetAttachment( iAttachment, attachmentToWorld );
+	QAngle qAngles;
+	MatrixAngles( attachmentToWorld, qAngles );
+	return qAngles;
+}
+
+float CBaseAnimating::ScriptSetPoseParameter( int iParameter, float flValue )
+{
+	return SetPoseParameter( iParameter, flValue );
+}
 
 CBaseAnimating::CBaseAnimating()
 {

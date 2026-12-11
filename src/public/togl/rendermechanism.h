@@ -5,12 +5,23 @@
 
 #undef PROTECTED_THINGS_ENABLE
 
+#if defined(OSX)
+#ifndef GL_SILENCE_DEPRECATION
+#define GL_SILENCE_DEPRECATION
+#endif
+#include <OpenGL/gl.h>
+#include <OpenGL/glext.h>
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+#else
 #include <GL/gl.h>
 #include <GL/glext.h>
+#endif
 #include "tier0/basetypes.h"
 #include "tier0/platform.h"
 
-#if defined(LINUX) || defined(_WIN32)
+#if defined(LINUX) || defined(_WIN32) || (defined(OSX) && (defined(__aarch64__) || defined(__arm64__) || defined(TOGL_METAL)))
 
 #include "togl/linuxwin/glmdebug.h"
 #include "togl/linuxwin/glbase.h"

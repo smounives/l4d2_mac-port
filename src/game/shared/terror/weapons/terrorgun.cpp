@@ -433,12 +433,12 @@ bool CTerrorGun::EquipSecondWeapon( void )
 
 
 //--------------------------------------------------------------------------------------------------------
-bool CTerrorGun::RemoveSecondWeapon( void )
+bool CTerrorGun::RemoveSecondWeapon( bool bForce /*= false*/ )
 {
 	if ( !HasDualWeapons() )
 		return false;
 
-	if ( m_bInReload || m_flNextPrimaryAttack > gpGlobals->curtime )
+	if ( !bForce && ( m_bInReload || m_flNextPrimaryAttack > gpGlobals->curtime ) )
 		return false;
 
 	m_isDualWielding = false;

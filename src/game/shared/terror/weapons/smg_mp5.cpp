@@ -110,13 +110,13 @@ Activity CSMG_MP5::GetWeaponFireActivity( PlayerAnimEvent_t animEvent, Activity 
 //--------------------------------------------------------------------------------------------------------
 Activity CSMG_MP5::GetWeaponReloadActivity( PlayerAnimEvent_t animEvent, Activity mainActivity )
 {
-	return ACT_RELOAD_SMG;
+	return ACT_RELOAD_RIFLE;
 }
 
 //--------------------------------------------------------------------------------------------------------
 int CSMG_MP5::GetLayerForViewmodelActivity( Activity vmActivity ) const
 {
-	if ( vmActivity == ACT_VM_MELEE_SMG )
+	if ( vmActivity == ACT_VM_MELEE_LAYER )
 	{
 		return VIEWMODEL_MELEE_LAYER;
 	}

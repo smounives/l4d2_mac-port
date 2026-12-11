@@ -12,6 +12,10 @@
 #include "cbase.h"
 #include "filesystem.h"
 #include "nav_mesh.h"
+#include "fmtstr.h"
+#ifdef TERROR
+#include "terror/terrornav.h"
+#endif
 #include "nav_node.h"
 #include "fmtstr.h"
 #include "utlbuffer.h"
@@ -2984,7 +2988,230 @@ void CNavMesh::UnblockRescueVehicleNav()
 }
 BEGIN_SCRIPTDESC_ROOT( CNavMesh, "The nav mesh" )
 	DEFINE_SCRIPTFUNC( UnblockRescueVehicleNav, "Unblock the rescue vehicle nav areas so bots can path through them" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptRegisterAvoidanceObstacle, "RegisterAvoidanceObstacle", "Arguments: ( entity ) - registers avoidance obstacle" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptUnregisterAvoidanceObstacle, "UnregisterAvoidanceObstacle", "Arguments: ( entity ) - unregisters avoidance obstacle" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetNavAreaByID, "GetNavAreaByID", "Arguments: ( areaID ) - get nav area by ID" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetLadderByID, "GetLadderByID", "Arguments: ( ladderID ) - get nav ladder by ID" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetNavArea, "GetNavArea", "Arguments: ( origin, flBeneath ) - given a position in the world, return the nav area that is closest to or below that height." )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetNearestNavArea, "GetNearestNavArea", "Arguments: ( origin, maxDist, checkLOS, checkGround ) - given a position in the world, return the nav area that is closest to or below that height." )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetNavAreaCount, "GetNavAreaCount", "return total number of nav areas" )
+	DEFINE_SCRIPTFUNC( GetNavAreasInRadius, "Arguments: ( origin, radius, table ) - fills a passed in table of nav areas within radius" )
+	DEFINE_SCRIPTFUNC( FindNavAreaAlongRay, "Arguments: ( startpos, endpos, ignoreAreaID ) - get nav area from ray" )
+	DEFINE_SCRIPTFUNC( GetAllAreas, "Arguments: ( table ) - fills a passed in table of all nav areas" )
+	DEFINE_SCRIPTFUNC( GetObstructingEntities, "Arguments: ( table ) - fills a passed in table of all obstructing entities" )
+	DEFINE_SCRIPTFUNC( GetAreasWithAttributes, "Arguments: ( bits, table ) - fills a passed in table of all nav areas that have the specified attributes" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptNavAreaBuildPath, "NavAreaBuildPath", "Arguments: ( area, area, goalPos, flMaxPathLength, teamID, ignoreNavBlockers ) - returns true if a path exists" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptNavAreaTravelDistance, "NavAreaTravelDistance", "Arguments: ( area, area, flMaxPathLength ) - compute distance between two areas. Return -1 if can't reach 'endArea' from 'startArea'" )
+	DEFINE_SCRIPTFUNC( GetLadderCount, "return total number of nav ladders" )
+	DEFINE_SCRIPTFUNC( GetAllLadders, "Arguments: ( table ) - fills a passed in table of all nav ladders" )
+	DEFINE_SCRIPTFUNC( FindLadderAlongRay, "Arguments: ( startpos, endpos, ignoreArea ) - get nav ladder from ray" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetNavAreasFromBuildPath, "GetNavAreasFromBuildPath", "Arguments: ( table ) - Fills the table with areas from a path. Returns whether a path was found" )
+	DEFINE_SCRIPTFUNC_NAMED( ScriptGetNavAreasOverlappingEntityExtent, "GetNavAreasOverlappingEntityExtent", "Arguments: ( entity, table ) - fills passed in table with areas overlapping entity's extent" )
 END_SCRIPTDESC();
+
+HSCRIPT CNavMesh::ScriptGetNavAreaByID( int areaID ) const
+{
+	TerrorNavArea *pArea = (TerrorNavArea *)GetNavAreaByID( (unsigned int)areaID );
+	return pArea ? pArea->GetScriptInstance() : NULL;
+}
+
+HSCRIPT CNavMesh::ScriptGetLadderByID( int ladderID ) const
+{
+	CNavLadder *pLadder = GetLadderByID( (unsigned int)ladderID );
+	return pLadder ? pLadder->GetScriptInstance() : NULL;
+}
+
+HSCRIPT CNavMesh::ScriptGetNavArea( const Vector &origin, float flBeneath ) const
+{
+	TerrorNavArea *pArea = (TerrorNavArea *)GetNavArea( origin, flBeneath );
+	return pArea ? pArea->GetScriptInstance() : NULL;
+}
+
+HSCRIPT CNavMesh::ScriptGetNearestNavArea( const Vector &origin, float maxDist, bool checkLOS, bool checkGround ) const
+{
+	TerrorNavArea *pArea = (TerrorNavArea *)GetNearestNavArea( origin, false, maxDist, checkLOS, checkGround, false );
+	return pArea ? pArea->GetScriptInstance() : NULL;
+}
+
+void CNavMesh::GetNavAreasInRadius( const Vector &origin, float radius, HSCRIPT hTable )
+{
+	if ( !hTable || !g_pScriptVM )
+		return;
+	NavAreaCollector collector;
+	ForAllAreasInRadius( collector, origin, radius );
+	for ( int i = 0; i < collector.m_area.Count(); ++i )
+	{
+		TerrorNavArea *pArea = (TerrorNavArea *)collector.m_area[i];
+		if ( pArea )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "area%i", i ), pArea->GetScriptInstance() );
+		}
+	}
+}
+
+HSCRIPT CNavMesh::FindNavAreaAlongRay( const Vector &start, const Vector &end, HSCRIPT hIgnoreArea )
+{
+	CNavArea *pIgnore = ToNavArea( hIgnoreArea );
+	CNavArea *pArea = NULL;
+	CNavLadder *pLadder = NULL;
+	if ( FindNavAreaOrLadderAlongRay( start, end, &pArea, &pLadder, pIgnore ) && pArea )
+	{
+		return ((TerrorNavArea *)pArea)->GetScriptInstance();
+	}
+	return NULL;
+}
+
+void CNavMesh::GetAllAreas( HSCRIPT hTable )
+{
+	if ( !hTable || !g_pScriptVM )
+		return;
+	FOR_EACH_VEC( TheNavAreas, i )
+	{
+		TerrorNavArea *pArea = (TerrorNavArea *)TheNavAreas[i];
+		if ( pArea )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "area%i", i ), pArea->GetScriptInstance() );
+		}
+	}
+}
+
+void CNavMesh::GetObstructingEntities( HSCRIPT hTable )
+{
+	if ( !hTable || !g_pScriptVM )
+		return;
+	for ( int i = 0; i < m_avoidanceObstacles.Count(); ++i )
+	{
+		CBaseEntity *pEnt = m_avoidanceObstacles[i]->GetObstructingEntity();
+		if ( pEnt )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "obstruction%i", i ), ToHScript( pEnt ) );
+		}
+	}
+}
+
+void CNavMesh::GetAreasWithAttributes( int bits, HSCRIPT hTable )
+{
+	if ( !hTable || !g_pScriptVM )
+		return;
+	int count = 0;
+	FOR_EACH_VEC( TheNavAreas, i )
+	{
+		TerrorNavArea *pArea = (TerrorNavArea *)TheNavAreas[i];
+		if ( pArea && pArea->HasAttributes( bits ) )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "area%i", count++ ), pArea->GetScriptInstance() );
+		}
+	}
+}
+
+bool CNavMesh::ScriptNavAreaBuildPath( HSCRIPT hStart, HSCRIPT hEnd, const Vector &goalPos, float flMaxPathLength, int teamID, bool ignoreNavBlockers )
+{
+	TerrorNavArea *pStart = ToNavArea( hStart );
+	TerrorNavArea *pEnd = ToNavArea( hEnd );
+	if ( !pStart )
+		return false;
+	const Vector *pGoal = goalPos.IsZero() ? NULL : &goalPos;
+	ShortestPathCost cost;
+	return NavAreaBuildPath( pStart, pEnd, NULL, pGoal, cost, NULL, flMaxPathLength, teamID, ignoreNavBlockers );
+}
+
+float CNavMesh::ScriptNavAreaTravelDistance( HSCRIPT hStart, HSCRIPT hEnd, float flMaxPathLength )
+{
+	TerrorNavArea *pStart = ToNavArea( hStart );
+	TerrorNavArea *pEnd = ToNavArea( hEnd );
+	if ( !pStart || !pEnd )
+		return -1.0f;
+	if ( pStart == pEnd )
+		return 0.0f;
+
+	ShortestPathCost cost;
+	if ( !NavAreaBuildPath( pStart, pEnd, NULL, NULL, cost, NULL, flMaxPathLength, TEAM_ANY, false ) )
+		return -1.0f;
+
+	if ( !pEnd->GetParent() )
+		return 0.0f;
+
+	float dist = 0.0f;
+	for ( CNavArea *pArea = pEnd; pArea->GetParent() != NULL; pArea = pArea->GetParent() )
+	{
+		dist += ( pArea->GetCenter() - pArea->GetParent()->GetCenter() ).Length();
+	}
+	return dist;
+}
+
+void CNavMesh::GetAllLadders( HSCRIPT hTable )
+{
+	if ( !hTable || !g_pScriptVM )
+		return;
+	for ( int i = 0; i < m_ladders.Count(); ++i )
+	{
+		CNavLadder *pLadder = m_ladders[i];
+		if ( pLadder )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "ladder%i", i ), pLadder->GetScriptInstance() );
+		}
+	}
+}
+
+HSCRIPT CNavMesh::FindLadderAlongRay( const Vector &start, const Vector &end, HSCRIPT hIgnoreArea )
+{
+	CNavArea *pIgnore = ToNavArea( hIgnoreArea );
+	CNavArea *pArea = NULL;
+	CNavLadder *pLadder = NULL;
+	if ( FindNavAreaOrLadderAlongRay( start, end, &pArea, &pLadder, pIgnore ) && pLadder )
+	{
+		return pLadder->GetScriptInstance();
+	}
+	return NULL;
+}
+
+bool CNavMesh::ScriptGetNavAreasFromBuildPath( HSCRIPT hStart, HSCRIPT hEnd, const Vector &goalPos, float flMaxPathLength, int teamID, bool ignoreNavBlockers, HSCRIPT hTable )
+{
+	TerrorNavArea *pStart = ToNavArea( hStart );
+	TerrorNavArea *pEnd = ToNavArea( hEnd );
+	bool bGoalZero = goalPos.IsZero();
+	if ( !pStart || !hTable || ( !pEnd && bGoalZero ) )
+		return false;
+
+	const Vector *pGoal = bGoalZero ? NULL : &goalPos;
+	CNavArea *pClosestArea = NULL;
+	ShortestPathCost cost;
+	if ( !NavAreaBuildPath( pStart, pEnd, NULL, pGoal, cost, &pClosestArea, flMaxPathLength, teamID, ignoreNavBlockers ) )
+		return false;
+
+	CNavArea *pArea = pEnd ? (CNavArea *)pEnd : pClosestArea;
+	int idx = 0;
+	while ( pArea && pArea->GetParent() != NULL )
+	{
+		g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "area%i", idx++ ), ((TerrorNavArea *)pArea)->GetScriptInstance() );
+		pArea = pArea->GetParent();
+	}
+	return true;
+}
+
+void CNavMesh::ScriptGetNavAreasOverlappingEntityExtent( HSCRIPT hEntity, HSCRIPT hTable )
+{
+	CBaseEntity *pEnt = ToEnt( hEntity );
+	if ( !pEnt || !hTable || !g_pScriptVM )
+		return;
+
+	Extent extent;
+	pEnt->CollisionProp()->WorldSpaceAABB( &extent.lo, &extent.hi );
+	if ( pEnt->ClassMatches( "prop_physics" ) || pEnt->ClassMatches( "trigger_hurt" ) )
+	{
+		extent.lo.z -= 71.0f;
+	}
+	NavAreaCollector collector;
+	ForAllAreasOverlappingExtent( collector, extent );
+	for ( int i = 0; i < collector.m_area.Count(); ++i )
+	{
+		TerrorNavArea *pArea = (TerrorNavArea *)collector.m_area[i];
+		if ( pArea )
+		{
+			g_pScriptVM->SetValue( hTable, CFmtStrN<256>( "area%i", i ), pArea->GetScriptInstance() );
+		}
+	}
+}
 
 
 //--------------------------------------------------------------------------------------------------------
@@ -3030,6 +3257,40 @@ void CNavMesh::RegisterAvoidanceObstacle( INavAvoidanceObstacle *obstruction )
 void CNavMesh::UnregisterAvoidanceObstacle( INavAvoidanceObstacle *obstruction )
 {
 	m_avoidanceObstacles.FindAndFastRemove( obstruction );
+}
+
+
+//--------------------------------------------------------------------------------------------------------
+void CNavMesh::ScriptRegisterAvoidanceObstacle( HSCRIPT hEntity )
+{
+	if ( !hEntity )
+		return;
+
+	CBaseEntity *pEnt = ToEnt( hEntity );
+	if ( !pEnt )
+		return;
+
+	if ( INavAvoidanceObstacle *pObstruction = dynamic_cast<INavAvoidanceObstacle *>( pEnt ) )
+	{
+		RegisterAvoidanceObstacle( pObstruction );
+	}
+}
+
+
+//--------------------------------------------------------------------------------------------------------
+void CNavMesh::ScriptUnregisterAvoidanceObstacle( HSCRIPT hEntity )
+{
+	if ( !hEntity )
+		return;
+
+	CBaseEntity *pEnt = ToEnt( hEntity );
+	if ( !pEnt )
+		return;
+
+	if ( INavAvoidanceObstacle *pObstruction = dynamic_cast<INavAvoidanceObstacle *>( pEnt ) )
+	{
+		UnregisterAvoidanceObstacle( pObstruction );
+	}
 }
 
 

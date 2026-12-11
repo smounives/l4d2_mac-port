@@ -54,42 +54,43 @@ PMaterialHandle g_Mat_Combine_Muzzleflash[3] = { NULL, NULL, NULL };
 static ConVar fx_drawimpactdebris( "fx_drawimpactdebris", "1", FCVAR_DEVELOPMENTONLY, "Draw impact debris effects." );
 static ConVar fx_drawimpactdust( "fx_drawimpactdust", "1", FCVAR_DEVELOPMENTONLY, "Draw impact dust effects." );
 
+#define PRECACHE_PARTICLE_MATERIAL( _name, _var ) PRECACHE( PARTICLE_MATERIAL, _name ) if ( bPrecache ) { _var = ParticleMgr()->GetPMaterial( _name ); } else { _var = NULL; }
 PRECACHE_REGISTER_BEGIN( GLOBAL, FX_CacheMaterialHandles )
 
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_wood1", g_Mat_Fleck_Wood[0] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_wood2", g_Mat_Fleck_Wood[1] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_wood1", g_Mat_Fleck_Wood[0] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_wood2", g_Mat_Fleck_Wood[1] )
 
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_cement1", g_Mat_Fleck_Cement[0])
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_cement2", g_Mat_Fleck_Cement[1] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_cement1", g_Mat_Fleck_Cement[0])
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_cement2", g_Mat_Fleck_Cement[1] )
 
 
 #ifndef TERROR 
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_antlion1", g_Mat_Fleck_Antlion[0] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_antlion2", g_Mat_Fleck_Antlion[1] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_antlion1", g_Mat_Fleck_Antlion[0] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_antlion2", g_Mat_Fleck_Antlion[1] )
 #endif
 
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_glass1", g_Mat_Fleck_Glass[0] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_glass2", g_Mat_Fleck_Glass[1] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_glass1", g_Mat_Fleck_Glass[0] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_glass2", g_Mat_Fleck_Glass[1] )
 
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_tile1", g_Mat_Fleck_Tile[0] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/fleck_tile2", g_Mat_Fleck_Tile[1] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_tile1", g_Mat_Fleck_Tile[0] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/fleck_tile2", g_Mat_Fleck_Tile[1] )
 
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "particle/particle_smokegrenade", g_Mat_DustPuff[0] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "particle/particle_noisesphere", g_Mat_DustPuff[1] )
+	PRECACHE_PARTICLE_MATERIAL( "particle/particle_smokegrenade", g_Mat_DustPuff[0] )
+	PRECACHE_PARTICLE_MATERIAL( "particle/particle_noisesphere", g_Mat_DustPuff[1] )
 
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/blood", g_Mat_BloodPuff[0] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/blood2", g_Mat_BloodPuff[1] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/blood", g_Mat_BloodPuff[0] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/blood2", g_Mat_BloodPuff[1] )
 	
 #ifndef TF_CLIENT_DLL
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/muzzleflash1", g_Mat_SMG_Muzzleflash[0] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/muzzleflash2", g_Mat_SMG_Muzzleflash[1] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/muzzleflash3", g_Mat_SMG_Muzzleflash[2] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/muzzleflash4", g_Mat_SMG_Muzzleflash[3] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/muzzleflash1", g_Mat_SMG_Muzzleflash[0] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/muzzleflash2", g_Mat_SMG_Muzzleflash[1] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/muzzleflash3", g_Mat_SMG_Muzzleflash[2] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/muzzleflash4", g_Mat_SMG_Muzzleflash[3] )
 
 #ifndef TERROR
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/combinemuzzle1", g_Mat_Combine_Muzzleflash[0] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/combinemuzzle2", g_Mat_Combine_Muzzleflash[1] )
-	PRECACHE_INDEX( PARTICLE_MATERIAL, "effects/strider_muzzle", g_Mat_Combine_Muzzleflash[2] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/combinemuzzle1", g_Mat_Combine_Muzzleflash[0] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/combinemuzzle2", g_Mat_Combine_Muzzleflash[1] )
+	PRECACHE_PARTICLE_MATERIAL( "effects/strider_muzzle", g_Mat_Combine_Muzzleflash[2] )
 #endif
 #endif
 

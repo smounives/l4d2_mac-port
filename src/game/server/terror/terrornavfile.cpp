@@ -347,7 +347,7 @@ NavErrorType TerrorNavArea::PostLoad( void )
 	Assert( m_pInheritVisibilityFrom != this );
 
 	// remove any invalid areas from the list
-	AreaBindInfo bad( NULL, TerrorNavArea::NOT_VISIBLE );
+	AreaBindInfo bad( 0, TerrorNavArea::NOT_VISIBLE );
 	while( m_potentiallyVisibleAreas.FindAndRemove( bad ) );
 
 	if ( !TheDirector->AllowSurvivorRescue() )

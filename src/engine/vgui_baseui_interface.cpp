@@ -1836,11 +1836,25 @@ void CEngineVGui::Simulate()
 //		g_extCocoaMgr->RenderedSize( width, height, false );	// false = get
 //		w = width;
 //		h = height;
-#elif defined( USE_SDL ) || defined( OSX )
+#elif defined( OSX )
+		materials->GetBackBufferDimensions( w, h );
+		if ( ( w <= 0 ) || ( h <= 0 ) )
+		{
+			uint width,height;
+			g_pLauncherMgr->RenderedSize( width, height, false );	// false = get
+			w = width;
+			h = height;
+		}
+#elif defined( USE_SDL )
 		uint width,height;
 		g_pLauncherMgr->RenderedSize( width, height, false );	// false = get
 		w = width;
 		h = height;
+		if ( ( w <= 0 ) || ( h <= 0 ) )
+		{
+			// Launcher may not know its render size yet; use the real back buffer.
+			materials->GetBackBufferDimensions( w, h );
+		}
 #else
 #error
 #endif
@@ -2011,11 +2025,25 @@ void CEngineVGui::Paint( PaintMode_t mode )
 	//	HIShapeGetBounds( windowShape, &rect );
 	//	w = rect.size.width;
 	//	h = rect.size.height;
-#elif defined( USE_SDL ) || defined ( OSX )
+#elif defined( OSX )
+	materials->GetBackBufferDimensions( w, h );
+	if ( ( w <= 0 ) || ( h <= 0 ) )
+	{
+		uint width,height;
+		g_pLauncherMgr->RenderedSize( width, height, false );	// false = get
+		w = width;
+		h = height;
+	}
+#elif defined( USE_SDL )
 	uint width,height;
 	g_pLauncherMgr->RenderedSize( width, height, false );	// false = get
 	w = width;
 	h = height;
+	if ( ( w <= 0 ) || ( h <= 0 ) )
+	{
+		// Launcher may not know its render size yet; use the real back buffer.
+		materials->GetBackBufferDimensions( w, h );
+	}
 #else
 #error
 #endif

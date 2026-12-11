@@ -15,6 +15,7 @@
 
 #include "terror/terrorfunctorutils.h"
 #include "in_buttons.h"
+#include "terrorgamerules.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -125,6 +126,15 @@ void Jockey::Precache( void )
 
 	// Just a sound to use for when the jockey jumps on someone, for overwatch June '09
 	PrecacheScriptSound( "Zombie.Punch" );
+
+	if ( KeyValues *pMap = CTerrorGameRules::GetMissionCurrentMap() )
+	{
+		const char *szVariant = pMap->GetString( "JockeyArmsVariant", "" );
+		if ( szVariant && szVariant[0] )
+		{
+			PrecacheModel( szVariant );
+		}
+	}
 }
 
 

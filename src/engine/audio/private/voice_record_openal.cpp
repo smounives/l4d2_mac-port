@@ -13,7 +13,7 @@
 #include "tier0/vcrmode.h"
 #include "ivoicerecord.h"
 
-#ifndef POSIX
+#if !defined(POSIX) || defined(OSX)
 class VoiceRecord_OpenAL : public IVoiceRecord
 {
 public:

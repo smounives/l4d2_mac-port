@@ -861,8 +861,9 @@ DWORD DownloadThread( void *voidPtr )
 	
 	if ( res == CURLE_OK )
 	{
-		curl_easy_getinfo( hCURL , CURLINFO_RESPONSE_CODE , &rc.status );
-		if ( rc.status == 200 || rc.status == 206 )
+		long responseCode = 0;
+		curl_easy_getinfo( hCURL , CURLINFO_RESPONSE_CODE , &responseCode );
+		if ( responseCode == 200 || responseCode == 206 )
 		{
 			rc.status = HTTP_DONE;
 			rc.error = HTTP_ERROR_NONE;

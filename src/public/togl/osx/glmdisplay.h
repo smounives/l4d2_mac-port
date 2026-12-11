@@ -5,7 +5,7 @@
 //
 //===============================================================================
 
-#ifndef GLMDISPLAY_H
+#ifndef GLMDISPLAY_H#if defined(OSX) && (defined(__aarch64__) || defined(__arm64__) || defined(TOGL_METAL))#include "togl/linuxwin/glmdisplay.h"#else
 #define	GLMDISPLAY_H
 
 #pragma once
@@ -174,4 +174,5 @@ struct GLMRendererInfoFields
 
 
 
+#endif
 #endif

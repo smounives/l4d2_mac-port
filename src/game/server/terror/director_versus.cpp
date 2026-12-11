@@ -656,6 +656,7 @@ void CDirectorVersusMode::InitVersusBossSpawning()
 	float flMaxFlow = versus_boss_flow_max.GetFloat();
 	float flTankChance = versus_tank_chance.GetFloat();
 	float flWitchChance = versus_witch_chance.GetFloat();
+	bool bAllowBossMix = true;
 
 	if ( GetOuter()->GetMapArcValue() == 0 )			// first map
 	{
@@ -663,6 +664,7 @@ void CDirectorVersusMode::InitVersusBossSpawning()
 		flMaxFlow = versus_boss_flow_max_intro.GetFloat();
 		flTankChance = versus_tank_chance_intro.GetFloat();
 		flWitchChance = versus_witch_chance_intro.GetFloat();
+		bAllowBossMix = false;
 	}
 	else if ( GetOuter()->GetMapArcValue() == 4 )		// finale map
 	{
@@ -670,13 +672,31 @@ void CDirectorVersusMode::InitVersusBossSpawning()
 		flMaxFlow = versus_boss_flow_max_finale.GetFloat();
 		flTankChance = versus_tank_chance_finale.GetFloat();
 		flWitchChance = versus_witch_chance_finale.GetFloat();
+		bAllowBossMix = false;
 	}
 
 	// See if the mission file overrides any of the defaults. 
-	GetMissionVersusBossSpawning( flMinFlow, flMaxFlow, flTankChance, flWitchChance );
+	GetMissionVersusBossSpawning( flMinFlow, flMaxFlow, flTankChance, flWitchChance, bAllowBossMix );
+
+	float flTankRoll = RandomFloat();
+	float flWitchRoll = RandomFloat();
+
+	// should we spawn a witch?
+	if ( flWitchRoll < flWitchChance )
+	{
+		m_flWitchSpawningFlow[0] = RandomFloat( flMinFlow, flMaxFlow );
+
+		// second team will spawn a witch at a flow distance close to the first team, window size specified by versus_witch_flow_team_variation
+		// if this happens to be too close to the tank, it's possible that it will get pushed outside the window.
+		float flRange = versus_witch_flow_team_variation.GetFloat() / 2;
+		m_flWitchSpawningFlow[1] = clamp( RandomFloat( m_flWitchSpawningFlow[0] - flRange, m_flWitchSpawningFlow[0] + flRange ), flMinFlow, flMaxFlow );
+
+		m_bSpawnVersusWitch[0] = true;
+		m_bSpawnVersusWitch[1] = true;
+	}
 
 	// should we spawn a tank?
-	if ( RandomFloat() < flTankChance )
+	if ( flTankRoll < flTankChance && ( bAllowBossMix || !m_bSpawnVersusWitch[0] ) )
 	{
 		m_flTankSpawningFlow[0] = RandomFloat( flMinFlow, flMaxFlow );
 
@@ -688,41 +708,21 @@ void CDirectorVersusMode::InitVersusBossSpawning()
 		m_bSpawnVersusTank[1] = true;
 	}
 
-	// should we spawn a witch?
-	if ( RandomFloat() < flWitchChance )
+	if ( m_bSpawnVersusTank[0] && m_bSpawnVersusWitch[0] )
 	{
-		m_flWitchSpawningFlow[0] = RandomFloat( flMinFlow, flMaxFlow );
+		// make sure the tank and witch aren't too near
+		float flPadding = RandomFloat( versus_boss_padding_min.GetFloat(), versus_boss_padding_max.GetFloat() );
 
-		// second team will spawn a witch at a flow distance close to the first team, window size specified by versus_witch_flow_team_variation
-		// if this happens to be too close to the tank, it's possible that it will get pushed outside the window.
-		float flRange = versus_witch_flow_team_variation.GetFloat() / 2;
-		m_flWitchSpawningFlow[1] = clamp( RandomFloat( m_flWitchSpawningFlow[0] - flRange, m_flWitchSpawningFlow[0] + flRange ), flMinFlow, flMaxFlow );
-
-		m_bSpawnVersusWitch[0] = true;
-		m_bSpawnVersusWitch[1] = true;
-
-		// In the first/last map we don't want both a tank and a witch to spawn.  Witch has priority.
-		if ( GetOuter()->GetMapArcValue() == 0 || GetOuter()->GetMapArcValue() == 4 )
+		// If we try to spawn a witch within the tank padding, just cull.
+		// We used to move her around, but there was a bug that resulted in her being culled if they ever overlapped,
+		// so just duplicating that behavior and moving on.
+		for ( int i=0; i<2; i++ )
 		{
-			m_bSpawnVersusTank[0] = false;
-			m_bSpawnVersusTank[1] = false;
-		}
-		else
-		{
-			// make sure the tank and witch aren't too near
-			float flPadding = RandomFloat( versus_boss_padding_min.GetFloat(), versus_boss_padding_max.GetFloat() );
-
-			// If we try to spawn a witch within the tank padding, just cull.
-			// We used to move her around, but there was a bug that resulted in her being culled if they ever overlapped,
-			// so just duplicating that behavior and moving on.
-			for ( int i=0; i<2; i++ )
+			if ( m_flTankSpawningFlow[i] != 0 && fabs( m_flWitchSpawningFlow[i] - m_flTankSpawningFlow[i] ) < flPadding )
 			{
-				if ( m_flTankSpawningFlow[i] != 0 && fabs( m_flWitchSpawningFlow[i] - m_flTankSpawningFlow[i] ) < flPadding )
-				{
-					m_bSpawnVersusWitch[0] = false;
-					m_bSpawnVersusWitch[1] = false;
-					break;
-				}
+				m_bSpawnVersusWitch[0] = false;
+				m_bSpawnVersusWitch[1] = false;
+				break;
 			}
 		}
 	}
@@ -995,7 +995,7 @@ void CDirectorVersusMode::UpdateMarkersReached( void )
 // If there are no values for the current mission + map number, this will return false. 
 // If there are some values, this will return true. 
 // Any values not specified will remain unchanged. 
-bool CDirectorVersusMode::GetMissionVersusBossSpawning(float &flMinFlow, float &flMaxFlow, float &flTankChance, float &flWitchChance)
+bool CDirectorVersusMode::GetMissionVersusBossSpawning(float &flMinFlow, float &flMaxFlow, float &flTankChance, float &flWitchChance, bool &bAllowBossMix)
 {
 	KeyValues *chapter = CTerrorGameRules::GetMissionCurrentMap();
 	if ( !chapter )
@@ -1009,6 +1009,7 @@ bool CDirectorVersusMode::GetMissionVersusBossSpawning(float &flMinFlow, float &
 	flMaxFlow		= versusBossKey->GetFloat(	"spawn_pos_max",	flMaxFlow );
 	flTankChance	= versusBossKey->GetFloat(	"tank_chance",		flTankChance );
 	flWitchChance	= versusBossKey->GetFloat(	"witch_chance",		flWitchChance );
+	bAllowBossMix	= versusBossKey->GetBool(	"allow_boss_mix",	bAllowBossMix );
 
 	//DevMsg( "Chapter_VersusBossSpawning %f %f %f %f\n", flMinFlow, flMaxFlow, flTankChance, flWitchChance );
 

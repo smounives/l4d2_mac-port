@@ -1190,7 +1190,7 @@ int V_UCS2ToUnicode( const ucs2 *pUCS2, wchar_t *pUnicode, int cubDestSizeInByte
 	size_t nMaxUTF8 = cubDestSizeInBytes;
 	char *pIn = (char *)pUCS2;
 	char *pOut = (char *)pUnicode;
-	if ( conv_t > 0 )
+	if ( conv_t != (iconv_t)-1 )
 	{
 		cchResult = 0;
 		cchResult = iconv( conv_t, &pIn, &nLenUnicde, &pOut, &nMaxUTF8 );
@@ -1229,7 +1229,7 @@ int V_UnicodeToUCS2( const wchar_t *pUnicode, int cubSrcInBytes, char *pUCS2, in
 	size_t nMaxUCS2 = cubDestSizeInBytes;
 	char *pIn = (char*)pUnicode;
 	char *pOut = pUCS2;
-	if ( conv_t > 0 )
+	if ( conv_t != (iconv_t)-1 )
 	{
 		cchResult = 0;
 		cchResult = iconv( conv_t, &pIn, &nLenUnicde, &pOut, &nMaxUCS2 );
@@ -1275,7 +1275,7 @@ int V_UCS2ToUTF8( const ucs2 *pUCS2, char *pUTF8, int cubDestSizeInBytes )
 	size_t nMaxUTF8 = cubDestSizeInBytes - 1;
 	char *pIn = (char *)pUCS2;
 	char *pOut = (char *)pUTF8;
-	if ( conv_t > 0 )
+	if ( conv_t != (iconv_t)-1 )
 	{
 		cchResult = 0;
 		const size_t nBytesToWrite = nMaxUTF8;
@@ -1318,7 +1318,7 @@ int V_UTF8ToUCS2( const char *pUTF8, int cubSrcInBytes, ucs2 *pUCS2, int cubDest
 	size_t nMaxUTF8 = cubDestSizeInBytes;
 	char *pIn = (char *)pUTF8;
 	char *pOut = (char *)pUCS2;
-	if ( conv_t > 0 )
+	if ( conv_t != (iconv_t)-1 )
 	{
 		cchResult = 0;
 		cchResult = iconv( conv_t, &pIn, &nLenUnicde, &pOut, &nMaxUTF8 );
@@ -2659,6 +2659,114 @@ bool V_BinToString( char*pString, void *pBin, uint nBinSize )
 		pString[i*2+1] = s_hex[( ( uint8* )pBin )[i] & 0xF];
 	}
 	pString[nBinSize*2] = '\0';
+	return true;
+}
+
+static bool IsEvilUnicodeChar( uint32 uc )
+{
+	if ( uc == 0xFFFC || uc == 0xFEFF || uc == 0x2060 )
+		return true;
+	if ( uc >= 0x2000 && uc <= 0x200E )
+		return true;
+	if ( uc == 0x2028 || uc == 0x2029 || uc == 0x202F )
+		return true;
+	if ( uc == 0x82 || uc == 0x83 || uc == 0xA0 || uc == 0x34F )
+		return true;
+	return false;
+}
+
+bool Q_RemoveAllEvilCharacters( char *pszString )
+{
+	if ( !pszString || !*pszString )
+		return false;
+
+	size_t nOrigLen = strlen( pszString );
+	size_t nCodepoints = 0;
+	size_t nBufBytes = ( nOrigLen + 1 ) * sizeof( uint32 );
+	uint32 *pUTF32 = (uint32 *)stackalloc( nBufBytes );
+	pUTF32[0] = 0;
+
+#ifdef _WIN32
+	int nWChars = MultiByteToWideChar( CP_UTF8, 0, pszString, -1, NULL, 0 );
+	if ( nWChars > 0 )
+	{
+		wchar_t *pWide = (wchar_t *)stackalloc( nWChars * sizeof( wchar_t ) );
+		int nConv = MultiByteToWideChar( CP_UTF8, 0, pszString, -1, pWide, nWChars );
+		for ( int i = 0; i < nConv && i < (int)( nOrigLen + 1 ); ++i )
+		{
+			pUTF32[i] = (uint32)pWide[i];
+			if ( pUTF32[i] == 0 )
+				break;
+			++nCodepoints;
+		}
+	}
+#elif defined( POSIX )
+	iconv_t conv_t = iconv_open( "UTF-32LE", "UTF-8" );
+	if ( conv_t != (iconv_t)-1 )
+	{
+		char *pIn = pszString;
+		size_t nInBytes = nOrigLen + 1;
+		char *pOut = (char *)pUTF32;
+		size_t nOutBytes = nBufBytes;
+		size_t res = iconv( conv_t, &pIn, &nInBytes, &pOut, &nOutBytes );
+		iconv_close( conv_t );
+		if ( res != (size_t)-1 )
+		{
+			pUTF32[nOrigLen] = 0;
+			while ( nCodepoints < nOrigLen && pUTF32[nCodepoints] != 0 )
+				++nCodepoints;
+		}
+	}
+#endif
+
+	if ( nCodepoints == 0 )
+		return false;
+
+	bool bRemovedAny = false;
+	size_t nOut = 0;
+	for ( size_t i = 0; i < nCodepoints; ++i )
+	{
+		uint32 uc = pUTF32[i];
+		if ( IsEvilUnicodeChar( uc ) )
+		{
+			bRemovedAny = true;
+		}
+		else
+		{
+			pUTF32[nOut++] = uc;
+		}
+	}
+	pUTF32[nOut] = 0;
+
+	if ( !bRemovedAny )
+		return false;
+
+	if ( nOut == 0 )
+	{
+		pszString[0] = '\0';
+		return true;
+	}
+
+#ifdef _WIN32
+	wchar_t *pWideOut = (wchar_t *)stackalloc( ( nOut + 1 ) * sizeof( wchar_t ) );
+	for ( size_t i = 0; i < nOut; ++i )
+		pWideOut[i] = (wchar_t)pUTF32[i];
+	pWideOut[nOut] = 0;
+	WideCharToMultiByte( CP_UTF8, 0, pWideOut, -1, pszString, (int)( nOrigLen + 1 ), NULL, NULL );
+	pszString[nOrigLen] = '\0';
+#elif defined( POSIX )
+	iconv_t conv_out = iconv_open( "UTF-8", "UTF-32LE" );
+	if ( conv_out != (iconv_t)-1 )
+	{
+		char *pIn = (char *)pUTF32;
+		size_t nInBytes = ( nOut + 1 ) * sizeof( uint32 );
+		char *pOut = pszString;
+		size_t nOutBytes = nOrigLen + 1;
+		iconv( conv_out, &pIn, &nInBytes, &pOut, &nOutBytes );
+		iconv_close( conv_out );
+	}
+	pszString[nOrigLen] = '\0';
+#endif
 	return true;
 }
 

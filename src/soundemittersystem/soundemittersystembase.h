@@ -21,10 +21,7 @@
 
 soundlevel_t TextToSoundLevel( const char *key );
 
-#define SIZEOF_CSOUNDENTRY 38
 #define MAX_MEASURED_SOUNDENTRIES 6124
-
-extern CFixedBudgetMemoryPool<SIZEOF_CSOUNDENTRY, MAX_MEASURED_SOUNDENTRIES> g_SoundEntryPool;
 
 class CSoundEntryName : private CUtlSymbol
 {
@@ -60,7 +57,10 @@ struct CSoundEntry
 	bool						m_bRemoved : 1;
 	bool						m_bIsOverride : 1;
 
-	BIND_TO_FIXED_BUDGET_POOL( g_SoundEntryPool );
+	void *operator new( size_t size );
+	void *operator new( size_t size, int nBlockUse, const char *pFileName, int nLine );
+	void  operator delete( void *p );
+	void  operator delete( void *p, int nBlockUse, const char *pFileName, int nLine );
 
 	bool						IsOverride() const
 	{
@@ -75,6 +75,15 @@ struct CSoundEntry
 		}
 	};
 };
+
+#define SIZEOF_CSOUNDENTRY sizeof(CSoundEntry)
+
+extern CFixedBudgetMemoryPool<SIZEOF_CSOUNDENTRY, MAX_MEASURED_SOUNDENTRIES> g_SoundEntryPool;
+
+inline void* CSoundEntry::operator new( size_t size ) { return g_SoundEntryPool.Alloc(); }
+inline void* CSoundEntry::operator new( size_t size, int nBlockUse, const char *pFileName, int nLine ) { return g_SoundEntryPool.Alloc(); }
+inline void  CSoundEntry::operator delete( void* p ) { g_SoundEntryPool.Free(p); }
+inline void  CSoundEntry::operator delete( void* p, int nBlockUse, const char *pFileName, int nLine ) { g_SoundEntryPool.Free(p); }
 
 //-----------------------------------------------------------------------------
 // Purpose: Base class for sound emitter system handling (can be used by tools)

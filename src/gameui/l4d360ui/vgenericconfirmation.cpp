@@ -4,10 +4,14 @@
 //
 //=====================================================================================//
 
+#include <limits.h>
 #include "uigamedata.h"
 
 #include "vgui_controls/label.h"
 #include "vgui/isurface.h"
+#include "vgui/ipanel.h"
+#include "vfooterpanel.h"
+#include "inputsystem/iinputsystem.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -34,38 +38,39 @@ GenericConfirmation::Data_t::Data_t() :
 
 //=============================================================================
 GenericConfirmation::GenericConfirmation( Panel *parent, const char *panelName ):
-	BaseClass( parent, panelName, true, true, false ),
-	m_pLblMessage( 0 ),
-	m_pLblCheckBox( 0 ),
+	BaseClass( parent, panelName, true, true, true, true ),
+	m_pCheckBox( NULL ),
+	m_pWindowTitle( NULL ),
+	m_pWindowTitleW( NULL ),
+	m_pLblMessage( NULL ),
+	m_pLblCheckBox( NULL ),
+	m_pIconForwardArrow( NULL ),
+	m_pBtnOK( NULL ),
+	m_pIconBackArrow( NULL ),
+	m_pBtnCancel( NULL ),
 	m_data(),
 	m_usageId( 0 ),
-	m_pCheckBox( 0 )
+	m_bNeedsMoveToFront( false )
 {
-	SetProportional( true );
-
 	m_bShouldBeModalInputFocus = true; // Generic confirmation windows are modal
-
-	m_pLblOkButton = new vgui::Label( this, "LblOkButton", "#GameUI_Icons_A_3DBUTTON" );
-	m_pLblOkText = new vgui::Label( this, "LblOkText", "#L4D360UI_Ok" );
-	m_pLblCancelButton = new vgui::Label( this, "LblCancelButton", "#GameUI_Icons_B_3DBUTTON" );
-	m_pLblCancelText = new vgui::Label( this, "LblCancelText", "#L4D360UI_Cancel" );
-	m_pPnlLowerGarnish = new vgui::Panel( this, "PnlLowerGarnish" );
 
 	SetTitle( "", false );
 	SetDeleteSelfOnClose( true );
-	SetLowerGarnishEnabled( false );
+	SetProportional( true );
+	SetUpperGarnishEnabled( true );
+	SetLowerGarnishEnabled( true );
 	SetMoveable( false );
+
+	LoadControlSettings( "Resource/UI/L4D360UI/GenericConfirmation.res" );
+	UpdateFooter();
 }
 
 //=============================================================================
 GenericConfirmation::~GenericConfirmation()
 {
 	delete m_pLblMessage;
-	delete m_pLblOkButton;
-	delete m_pLblOkText;
-	delete m_pLblCancelButton;
-	delete m_pLblCancelText;
-	delete m_pPnlLowerGarnish;
+	delete[] m_pWindowTitle;
+	delete[] m_pWindowTitleW;
 }
 
 //=============================================================================
@@ -87,6 +92,7 @@ void GenericConfirmation::OnKeyCodePressed( KeyCode keycode )
 	int userId = GetJoystickForCode( keycode );
 	vgui::KeyCode code = GetBaseButtonCode( keycode );
 	L4D360UI::CL4DBasePanel::GetSingleton().SetLastActiveUserId( userId );
+	UpdateFooter();
 
 	switch ( code )
 	{
@@ -162,318 +168,45 @@ void GenericConfirmation::OnOpen( )
 	m_bNeedsMoveToFront = true;
 }
 
-void ExpandButtonWidthIfNecessary( vgui::Button *pButton )
-{
-	int originalWide, originalTall;
-	pButton->GetSize( originalWide, originalTall );
-
-	pButton->SizeToContents();
-
-	// restore tall
-	pButton->SetTall( originalTall );
-
-	const int iMinButtonWidth = scheme()->GetProportionalScaledValue( 45 );
-
-	// if we're smaller than original wide, restore wide
-	if ( pButton->GetWide() < iMinButtonWidth )
-	{
-		pButton->SetWide( originalWide );
-	}
-}
-
 //=============================================================================
 void GenericConfirmation::LoadLayout()
 {
 	BaseClass::LoadLayout();
 
-	int screenWidth, screenHeight;
-	CL4DBasePanel::GetSingleton().GetSize( screenWidth, screenHeight );
-
-	int dialogWidth = vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), 100 );
-	int dialogHeight = vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), 66 );
-
-	// need a border gap to inset all controls
-	int borderGap = vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), 8 );
-
-	int checkBoxGap = 0;
-
-	// first solve the size of the parent window
-	int titleWide = 0;
-	int titleTall = 0;
-	vgui::Label *pLblTitle = dynamic_cast< vgui::Label* >( FindChildByName( "LblTitle" ) );
-	if ( pLblTitle )
-	{
-		// account for size of the title and a gap
-		pLblTitle->GetContentSize( titleWide, titleTall );
-		int shim = vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), IsPC() ? 90 : 15 );
-		if ( dialogWidth < titleWide + shim )
-		{
-			dialogWidth = titleWide + shim;
-		}
-	}
-
-	if ( m_pLblMessage )
-	{
-		// account for the size of the message and a gap
-		int msgWide, msgTall;
-		m_pLblMessage->GetContentSize( msgWide, msgTall );
-
-		if ( msgWide > screenWidth - 100 )
-		{
-			m_pLblMessage->SetWrap( true );
-			m_pLblMessage->SetWide( screenWidth - 100 );
-			m_pLblMessage->SetTextInset( 0, 0 );
-			m_pLblMessage->GetContentSize( msgWide, msgTall );
-		}
-
-		int shimX = vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), IsPC() ? 80 : 20 );
-		int shimY = vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), 50 );
-		if ( dialogWidth < msgWide + shimX )
-		{
-			dialogWidth = msgWide + shimX;
-		}
-		if ( dialogHeight < msgTall + shimY )
-		{
-			dialogHeight = msgTall + shimY;
-		}
-
-		if ( m_pCheckBox )
-		{
-			int boxWide, boxTall;
-			m_pCheckBox->GetContentSize( boxWide, boxTall );
-			checkBoxGap = boxTall * 2;
-			dialogHeight += checkBoxGap;
-		}
-	}
-
-
-	// In the Xbox, OK/Cancel xbox buttons use the same font and are the same size, use the OK button
-	int buttonWide = 0;
-	int buttonTall = 0;
-	if ( IsX360() )
-	{
-		m_pLblOkButton->GetContentSize( buttonWide, buttonTall );
-	}
-	// On the PC, the buttons will be the same size, use the OK button
-	vgui::Button *pOkButton = NULL;
-	vgui::Button *pCancelButton = NULL;
-	if ( IsPC() )
-	{
-		pOkButton = dynamic_cast< vgui::Button* >( FindChildByName( "BtnOk" ) );
-		pCancelButton = dynamic_cast< vgui::Button* >( FindChildByName( "BtnCancel" ) );
-		pOkButton->GetSize( buttonWide, buttonTall );
-	}
-
-	if ( m_data.bOkButtonEnabled || m_data.bCancelButtonEnabled )
-	{
-		// account for the buttons
-		dialogHeight += vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), buttonTall );
-		dialogHeight += borderGap;
-	}
-
-	// don't get smaller than a minimum width
-	int minWidth = vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), 235 );
-	if ( dialogWidth < minWidth )
-		dialogWidth = minWidth;
-
-	// now have final dialog dimensions, center the dialog
-	SetPos( ( screenWidth - dialogWidth ) / 2, ( screenHeight - dialogHeight ) / 2 );
-	SetSize( dialogWidth, dialogHeight );
-
-	if ( pLblTitle )
-	{
-		// horizontally center and vertically inset the title
-		pLblTitle->SetPos( ( dialogWidth - titleWide ) / 2, borderGap );
-		pLblTitle->SetSize( titleWide, titleTall );
-	}
-
-	if ( m_pLblMessage )
-	{
-		// center the message
-		int msgWide, msgTall;
-		m_pLblMessage->GetContentSize( msgWide, msgTall );
-		m_pLblMessage->SetPos( ( dialogWidth - msgWide ) / 2, ( dialogHeight - checkBoxGap - msgTall ) / 2 );
-		m_pLblMessage->SetSize( msgWide, msgTall );
-
-		if ( m_pCheckBox )
-		{
-			int boxWide, boxTall;
-			m_pCheckBox->GetContentSize( boxWide, boxTall );
-			m_pCheckBox->SetVisible( true );
-
-			int boxX = ( dialogWidth - boxWide ) / 2;
-			int boxY = ( dialogHeight - checkBoxGap - msgTall ) / 2 + msgTall + checkBoxGap / 2;
-
-			if ( m_pLblCheckBox )
-			{
-				int lblCheckBoxWide, lblCheckBoxTall;
-				m_pLblCheckBox->GetContentSize( lblCheckBoxWide, lblCheckBoxTall );
-				boxX = ( dialogWidth - ( boxWide + lblCheckBoxWide ) ) / 2;
-
-				m_pLblCheckBox->SetVisible( true );
-				m_pLblCheckBox->SetPos( boxX + boxWide, boxY );
-				m_pLblCheckBox->SetSize( lblCheckBoxWide, lblCheckBoxTall );
-			}
-			
-			m_pCheckBox->SetPos( boxX, boxY );
-		}
-
-	}
-
-	if ( IsX360() )
-	{
-		// the OK/Cancel button icons and text are for 360 only
-		// they just refer to the A/B buttons on controller
-		m_pLblCancelButton->SetVisible( m_data.bCancelButtonEnabled );
-		m_pLblCancelText->SetVisible( m_data.bCancelButtonEnabled );
-		m_pLblOkButton->SetVisible( m_data.bOkButtonEnabled );
-		m_pLblOkText->SetVisible( m_data.bOkButtonEnabled );
-	
-		if ( m_data.bCancelButtonEnabled || m_data.bOkButtonEnabled )
-		{
-			// The xbox has to assemble a graphic icon and text to the right of it.
-			// Calculate the positions for proper centering. The scripts can't do this.
-			// The buttons are the same size, but the text size varies, thus the calculations.
-			// Before I got to it, it was hardcoded, and it looked noob (crap) aligned in every case except for 1.
-			// The buttons are aligned to the left and right bottom edges
-			int buttonY = dialogHeight - borderGap - buttonTall;
-			int textY = buttonY + buttonTall/2;
-
-			// when only one button is enabled, center that button
-			vgui::Label *pLblButton = NULL;
-			vgui::Label *pLblText = NULL;
-			bool bSingleButton = false;
-			if (  m_data.bCancelButtonEnabled && !m_data.bOkButtonEnabled )
-			{
-				// cancel is centered
-				bSingleButton = true;
-				pLblButton = m_pLblCancelButton;
-				pLblText = m_pLblCancelText;
-			}
-			else if ( !m_data.bCancelButtonEnabled && m_data.bOkButtonEnabled )
-			{
-				// OK is centered
-				bSingleButton = true;
-				pLblButton = m_pLblOkButton;
-				pLblText = m_pLblOkText;
-			}
-			
-			if ( bSingleButton )
-			{
-				// center the button and its text
-				// only the cancel button should be visible, center CANCEL
-				int textWide, textTall;
-				pLblText->GetContentSize( textWide, textTall );
-				int totalWidth = 5*buttonWide/4 + textWide;
-				int buttonX = ( dialogWidth - totalWidth ) / 2;
-				pLblButton->SetPos( buttonX, buttonY );
-				pLblButton->SetSize( buttonWide, buttonTall );
-				int textX = buttonX + 5*buttonWide/4;
-				// back up half the text height
-				textY -= textTall/2;
-				pLblText->SetPos( textX, textY );
-			}
-			else
-			{
-				// Both buttons enabled
-				// Align the CANCEL button to the bottom left edge
-				int buttonX = buttonWide;
-				m_pLblCancelButton->SetPos( buttonX, buttonY );
-				m_pLblCancelButton->SetSize( buttonWide, buttonTall );
-
-				// advance past the button and a gap
-				int textX = buttonX + 5*buttonWide/4;
-				int textWide, textTall;
-				m_pLblCancelText->GetContentSize( textWide, textTall );
-				// back up half the text height
-				textY -= textTall/2;
-				m_pLblCancelText->SetPos( textX, textY );
-
-				// Align the OK text to the bottom right edge
-				m_pLblOkText->GetContentSize( textWide, textTall );
-				textX = dialogWidth - buttonWide - textWide;
-				// back up by the text width
-				m_pLblOkText->SetPos( textX, textY );
-				// back up by the button width and a gap
-				m_pLblOkButton->SetPos( textX - 5*buttonWide/4, buttonY );
-				m_pLblOkButton->SetSize( buttonWide, buttonTall );
-			}
-		}
-	}
-	else
-	{
-		m_pLblCancelButton->SetVisible( false );
-		m_pLblCancelText->SetVisible( false );
-		m_pLblOkButton->SetVisible( false );
-		m_pLblOkText->SetVisible( false );
-	}
-
-	if ( IsPC() )
-	{
-		if ( pOkButton )
-		{
-			pOkButton->SetVisible( m_data.bOkButtonEnabled );
-			ExpandButtonWidthIfNecessary( pOkButton );
-		}
-		if ( pCancelButton )
-		{
-			pCancelButton->SetVisible( m_data.bCancelButtonEnabled );
-			ExpandButtonWidthIfNecessary( pCancelButton );
-		}
-
-		if ( m_data.bCancelButtonEnabled || m_data.bOkButtonEnabled )
-		{
-			// when only one button is enabled, center that button
-			vgui::Button *pButton = NULL;
-			bool bSingleButton = false;
-			if ( ( m_data.bCancelButtonEnabled && !m_data.bOkButtonEnabled ) )
-			{
-				// cancel is centered
-				bSingleButton = true;
-				pButton = pCancelButton;
-			}
-			else if ( !m_data.bCancelButtonEnabled && m_data.bOkButtonEnabled )
-			{
-				// OK is centered
-				bSingleButton = true;
-				pButton = pOkButton;
-			}
-
-			if ( bSingleButton )
-			{
-				// center the button
-				pButton->SetPos( ( dialogWidth - pButton->GetWide() )/2, dialogHeight - borderGap - buttonTall );
-			}
-			else
-			{
-				if( dialogWidth <= minWidth )
-				{
-					// center left the OK
-					pOkButton->SetPos( dialogWidth/2 - buttonWide - borderGap/2, dialogHeight - borderGap - buttonTall );
-					// center right the CANCEL
-					pCancelButton->SetPos( dialogWidth/2 + borderGap/2, dialogHeight - borderGap - buttonTall );
-				}
-				else
-				{
-					// right align both the buttons
-					int x = dialogWidth - borderGap - vgui::scheme()->GetProportionalScaledValueEx( GetScheme(), 40 );
-
-					x -= pCancelButton->GetWide();
-					pCancelButton->SetPos( x, dialogHeight - borderGap - buttonTall );
-
-					x -= borderGap;
-					x -= pOkButton->GetWide();
-					pOkButton->SetPos(x, dialogHeight - borderGap - buttonTall );
-				}
-			}
-		}
-	}
+	UpdateFooter();
 }
 
 //=============================================================================
+void GenericConfirmation::UpdateFooter()
+{
+	bool bSteamController = ( g_pInputSystem && g_pInputSystem->IsSteamControllerActive() );
+
+	if ( m_pIconForwardArrow )
+		m_pIconForwardArrow->SetVisible( !bSteamController && m_data.bOkButtonEnabled );
+	if ( m_pBtnOK )
+		m_pBtnOK->SetVisible( !bSteamController && m_data.bOkButtonEnabled );
+	if ( m_pIconBackArrow )
+		m_pIconBackArrow->SetVisible( !bSteamController && m_data.bCancelButtonEnabled );
+	if ( m_pBtnCancel )
+		m_pBtnCancel->SetVisible( !bSteamController && m_data.bCancelButtonEnabled );
+
+	CL4DFooterPanel *footer = L4D360UI::CL4DBasePanel::GetSingleton().GetFooterPanel();
+	if ( footer )
+	{
+		CL4DFooterPanel::FooterButtons_t buttons = FB_NONE;
+		if ( m_data.bOkButtonEnabled )
+			buttons |= FB_ABUTTON;
+		if ( m_data.bCancelButtonEnabled )
+			buttons |= FB_BBUTTON;
+		footer->SetButtons( buttons, FF_AB_ONLY, false );
+		footer->SetButtonText( FB_BBUTTON, "#L4D360UI_Cancel" );
+		footer->SetButtonText( FB_ABUTTON, "#L4D360UI_OK" );
+	}
+}
+
 void GenericConfirmation::PaintBackground()
 {
-	BaseClass::DrawGenericBackground();
+	BaseClass::DrawDialogBackground( m_pWindowTitle, m_pWindowTitleW, NULL, NULL, NULL, false, INT_MAX );
 
 	if ( m_bNeedsMoveToFront )
 	{
@@ -488,17 +221,43 @@ int GenericConfirmation::SetUsageData( const Data_t & data )
 {
 	m_data = data;
 
-	if ( data.pWindowTitleW )
-		SetTitle( data.pWindowTitleW, false );
-	else
-		SetTitle( data.pWindowTitle, false );
-
 	if ( m_pLblMessage )
 	{
 		m_pLblMessage->DeletePanel();
 		m_pLblMessage = NULL;
 	}
-	
+
+	if ( m_pCheckBox )
+	{
+		m_pCheckBox->DeletePanel();
+		m_pCheckBox = NULL;
+	}
+
+	if ( m_pLblCheckBox )
+	{
+		m_pLblCheckBox->DeletePanel();
+		m_pLblCheckBox = NULL;
+	}
+
+	delete[] m_pWindowTitle;
+	m_pWindowTitle = NULL;
+
+	delete[] m_pWindowTitleW;
+	m_pWindowTitleW = NULL;
+
+	if ( data.pWindowTitleW )
+	{
+		size_t len = wcslen( data.pWindowTitleW );
+		m_pWindowTitleW = new wchar_t[len + 1];
+		wcscpy( m_pWindowTitleW, data.pWindowTitleW );
+	}
+	else if ( data.pWindowTitle )
+	{
+		size_t len = strlen( data.pWindowTitle );
+		m_pWindowTitle = new char[len + 1];
+		strcpy( m_pWindowTitle, data.pWindowTitle );
+	}
+
 	if ( data.pMessageTextW )
 		m_pLblMessage = new Label( this, "LblMessage", data.pMessageTextW );
 	else
@@ -513,17 +272,13 @@ int GenericConfirmation::SetUsageData( const Data_t & data )
 		m_pCheckBox = new CvarToggleCheckButton<CGameUIConVarRef>( 
 			this, 
 			"CheckButton", 
-			"",
-			data.pCheckBoxCvarName,
+			"", 
+			data.pCheckBoxCvarName, 
 			true );
-
-		if ( m_pLblCheckBox )
-		{
-			m_pLblCheckBox->DeletePanel();
-			m_pLblCheckBox = NULL;
-		}
+		m_pCheckBox->SetVisible( true );
 
 		m_pLblCheckBox = new Label( this, "LblCheckButton", data.pCheckBoxLabelText );
+		m_pLblCheckBox->SetVisible( true );
 	}
 
 	if ( UI_IsDebug() )
@@ -544,31 +299,12 @@ void GenericConfirmation::ApplySchemeSettings(IScheme *pScheme)
 {
 	BaseClass::ApplySchemeSettings(pScheme);
 
-	LoadLayout();
+	m_pIconForwardArrow = FindChildByName( "IconForwardArrow" );
+	m_pBtnOK = FindChildByName( "BtnOK" );
+	m_pIconBackArrow = FindChildByName( "IconBackArrow" );
+	m_pBtnCancel = FindChildByName( "BtnCancel" );
 
 	SetPaintBackgroundEnabled( true );
 
-	//
-	// Override title and msg font
-	//
-	m_pLblOkButton->SetFont( pScheme->GetFont( "GameUIButtonsMini", true ) );
-	m_pLblCancelButton->SetFont( pScheme->GetFont( "GameUIButtonsMini", true ) );
-
-	m_hTitleFont = pScheme->GetFont( "MainBold", true );
-	m_hMessageFont = pScheme->GetFont( "Default", true );
-
-	if ( m_LblTitle )
-	{
-		m_LblTitle->SetFont( m_hTitleFont );
-	}
-
-	if ( m_pLblMessage )
-	{
-		m_pLblMessage->SetFont( m_hMessageFont );
-	}
-
-	if ( m_pLblCheckBox )
-	{
-		m_pLblCheckBox->SetFont( m_hMessageFont );
-	}
+	SetupAsDialogStyle();
 }

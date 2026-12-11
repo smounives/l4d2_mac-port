@@ -9,6 +9,8 @@
 #include "weapon_csbase.h"
 #include "cs_shareddefs.h"
 #include "keyvalues.h"
+#include "gamestringpool.h"
+#include "fmtstr.h"
 
 #ifdef CLIENT_DLL
 
@@ -81,6 +83,7 @@ ConVar vs_defib_penalty( "vs_defib_penalty", "25", FCVAR_CHEAT | FCVAR_REPLICATE
 #endif
 
 static unsigned int s_iSurvivorSet = 0;
+static int s_iCampaignType = 0;
 
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -158,6 +161,7 @@ BEGIN_NETWORK_TABLE_NOBASE( CTerrorGameRules, DT_TerrorGameRules )
 		RecvPropBool( RECVINFO( m_bIsTransitioningToNextMap ) ),
 		RecvPropBool( RECVINFO( m_bIsVersusVoteRestarting ) ),
 		RecvPropBool( RECVINFO( m_bChallengeModeActive ) ),
+		RecvPropBool( RECVINFO( m_bWaterSlowdownEnabled ) ),
 		RecvPropInt( RECVINFO( m_iSacrificeEscapees ) ),
 		RecvPropFloat( RECVINFO( m_flHoldoutCooldownEndTime ) ),
 		RecvPropArray3( RECVINFO_ARRAY( m_iScriptedHUDInts ), RecvPropInt( RECVINFO( m_iScriptedHUDInts[0] ) ) ),
@@ -207,6 +211,7 @@ BEGIN_NETWORK_TABLE_NOBASE( CTerrorGameRules, DT_TerrorGameRules )
 		SendPropBool( SENDINFO( m_bIsTransitioningToNextMap ) ),
 		SendPropBool( SENDINFO( m_bIsVersusVoteRestarting ) ),		
 		SendPropBool( SENDINFO( m_bChallengeModeActive ) ),
+		SendPropBool( SENDINFO( m_bWaterSlowdownEnabled ) ),
 		SendPropInt( SENDINFO( m_iSacrificeEscapees ), -1, SPROP_UNSIGNED ),
 		SendPropFloat( SENDINFO( m_flHoldoutCooldownEndTime ) ),
 		SendPropArray3( SENDINFO_ARRAY3( m_iScriptedHUDInts ), SendPropInt( SENDINFO_ARRAY( m_iScriptedHUDInts ), 16 ) ),
@@ -480,6 +485,7 @@ CTerrorGameRules::CTerrorGameRules()
 #endif
 {
 #ifdef GAME_DLL
+	m_bWaterSlowdownEnabled = true;
 	m_flRestartRoundTime = 0.0f; // Don't actually restart the round
 
 	m_hSurvivalExploiter = NULL;
@@ -576,6 +582,7 @@ void CTerrorGameRules::LevelInitPreEntity()
 
 	m_flTeamBestRoundTime = 0.f;
 	s_iSurvivorSet = 0; // reset our cache of the current survivor set we are running
+	s_iCampaignType = 0;
 }
 
 void CTerrorGameRules::LevelInitPostEntity()
@@ -954,15 +961,65 @@ ConVar fall_speed_safe( "fall_speed_safe", "560", FCVAR_NONE, "", false, 0, fals
 	CVoiceGameMgrHelper g_VoiceGameMgrHelper;
 	IVoiceGameMgrHelper *g_pVoiceGameMgrHelper = &g_VoiceGameMgrHelper;
 
+#endif // GAME_DLL
+
 	//-----------------------------------------------------------------------------
 	// Purpose: 
 	//-----------------------------------------------------------------------------
 	CTerrorGameRules::~CTerrorGameRules()
 	{
+		RevertSavedConvars();
+	}
+
+	void CTerrorGameRules::SaveConvar( const ConVarRef &cvar )
+	{
+		string_t strName = AllocPooledString( cvar.GetName() );
+		if ( m_SavedConvars.Find( strName ) != m_SavedConvars.InvalidIndex() )
+			return;
+
+#ifdef GAME_DLL
+		if ( cvar.IsFlagSet( FCVAR_REPLICATED ) )
+		{
+			CReliableBroadcastRecipientFilter filter;
+			UserMessageBegin( filter, "SavedConvar" );
+			MessageWriteString( cvar.GetName() );
+			MessageEnd();
+		}
+#endif
+
+		m_SavedConvars.AddToTail( strName );
+	}
+
+	void CTerrorGameRules::RevertSavedConvars( void )
+	{
+		for ( int i = 0; i < m_SavedConvars.Count(); ++i )
+		{
+			ConVarRef ref( STRING( m_SavedConvars[i] ) );
+			if ( ref.IsValid() )
+			{
+				ref.SetValue( ref.GetDefault() );
+			}
+		}
+		m_SavedConvars.Purge();
+	}
+
+	void CTerrorGameRules::LevelShutdownPostEntity( void )
+	{
 #ifdef CLIENT_DLL
-		ClearAsyncData();
+		RevertSavedConvars();
 #endif
 	}
+#ifdef CLIENT_DLL
+
+	void CTerrorGameRules::OnDemoPlaybackStart( void )
+	{
+		m_flRoundStartTime = 0.0f;
+		m_flRoundEndTime = 0.0f;
+		m_flAccumulatedTime = 0.0f;
+	}
+#endif
+
+#ifdef GAME_DLL
 
 	//-----------------------------------------------------------------------------
 	// Purpose: Expose our difficulty in the server browser
@@ -997,6 +1054,20 @@ ConVar fall_speed_safe( "fall_speed_safe", "560", FCVAR_NONE, "", false, 0, fals
 			VPROF_SCOPE_BEGIN( "GiveDefaultItems" );
 			pPlayer->GiveDefaultItems();
 			VPROF_SCOPE_END();
+		}
+
+		CSingleUserRecipientFilter filter( pPlayer );
+		filter.MakeReliable();
+		for ( int i = 0; i < m_SavedConvars.Count(); ++i )
+		{
+			const char *pszName = STRING( m_SavedConvars[i] );
+			ConVarRef ref( pszName );
+			if ( ref.IsFlagSet( FCVAR_REPLICATED ) )
+			{
+				UserMessageBegin( filter, "SavedConvar" );
+				MessageWriteString( pszName );
+				MessageEnd();
+			}
 		}
 	}
 
@@ -3082,7 +3153,12 @@ ConVar fall_speed_safe( "fall_speed_safe", "560", FCVAR_NONE, "", false, 0, fals
 							float flCompletedStagePercent =  ( iCurrentStage - 1 ) * flProgressPerStage;	// stages are 0-based, so at stage 1, we've passed the initial wait
 
 							// 10% of the stage's value every 5 seconds, up to a max of 100% of the stage's value
-							float flPartialStageProgress = clamp( (int)( flTimeInCurrentStage / 5 ) * ( flProgressPerStage * 0.1 ), 0.0f, flProgressPerStage );
+							float flStageProgress = (int)( flTimeInCurrentStage / 5 ) * 0.1f;
+							if ( TheDirector->GetScriptedEventManager()->IsCustomScriptedStageActive() )
+							{
+								flStageProgress = TheDirector->GetScriptedEventManager()->GetCustomScriptedStageProgress( flStageProgress );
+							}
+							float flPartialStageProgress = clamp( flStageProgress * flProgressPerStage, 0.0f, flProgressPerStage );
 
 							iFinaleCompletionScore = ceil( ( flCompletedStagePercent + flPartialStageProgress ) * flFinaleCompletionComponent * iMaxCompletionPerSurvivor );
 						}
@@ -3543,6 +3619,39 @@ int CTerrorGameRules::FastGetSurvivorSet( void )
 		s_iSurvivorSet = GetSurvivorSet();
 	}
 	return s_iSurvivorSet;
+}
+
+bool CTerrorGameRules::FastIsL4D1Campaign( void )
+{
+	if ( s_iCampaignType == 0 )
+	{
+		s_iCampaignType = IsL4D1Campaign() ? 1 : 2;
+	}
+	return s_iCampaignType == 1;
+}
+
+int CTerrorGameRules::GetNumChaptersForMissionAndMode( void )
+{
+	if ( !g_pMatchExtL4D )
+		return 0;
+
+	KeyValues *pGameSettings = g_pMatchFramework->GetMatchNetworkMsgController()->GetActiveServerGameDetails( NULL );
+	if ( !pGameSettings )
+		return -1;
+
+	KeyValues::AutoDelete autodelete_pGameSettings( pGameSettings );
+
+	KeyValues *pMissionInfo = NULL;
+	g_pMatchExtL4D->GetMapInfo( pGameSettings, &pMissionInfo );
+	if ( !pMissionInfo )
+		return -1;
+
+	KeyValues *pModeKey = pMissionInfo->FindKey( CFmtStr( "Modes/%s", mp_gamemode.GetString() ) );
+	if ( !pModeKey )
+		return -1;
+
+	int nChapters = pModeKey->GetInt( "chapters", 0 );
+	return ( nChapters > 0 ) ? nChapters : -1;
 }
 
 //--------------------------------------------------------------------------------------------------------
@@ -4550,6 +4659,12 @@ public:
 			}
 
 			engine->ManageAddonsForActiveSession( event->GetBool( "vanilla" ), szMissionConfig, szModeConfig );
+#ifdef GAME_DLL
+			if ( TheDirector )
+			{
+				TheDirector->ReloadPopulationData();
+			}
+#endif
 		}
 	}
 };

@@ -9,6 +9,13 @@
 #include "icommandline.h"
 #include "tier1/utlbuffer.h"
 #include "tier1/fmtstr.h"
+#include "tier1/utldict.h"
+#include "ai_criteria.h"
+#include "entityoutput.h"
+#include "dt_send.h"
+#include "server_class.h"
+#include "sendproxy.h"
+#include "gamerules.h"
 #include "filesystem.h"
 #include "eventqueue.h"
 #include "characterset.h"
@@ -27,6 +34,11 @@
 #include "terrorfunctorutils.h"
 #include "weapons/spitterprojectile.h"
 #include "weapons/molotovprojectile.h"
+#include "engine/IEngineSound.h"
+#include "shake.h"
+#include "triggers.h"
+#include "ai_speechqueue.h"
+#include <time.h>
 
 
 //#include "client.h"       // for attempt at host_say - but the prototype there is actually wrong for this branch... investigate!
@@ -34,6 +46,10 @@
 #ifdef TERROR
 #include "director.h"
 #include "director_challenge.h"
+#include "director_versus.h"
+#include "director_survival.h"
+#include "director_scavenge.h"
+#include "terrorgamerules.h"
 #endif
 #if defined( _WIN32 ) || defined ( POSIX )
 #include "vscript_server_nut.h"
@@ -112,6 +128,12 @@ void CScriptConvarAccessor::SetValue( const char *cvar, ScriptVariant_t value )
 			break;
 		default:
 			Warning( "%s.SetValue() unsupported value type %s\n", cvar, ScriptFieldTypeName( value.GetType() ) );
+			return;
+		}
+
+		if ( TerrorGameRules() )
+		{
+			TerrorGameRules()->SaveConvar( cref );
 		}
 	}
 }
@@ -956,6 +978,11 @@ static void Script_OverlayBoxDirection( Vector vCenter, Vector vMin, Vector vMax
 	NDebugOverlay::BoxDirection( vCenter, vMin, vMax, vForward, vCol.x, vCol.y, vCol.z, flAlpha, flDur);
 }
 
+static void Script_OverlayBoxAngles( Vector vCenter, Vector vMin, Vector vMax, QAngle vAngles, Vector vCol, float flAlpha, float flDur )
+{
+	NDebugOverlay::BoxAngles( vCenter, vMin, vMax, vAngles, vCol.x, vCol.y, vCol.z, flAlpha, flDur );
+}
+
 static void Script_OverlayClear( void )
 {
 	if (debugoverlay)
@@ -1145,7 +1172,7 @@ static const char *Script_FileToString( const char *pszFileName )
 {
 	char szFilePath[MAX_PATH];
 	if ( !CreateAndValidateFileLocation( szFilePath, pszFileName ) )
-		return false;
+		return NULL;
 
 	FileHandle_t hFile = g_pFullFileSystem->Open( szFilePath, "r", "DEFAULT_WRITE_PATH" );
 	if (hFile == INVALID_HANDLE_VALUE || hFile == null )
@@ -1397,6 +1424,1090 @@ static int Script_GetFrameCount( void )
 	return gpGlobals->framecount;
 }
 
+static const char *Script_GetMapName( void )
+{
+	return ( gpGlobals && gpGlobals->mapname != NULL_STRING ) ? STRING( gpGlobals->mapname ) : "";
+}
+
+static bool Script_IsModelPrecached( const char *pszModelName )
+{
+	return ( pszModelName && *pszModelName ) ? engine->IsModelPrecached( pszModelName ) : false;
+}
+
+static int Script_PrecacheModel( const char *pszModelName )
+{
+	if ( !pszModelName || !*pszModelName )
+		return -1;
+
+	bool bAllowPrecache = CBaseEntity::IsPrecacheAllowed();
+	CBaseEntity::SetAllowPrecache( true );
+	int idx = CBaseEntity::PrecacheModel( pszModelName );
+	CBaseEntity::SetAllowPrecache( bAllowPrecache );
+	return idx;
+}
+
+static bool Script_PrecacheSound( const char *pszSoundName )
+{
+	if ( !pszSoundName || !*pszSoundName )
+		return false;
+
+	bool bAllowPrecache = CBaseEntity::IsPrecacheAllowed();
+	CBaseEntity::SetAllowPrecache( true );
+	bool bResult = CBaseEntity::PrecacheSound( pszSoundName );
+	CBaseEntity::SetAllowPrecache( bAllowPrecache );
+	return bResult;
+}
+
+static bool Script_IsSoundPrecached( const char *pszSoundName )
+{
+	return ( pszSoundName && *pszSoundName && enginesound ) ? enginesound->IsSoundPrecached( pszSoundName ) : false;
+}
+
+static void Script_EmitAmbientSoundOn( const char *pszSoundName, float flVolume, int iSoundLevel, int iPitch, HSCRIPT hEnt )
+{
+	CBaseEntity *pEnt = ToEnt( hEnt );
+	if ( pEnt && pszSoundName && *pszSoundName )
+	{
+		UTIL_EmitAmbientSound( pEnt->entindex(), pEnt->GetAbsOrigin(), pszSoundName, flVolume, (soundlevel_t)iSoundLevel, SND_CHANGE_VOL | SND_CHANGE_PITCH | SND_SHOULDPAUSE, iPitch );
+	}
+}
+
+static void Script_StopAmbientSoundOn( const char *pszSoundName, HSCRIPT hEnt )
+{
+	CBaseEntity *pEnt = ToEnt( hEnt );
+	if ( pEnt && pszSoundName && *pszSoundName )
+	{
+		UTIL_EmitAmbientSound( pEnt->entindex(), pEnt->GetAbsOrigin(), pszSoundName, 0.0f, SNDLVL_NONE, SND_STOP, 0 );
+	}
+}
+
+static void Script_ClientPrint( HSCRIPT hPlayer, int iDest, const char *pszMsg )
+{
+	if ( !pszMsg )
+		return;
+
+	CBaseEntity *pEnt = ToEnt( hPlayer );
+	if ( pEnt && pEnt->IsPlayer() )
+	{
+		::ClientPrint( ToBasePlayer( pEnt ), iDest, pszMsg );
+	}
+	else if ( !hPlayer )
+	{
+		UTIL_ClientPrintAll( iDest, pszMsg );
+	}
+}
+
+static HSCRIPT Script_GetListenServerHost( void )
+{
+	return ToHScript( UTIL_GetListenServerHost() );
+}
+
+static void Script_ScreenFade( HSCRIPT hPlayer, int r, int g, int b, int a, float flFadeTime, float flFadeHold, int iFlags )
+{
+	color32 clr = { (byte)clamp( r, 0, 255 ), (byte)clamp( g, 0, 255 ), (byte)clamp( b, 0, 255 ), (byte)clamp( a, 0, 255 ) };
+	CBaseEntity *pEnt = ToEnt( hPlayer );
+	if ( pEnt )
+	{
+		UTIL_ScreenFade( pEnt, clr, flFadeTime, flFadeHold, iFlags );
+	}
+	else
+	{
+		UTIL_ScreenFadeAll( clr, flFadeTime, flFadeHold, iFlags );
+	}
+}
+
+static void Script_SetFakeClientConVarValue( HSCRIPT hPlayer, const char *pszConVar, const char *pszValue )
+{
+	CBasePlayer *pPlayer = dynamic_cast<CBasePlayer*>( ToEnt( hPlayer ) );
+	if ( pPlayer && pPlayer->IsBot() && pPlayer->edict() )
+	{
+		engine->SetFakeClientConVarValue( pPlayer->edict(), pszConVar, pszValue );
+	}
+}
+
+static void Script_ScreenShake( const Vector &vecCenter, float flAmplitude, float flFrequency, float flDuration, float flRadius, int eCommand, bool bAirShake )
+{
+	UTIL_ScreenShake( vecCenter, flAmplitude, flFrequency, flDuration, flRadius, (ShakeCommand_t)eCommand, bAirShake );
+}
+
+static int Script_GetModelIndex( const char *pszModelName )
+{
+	return modelinfo->GetModelIndex( pszModelName );
+}
+
+static bool Script_IsDedicatedServer( void )
+{
+	return engine->IsDedicatedServer();
+}
+
+static float Script_GetSoundDuration( const char *pszSoundName, const char *pszActorModel )
+{
+	return CBaseEntity::GetSoundDuration( pszSoundName, pszActorModel );
+}
+
+static void Script_GetLocalTime( HSCRIPT hTable )
+{
+	if ( !hTable )
+		return;
+
+	time_t rawtime;
+	time( &rawtime );
+	struct tm *timeinfo = localtime( &rawtime );
+	if ( !timeinfo )
+		return;
+
+	g_pScriptVM->SetValue( hTable, "second", timeinfo->tm_sec );
+	g_pScriptVM->SetValue( hTable, "minute", timeinfo->tm_min );
+	g_pScriptVM->SetValue( hTable, "hour", timeinfo->tm_hour );
+	g_pScriptVM->SetValue( hTable, "day", timeinfo->tm_mday );
+	g_pScriptVM->SetValue( hTable, "month", timeinfo->tm_mon + 1 );
+	g_pScriptVM->SetValue( hTable, "year", timeinfo->tm_year + 1900 );
+	g_pScriptVM->SetValue( hTable, "dayofweek", timeinfo->tm_wday );
+	g_pScriptVM->SetValue( hTable, "dayofyear", timeinfo->tm_yday );
+	g_pScriptVM->SetValue( hTable, "daylightsavings", timeinfo->tm_isdst );
+}
+
+#ifdef TERROR
+static bool Script_HasPlayerControlledZombies( void )
+{
+	return CTerrorGameRules::HasPlayerControlledZombies();
+}
+
+static int Script_GetDifficulty( void )
+{
+	return (int)::GetDifficulty();
+}
+
+static bool Script_IsMissionFinalMap( void )
+{
+	return CTerrorGameRules::IsMissionFinalMap();
+}
+
+static void Script_ForceVersusStart( void )
+{
+	if ( TheDirector->GetVersusMode()->IsVersusMode() )
+	{
+		TheDirector->GetVersusMode()->ForceVersusStart();
+	}
+}
+
+static void Script_ForceSurvivalStart( void )
+{
+	if ( CTerrorGameRules::IsSurvivalMode() )
+	{
+		CDirectorSurvivalMode *pSurvival = TheDirector->GetSurvivalMode();
+		if ( !pSurvival->IsSurvivalRoundActive() )
+		{
+			pSurvival->OnSurvivalRoundStarted( CDirectorSurvivalMode::SURVIVAL_TRIGGER_BATTLEFIELD, true );
+		}
+	}
+}
+
+static void Script_ForceScavengeStart( void )
+{
+	if ( CTerrorGameRules::IsScavengeMode() )
+	{
+		CDirectorScavengeMode *pScavenge = TheDirector->GetScavengeMode();
+		if ( !pScavenge->IsScavengeRoundActive() )
+		{
+			pScavenge->OnEndRoundSetupTime();
+			pScavenge->OnScavengeRoundStarted();
+		}
+	}
+}
+
+static void Script_QueueSpeak( HSCRIPT hEntity, const char *szConcept, float flDelay, const char *szCriteria )
+{
+	CBaseEntity *pEntity = ToEnt( hEntity );
+	if ( !pEntity )
+		return;
+
+	const char *pszCrit = szCriteria ? szCriteria : "";
+	AI_CriteriaSet criteria;
+	if ( V_strlen( pszCrit ) > 0 )
+	{
+		criteria.Merge( pszCrit );
+	}
+	CAI_Concept concept( szConcept );
+	g_ResponseQueueManager.GetQueue()->Add( concept, &criteria, gpGlobals->curtime + flDelay, CResponseQueue::CFollowupTargetSpec_t( pEntity ), NULL );
+}
+
+static void Script_RushVictim( HSCRIPT hVictim, float flRange )
+{
+	CBaseEntity *pEnt = ToEnt( hVictim );
+	CBaseCombatCharacter *pTarget = pEnt ? pEnt->MyCombatCharacterPointer() : NULL;
+	if ( !pTarget )
+	{
+		pTarget = TheDirector->GetTacticalServices()->GetRandomSurvivor();
+	}
+	if ( pTarget )
+	{
+		TheNextBots().RushVictimExact( pTarget, flRange );
+	}
+}
+
+static HSCRIPT Script_FindRescueAreaTrigger( void )
+{
+	return ToHScript( TheDirector->GetChallengeMode()->FindRescueAreaTrigger() );
+}
+
+static const char *Script_GetDifficultyString( void )
+{
+	return ::GetDifficultyString( ::GetDifficulty() );
+}
+
+static int Script_GetScavengeItemsGoal( void )
+{
+	return TerrorGameRules()->GetScavengeItemsGoal();
+}
+
+static int Script_GetScavengeItemsRemaining( void )
+{
+	return TerrorGameRules()->GetScavengeItemsRemaining();
+}
+
+static void Script_SetScavengeItemsGoal( int iGoal )
+{
+	TerrorGameRules()->SetScavengeItemsGoal( iGoal );
+}
+
+static void Script_SetScavengeItemsRemaining( int iRemaining )
+{
+	TerrorGameRules()->SetScavengeItemsRemaining( iRemaining );
+}
+
+static bool Script_HasConfigurableDifficultySetting( void )
+{
+	return CTerrorGameRules::HasConfigurableDifficultySetting();
+}
+#endif
+
+//-----------------------------------------------------------------------------
+// EntityOutputs - used to inspect and modify entity output actions from script
+//-----------------------------------------------------------------------------
+class CScriptEntityOutputs
+{
+public:
+	int GetNumElements( HSCRIPT hEnt, const char *szOutputName )
+	{
+		CBaseEntityOutput *pOutput = FindOutput( hEnt, szOutputName );
+		return pOutput ? pOutput->NumberOfElements() : -1;
+	}
+
+	void GetOutputTable( HSCRIPT hEnt, const char *szOutputName, HSCRIPT hTable, int nIndex )
+	{
+		if ( !hTable || nIndex < 0 )
+			return;
+
+		CBaseEntityOutput *pOutput = FindOutput( hEnt, szOutputName );
+		if ( !pOutput )
+			return;
+
+		CEventAction *pAction = pOutput->GetFirstAction();
+		for ( int i = 0; i < nIndex && pAction; ++i )
+		{
+			pAction = pAction->m_pNext;
+		}
+		if ( !pAction )
+			return;
+
+		g_pScriptVM->SetValue( hTable, "target", ( pAction->m_iTarget != NULL_STRING ) ? STRING( pAction->m_iTarget ) : "" );
+		g_pScriptVM->SetValue( hTable, "input", ( pAction->m_iTargetInput != NULL_STRING ) ? STRING( pAction->m_iTargetInput ) : "" );
+		g_pScriptVM->SetValue( hTable, "parameter", ( pAction->m_iParameter != NULL_STRING ) ? STRING( pAction->m_iParameter ) : "" );
+		g_pScriptVM->SetValue( hTable, "delay", ScriptVariant_t( pAction->m_flDelay ) );
+		g_pScriptVM->SetValue( hTable, "times_to_fire", ScriptVariant_t( pAction->m_nTimesToFire ) );
+	}
+
+	bool HasOutput( HSCRIPT hEnt, const char *szOutputName )
+	{
+		return FindOutput( hEnt, szOutputName ) != NULL;
+	}
+
+	bool HasAction( HSCRIPT hEnt, const char *szOutputName )
+	{
+		CBaseEntityOutput *pOutput = FindOutput( hEnt, szOutputName );
+		return pOutput && pOutput->GetFirstAction() != NULL;
+	}
+
+	void AddOutput( HSCRIPT hEnt, const char *szOutputName, const char *szTarget, const char *szInput, const char *szParameter, float flDelay, int nTimesToFire )
+	{
+		CBaseEntityOutput *pOutput = FindOutput( hEnt, szOutputName );
+		if ( !pOutput )
+			return;
+
+		CEventAction *pAction = new CEventAction( NULL );
+		pAction->m_iTarget = AllocPooledString( szTarget ? szTarget : "" );
+		pAction->m_iTargetInput = AllocPooledString( szInput ? szInput : "" );
+		pAction->m_iParameter = AllocPooledString( szParameter ? szParameter : "" );
+		pAction->m_flDelay = flDelay;
+		pAction->m_nTimesToFire = nTimesToFire;
+		pOutput->AddEventAction( pAction );
+	}
+
+	void RemoveOutput( HSCRIPT hEnt, const char *szOutputName, const char *szTarget, const char *szInput, const char *szParameter )
+	{
+		CBaseEntityOutput *pOutput = FindOutput( hEnt, szOutputName );
+		if ( !pOutput )
+			return;
+
+		if ( !szTarget || V_strcmp( szTarget, "" ) == 0 )
+		{
+			pOutput->DeleteAllElements();
+			return;
+		}
+
+		string_t iszTarget = AllocPooledString( szTarget );
+		bool bWildcardInput = ( !szInput || V_strcmp( szInput, "" ) == 0 );
+		string_t iszInput = bWildcardInput ? NULL_STRING : AllocPooledString( szInput );
+		string_t iszParam = bWildcardInput ? NULL_STRING : AllocPooledString( szParameter ? szParameter : "" );
+
+		CEventAction *pAction = pOutput->GetFirstAction();
+		while ( pAction )
+		{
+			CEventAction *pNext = pAction->m_pNext;
+			if ( pAction->m_iTarget == iszTarget &&
+			     ( bWildcardInput || ( pAction->m_iTargetInput == iszInput && pAction->m_iParameter == iszParam ) ) )
+			{
+				pOutput->RemoveEventAction( pAction );
+				delete pAction;
+			}
+			pAction = pNext;
+		}
+	}
+
+private:
+	static CBaseEntityOutput *FindOutput( HSCRIPT hEnt, const char *szOutputName )
+	{
+		if ( !hEnt || !szOutputName )
+			return NULL;
+		CBaseEntity *pEnt = ToEnt( hEnt );
+		return pEnt ? pEnt->FindNamedOutput( szOutputName ) : NULL;
+	}
+} g_ScriptEntityOutputs;
+
+BEGIN_SCRIPTDESC_ROOT( CScriptEntityOutputs, SCRIPT_SINGLETON "Used to access entity output data" )
+	DEFINE_SCRIPTFUNC( GetNumElements, "Arguments: ( entity, outputName ) - returns the number of array elements" )
+	DEFINE_SCRIPTFUNC( GetOutputTable, "Arguments: ( entity, outputName, table, index ) - returns a table of output information" )
+	DEFINE_SCRIPTFUNC( HasOutput, "Arguments: ( entity, outputName ) - returns true if the output exists" )
+	DEFINE_SCRIPTFUNC( HasAction, "Arguments: ( entity, outputName ) - returns true if the output has an action" )
+	DEFINE_SCRIPTFUNC( AddOutput, "Arguments: ( entity, outputName, targetName, inputName, parameter, delay, timesToFire ) - add an output to the entity" )
+	DEFINE_SCRIPTFUNC( RemoveOutput, "Arguments: ( entity, outputName, targetName, inputName, parameter ) - remove an output from the entity" )
+END_SCRIPTDESC()
+
+//-----------------------------------------------------------------------------
+// ResponseCriteria - inspect entity response criteria from script
+//-----------------------------------------------------------------------------
+class CScriptResponseCriteria
+{
+public:
+	const char *GetValue( HSCRIPT hEnt, const char *szCriteria )
+	{
+		m_szValue[0] = 0;
+		CBaseEntity *pEnt = hEnt ? ToEnt( hEnt ) : NULL;
+		if ( !pEnt || !szCriteria )
+			return "";
+
+		AI_CriteriaSet criteria;
+		pEnt->ModifyOrAppendCriteria( criteria );
+		int idx = criteria.FindCriterionIndex( szCriteria );
+		if ( criteria.IsValidIndex( idx ) )
+		{
+			V_strncpy( m_szValue, criteria.GetValue( idx ), sizeof( m_szValue ) );
+			return m_szValue;
+		}
+		return "";
+	}
+
+	void GetTable( HSCRIPT hEnt, HSCRIPT hTable )
+	{
+		CBaseEntity *pEnt = hEnt ? ToEnt( hEnt ) : NULL;
+		if ( !pEnt || !hTable )
+			return;
+
+		AI_CriteriaSet criteria;
+		pEnt->ModifyOrAppendCriteria( criteria );
+		for ( int i = criteria.Head(); criteria.IsValidIndex( i ); i = criteria.Next( i ) )
+		{
+			g_pScriptVM->SetValue( hTable, criteria.GetName( i ), criteria.GetValue( i ) );
+		}
+	}
+
+	bool HasCriterion( HSCRIPT hEnt, const char *szCriteria )
+	{
+		CBaseEntity *pEnt = hEnt ? ToEnt( hEnt ) : NULL;
+		if ( !pEnt || !szCriteria )
+			return false;
+
+		AI_CriteriaSet criteria;
+		pEnt->ModifyOrAppendCriteria( criteria );
+		return criteria.IsValidIndex( criteria.FindCriterionIndex( szCriteria ) );
+	}
+
+private:
+	char m_szValue[256];
+} g_ScriptResponseCriteria;
+
+BEGIN_SCRIPTDESC_ROOT( CScriptResponseCriteria, SCRIPT_SINGLETON "Used to get response criteria" )
+	DEFINE_SCRIPTFUNC( GetValue, "Arguments: ( entity, criteriaName ) - returns a string" )
+	DEFINE_SCRIPTFUNC( GetTable, "Arguments: ( entity, table ) - fills in a table with all criteria" )
+	DEFINE_SCRIPTFUNC( HasCriterion, "Arguments: ( entity, criteriaName ) - returns true if the criteria exists" )
+END_SCRIPTDESC()
+
+//-----------------------------------------------------------------------------
+// NetProps - read/write entity SendTable & DataMap fields from script
+//-----------------------------------------------------------------------------
+class CNetPropManager
+{
+public:
+	CNetPropManager() : m_ClassMap( k_eDictCompareTypeCaseSensitive ) {}
+	~CNetPropManager() { m_ClassMap.PurgeAndDeleteElements(); }
+
+	int GetPropInt( HSCRIPT hEnt, const char *szPropName ) { return GetPropIntArray( hEnt, szPropName, 0 ); }
+	int GetPropIntArray( HSCRIPT hEnt, const char *szPropName, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase || info.m_Type != NETPROP_INT )
+			return -1;
+
+		void *pVal = pBase + info.m_nOffset;
+		if ( info.m_nBits >= 17 )
+			return *(int *)pVal;
+		if ( info.m_nBits >= 9 )
+			return info.m_bIsSigned ? (int)*(short *)pVal : (int)*(unsigned short *)pVal;
+		if ( info.m_nBits >= 2 )
+			return info.m_bIsSigned ? (int)*(signed char *)pVal : (int)*(unsigned char *)pVal;
+		return (int)( *(unsigned char *)pVal != 0 );
+	}
+
+	void SetPropInt( HSCRIPT hEnt, const char *szPropName, int nVal ) { SetPropIntArray( hEnt, szPropName, nVal, 0 ); }
+	void SetPropIntArray( HSCRIPT hEnt, const char *szPropName, int nVal, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase || info.m_Type != NETPROP_INT )
+			return;
+
+		void *pVal = pBase + info.m_nOffset;
+		if ( info.m_nBits >= 17 )
+			*(int *)pVal = nVal;
+		else if ( info.m_nBits >= 9 )
+			*(short *)pVal = (short)nVal;
+		else if ( info.m_nBits >= 2 )
+			*(byte *)pVal = (byte)nVal;
+		else
+			*(byte *)pVal = ( nVal != 0 ) ? 1 : 0;
+
+		MarkChanged( pEnt, info );
+	}
+
+	float GetPropFloat( HSCRIPT hEnt, const char *szPropName ) { return GetPropFloatArray( hEnt, szPropName, 0 ); }
+	float GetPropFloatArray( HSCRIPT hEnt, const char *szPropName, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase || info.m_Type != NETPROP_FLOAT )
+			return -1.0f;
+
+		return *(float *)( pBase + info.m_nOffset );
+	}
+
+	void SetPropFloat( HSCRIPT hEnt, const char *szPropName, float flVal ) { SetPropFloatArray( hEnt, szPropName, flVal, 0 ); }
+	void SetPropFloatArray( HSCRIPT hEnt, const char *szPropName, float flVal, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase || info.m_Type != NETPROP_FLOAT )
+			return;
+
+		*(float *)( pBase + info.m_nOffset ) = flVal;
+		MarkChanged( pEnt, info );
+	}
+
+	HSCRIPT GetPropEntity( HSCRIPT hEnt, const char *szPropName ) { return GetPropEntityArray( hEnt, szPropName, 0 ); }
+	HSCRIPT GetPropEntityArray( HSCRIPT hEnt, const char *szPropName, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase || info.m_Type != NETPROP_INT )
+			return NULL;
+
+		CBaseEntity *pFound = CBaseEntity::Instance( *(const CBaseHandle *)( pBase + info.m_nOffset ) );
+		return pFound ? ToHScript( pFound ) : NULL;
+	}
+
+	void SetPropEntity( HSCRIPT hEnt, const char *szPropName, HSCRIPT hValue ) { SetPropEntityArray( hEnt, szPropName, hValue, 0 ); }
+	void SetPropEntityArray( HSCRIPT hEnt, const char *szPropName, HSCRIPT hValue, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase || info.m_Type != NETPROP_INT )
+			return;
+
+		CBaseEntity *pValEnt = hValue ? ToEnt( hValue ) : NULL;
+		*(CBaseHandle *)( pBase + info.m_nOffset ) = pValEnt ? CBaseHandle( pValEnt->GetRefEHandle() ) : CBaseHandle();
+		MarkChanged( pEnt, info );
+	}
+
+	const Vector &GetPropVector( HSCRIPT hEnt, const char *szPropName ) { return GetPropVectorArray( hEnt, szPropName, 0 ); }
+	const Vector &GetPropVectorArray( HSCRIPT hEnt, const char *szPropName, int nElement )
+	{
+		static Vector s_vVec;
+		s_vVec.Zero();
+
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase || ( info.m_Type != NETPROP_VECTOR && info.m_Type != NETPROP_VECTORXY ) )
+			return s_vVec;
+
+		float *pSrc = (float *)( pBase + info.m_nOffset );
+		s_vVec.x = pSrc[0];
+		s_vVec.y = pSrc[1];
+		s_vVec.z = ( info.m_Type == NETPROP_VECTOR ) ? pSrc[2] : 0.0f;
+		return s_vVec;
+	}
+
+	void SetPropVector( HSCRIPT hEnt, const char *szPropName, Vector vVal ) { SetPropVectorArray( hEnt, szPropName, vVal, 0 ); }
+	void SetPropVectorArray( HSCRIPT hEnt, const char *szPropName, Vector vVal, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase || ( info.m_Type != NETPROP_VECTOR && info.m_Type != NETPROP_VECTORXY ) )
+			return;
+
+		float *pDst = (float *)( pBase + info.m_nOffset );
+		pDst[0] = vVal.x;
+		pDst[1] = vVal.y;
+		if ( info.m_Type == NETPROP_VECTOR )
+		{
+			pDst[2] = vVal.z;
+		}
+		MarkChanged( pEnt, info );
+	}
+
+	const char *GetPropString( HSCRIPT hEnt, const char *szPropName ) { return GetPropStringArray( hEnt, szPropName, 0 ); }
+	const char *GetPropStringArray( HSCRIPT hEnt, const char *szPropName, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase )
+			return "";
+
+		void *pPtr = pBase + info.m_nOffset;
+		if ( info.m_Type == NETPROP_STRING )
+			return (const char *)pPtr;
+		if ( info.m_Type == NETPROP_STRINGT )
+		{
+			string_t str = *(const string_t *)pPtr;
+			return ( str != NULL_STRING ) ? STRING( str ) : "";
+		}
+		return "";
+	}
+
+	void SetPropString( HSCRIPT hEnt, const char *szPropName, const char *szVal ) { SetPropStringArray( hEnt, szPropName, szVal, 0 ); }
+	void SetPropStringArray( HSCRIPT hEnt, const char *szPropName, const char *szVal, int nElement )
+	{
+		PropInfo_t info;
+		CBaseEntity *pEnt = NULL;
+		char *pBase = ResolvePropPtr( hEnt, szPropName, nElement, info, pEnt );
+		if ( !pBase )
+			return;
+
+		const char *pszSafe = szVal ? szVal : "";
+		void *pPtr = pBase + info.m_nOffset;
+		if ( info.m_Type == NETPROP_STRINGT )
+		{
+			*(string_t *)pPtr = AllocPooledString( pszSafe );
+			MarkChanged( pEnt, info );
+		}
+		else if ( info.m_Type == NETPROP_STRING )
+		{
+			if ( info.m_nBufferSize <= 0 )
+			{
+				Warning( "NetProps.SetPropString: can't determine the buffer size of '%s' on '%s'\n", szPropName, pEnt->GetClassname() );
+				return;
+			}
+			V_strncpy( (char *)pPtr, pszSafe, info.m_nBufferSize );
+			MarkChanged( pEnt, info );
+		}
+	}
+
+	int GetPropArraySize( HSCRIPT hEnt, const char *szPropName )
+	{
+		CBaseEntity *pEnt = hEnt ? ToEnt( hEnt ) : NULL;
+		if ( !pEnt || !szPropName )
+			return -1;
+		PropInfo_t info = GetEntityPropInfo( pEnt, szPropName, 0 );
+		return info.m_bIsValid ? info.m_nArraySize : -1;
+	}
+
+	bool HasProp( HSCRIPT hEnt, const char *szPropName )
+	{
+		CBaseEntity *pEnt = hEnt ? ToEnt( hEnt ) : NULL;
+		if ( !pEnt || !szPropName )
+			return false;
+		PropInfo_t info = GetEntityPropInfo( pEnt, szPropName, 0 );
+		return info.m_bIsValid;
+	}
+
+	const char *GetPropType( HSCRIPT hEnt, const char *szPropName )
+	{
+		CBaseEntity *pEnt = hEnt ? ToEnt( hEnt ) : NULL;
+		if ( !pEnt || !szPropName )
+			return NULL;
+		PropInfo_t info = GetEntityPropInfo( pEnt, szPropName, 0 );
+		if ( !info.m_bIsValid )
+			return NULL;
+
+		static const char *s_szTypeNames[] =
+		{
+			"integer",
+			"float",
+			"Vector",
+			"VectorXY",
+			"string",
+			"array",
+			"table",
+			"string",
+		};
+		if ( info.m_Type < 0 || info.m_Type >= ARRAYSIZE( s_szTypeNames ) )
+			return NULL;
+		return s_szTypeNames[info.m_Type];
+	}
+
+private:
+	enum NetPropType_t
+	{
+		NETPROP_INT = 0,
+		NETPROP_FLOAT = 1,
+		NETPROP_VECTOR = 2,
+		NETPROP_VECTORXY = 3,
+		NETPROP_STRING = 4,
+		NETPROP_ARRAY = 5,
+		NETPROP_TABLE = 6,
+		NETPROP_STRINGT = 7,
+	};
+
+	struct PropInfo_t
+	{
+		int m_nOffset;
+		int m_nBits;
+		bool m_bIsSigned;
+		NetPropType_t m_Type;
+		bool m_bIsSendTable;
+		bool m_bIsValid;
+		int m_nBufferSize;
+		int m_nArraySize;
+	};
+
+	char *ResolvePropPtr( HSCRIPT hEnt, const char *szPropName, int nElement, PropInfo_t &info, CBaseEntity *&pOutEnt )
+	{
+		info.m_bIsValid = false;
+		pOutEnt = hEnt ? ToEnt( hEnt ) : NULL;
+		if ( !pOutEnt || !szPropName )
+			return NULL;
+
+		info = GetEntityPropInfo( pOutEnt, szPropName, nElement );
+		if ( !info.m_bIsValid )
+			return NULL;
+
+		if ( info.m_bIsSendTable && dynamic_cast<CGameRulesProxy *>( pOutEnt ) != NULL )
+			return (char *)g_pGameRules;
+
+		return (char *)pOutEnt;
+	}
+
+	static void MarkChanged( CBaseEntity *pEnt, const PropInfo_t &info )
+	{
+		if ( info.m_bIsSendTable && pEnt )
+		{
+			pEnt->NetworkStateChanged();
+		}
+	}
+
+	static int FindCharArraySizeAtOffset( datamap_t *pMap, int nTargetOffset, int nBaseOffset = 0 )
+	{
+		for ( datamap_t *d = pMap; d != NULL; d = d->baseMap )
+		{
+			for ( int i = 0; i < d->dataNumFields; ++i )
+			{
+				typedescription_t *td = &d->dataDesc[i];
+				if ( td->flags & ( FTYPEDESC_OUTPUT | FTYPEDESC_INPUT | FTYPEDESC_FUNCTIONTABLE ) )
+					continue;
+				int nFieldOffset = nBaseOffset + td->fieldOffset;
+				if ( td->fieldType == FIELD_EMBEDDED && td->td && td->fieldSize > 0 )
+				{
+					int nElemSize = td->fieldSizeInBytes / td->fieldSize;
+					if ( nTargetOffset >= nFieldOffset && nTargetOffset < nFieldOffset + td->fieldSizeInBytes )
+					{
+						int idx = ( nElemSize > 0 ) ? ( nTargetOffset - nFieldOffset ) / nElemSize : 0;
+						int nFound = FindCharArraySizeAtOffset( td->td, nTargetOffset, nFieldOffset + idx * nElemSize );
+						if ( nFound > 0 )
+							return nFound;
+					}
+				}
+				else if ( td->fieldType == FIELD_CHARACTER && td->fieldSize > 1 )
+				{
+					if ( nTargetOffset >= nFieldOffset && nTargetOffset < nFieldOffset + td->fieldSize )
+						return nFieldOffset + td->fieldSize - nTargetOffset;
+				}
+			}
+		}
+		return 0;
+	}
+
+	static SendProp *SearchSendTable( SendTable *pTable, const char *szName, int &nExtraOffset )
+	{
+		if ( !pTable || !szName )
+			return NULL;
+		for ( int i = 0; i < pTable->GetNumProps(); ++i )
+		{
+			SendProp *pProp = pTable->GetProp( i );
+			if ( pProp->GetName() && V_strcmp( pProp->GetName(), szName ) == 0 )
+				return pProp;
+		}
+		for ( int i = 0; i < pTable->GetNumProps(); ++i )
+		{
+			SendProp *pProp = pTable->GetProp( i );
+			if ( pProp->GetDataTable() )
+			{
+				int nSubOffset = 0;
+				SendProp *pFound = SearchSendTable( pProp->GetDataTable(), szName, nSubOffset );
+				if ( pFound )
+				{
+					nExtraOffset = pProp->GetOffset() + nSubOffset;
+					return pFound;
+				}
+			}
+		}
+		return NULL;
+	}
+
+	static typedescription_t *SearchDataMap( datamap_t *pMap, const char *szName, int &nExtraOffset )
+	{
+		for ( datamap_t *d = pMap; d != NULL; d = d->baseMap )
+		{
+			for ( int i = 0; i < d->dataNumFields; ++i )
+			{
+				typedescription_t *td = &d->dataDesc[i];
+				if ( td->fieldName && V_strcmp( td->fieldName, szName ) == 0 )
+					return td;
+				if ( td->td )
+				{
+					int nSubOffset = 0;
+					typedescription_t *pFound = SearchDataMap( td->td, szName, nSubOffset );
+					if ( pFound )
+					{
+						nExtraOffset = td->fieldOffset + nSubOffset;
+						return pFound;
+					}
+				}
+			}
+		}
+		return NULL;
+	}
+
+	PropInfo_t GetEntityPropInfo( CBaseEntity *pEnt, const char *szPropName, int nArrayElement )
+	{
+		PropInfo_t result;
+		result.m_nOffset = 0;
+		result.m_nBits = 0;
+		result.m_bIsSigned = true;
+		result.m_Type = NETPROP_INT;
+		result.m_bIsSendTable = false;
+		result.m_bIsValid = false;
+		result.m_nBufferSize = 0;
+		result.m_nArraySize = 1;
+
+		const char *pszClass = pEnt->GetClassname();
+		CUtlDict< PropInfo_t, int > *pPropDict = NULL;
+		char szKey[256];
+		if ( nArrayElement > 0 )
+		{
+			V_snprintf( szKey, sizeof( szKey ), "%s[%d]", szPropName, nArrayElement );
+		}
+		else
+		{
+			V_strncpy( szKey, szPropName, sizeof( szKey ) );
+		}
+
+		if ( pszClass )
+		{
+			int iClass = m_ClassMap.Find( pszClass );
+			if ( iClass != m_ClassMap.InvalidIndex() )
+			{
+				pPropDict = m_ClassMap[iClass];
+				int iProp = pPropDict->Find( szKey );
+				if ( iProp != pPropDict->InvalidIndex() )
+					return ( *pPropDict )[iProp];
+			}
+		}
+
+		CUtlStringList parts;
+		V_SplitString( szPropName, ".", parts );
+
+		if ( parts.Count() > 0 )
+		{
+			// 1. Search SendTable hierarchy
+			ServerClass *pServerClass = pEnt->GetServerClass();
+			SendTable *pTable = pServerClass ? pServerClass->m_pTable : NULL;
+			int nSendOffset = 0;
+			SendProp *pLeafProp = NULL;
+			if ( pTable )
+			{
+				int nConsumed = 0;
+				SendTable *pCurTable = pTable;
+				for ( int i = 0; i < parts.Count(); ++i )
+				{
+					int nExtra = 0;
+					SendProp *pFound = SearchSendTable( pCurTable, parts[i], nExtra );
+					if ( !pFound )
+					{
+						pFound = SearchSendTable( pCurTable, szPropName + nConsumed, nExtra );
+						if ( pFound )
+						{
+							nSendOffset += nExtra + pFound->GetOffset();
+							pLeafProp = pFound;
+						}
+						else
+						{
+							pLeafProp = NULL;
+						}
+						break;
+					}
+					nSendOffset += nExtra + pFound->GetOffset();
+					pLeafProp = pFound;
+					nConsumed += V_strlen( parts[i] ) + 1;
+					if ( i + 1 < parts.Count() )
+					{
+						pCurTable = pFound->GetDataTable();
+						if ( !pCurTable )
+						{
+							pLeafProp = NULL;
+							break;
+						}
+					}
+				}
+			}
+
+			if ( pLeafProp && nArrayElement >= 0 )
+			{
+				bool bValidSend = true;
+				if ( pLeafProp->GetType() == DPT_DataTable )
+				{
+					SendTable *pSub = pLeafProp->GetDataTable();
+					if ( pSub && pSub->GetNumProps() > 0 && V_isdigit( pSub->GetProp( 0 )->GetName()[0] ) )
+					{
+						result.m_nArraySize = pSub->GetNumProps();
+						if ( nArrayElement >= pSub->GetNumProps() )
+						{
+							bValidSend = false;
+						}
+						else
+						{
+							pLeafProp = pSub->GetProp( nArrayElement );
+							nSendOffset += pLeafProp->GetOffset();
+						}
+					}
+					else if ( pSub )
+					{
+						result.m_nArraySize = pSub->GetNumProps();
+					}
+				}
+				else if ( pLeafProp->GetType() == DPT_Array )
+				{
+					result.m_nArraySize = pLeafProp->GetNumElements();
+					if ( nArrayElement >= pLeafProp->GetNumElements() || !pLeafProp->GetArrayProp() )
+					{
+						bValidSend = false;
+					}
+					else
+					{
+						nSendOffset += nArrayElement * pLeafProp->GetElementStride();
+						pLeafProp = pLeafProp->GetArrayProp();
+					}
+				}
+				else if ( nArrayElement > 0 )
+				{
+					bValidSend = false;
+				}
+
+				if ( bValidSend )
+				{
+					NetPropType_t eType = (NetPropType_t)pLeafProp->GetType();
+					if ( pLeafProp->GetType() == DPT_String )
+					{
+						// SendPropString defaults varProxy to SendProxy_StringToString (char[] buffer),
+						// whereas SendPropStringT uses SendProxy_StringT_To_String (string_t).
+						if ( pLeafProp->GetProxyFn() != SendProxy_StringToString && pLeafProp->GetProxyFn() != NULL )
+						{
+							eType = NETPROP_STRINGT;
+						}
+					}
+					result.m_nOffset = nSendOffset;
+					result.m_nBits = pLeafProp->m_nBits;
+					result.m_bIsSigned = ( pLeafProp->GetFlags() & SPROP_UNSIGNED ) == 0;
+					result.m_Type = eType;
+					result.m_bIsSendTable = true;
+					result.m_bIsValid = true;
+					if ( eType == NETPROP_STRING )
+					{
+						datamap_t *pDMap = ( dynamic_cast<CGameRulesProxy *>( pEnt ) != NULL ) ? NULL : pEnt->GetDataDescMap();
+						int nBufSize = pDMap ? FindCharArraySizeAtOffset( pDMap, nSendOffset ) : 0;
+						result.m_nBufferSize = MIN( nBufSize, DT_MAX_STRING_BUFFERSIZE );
+					}
+				}
+			}
+			else
+			{
+				// 2. Fallback to DataMap search
+				datamap_t *pCurMap = pEnt->GetDataDescMap();
+				int nMapOffset = 0;
+				int nConsumed = 0;
+				typedescription_t *pLeafDesc = NULL;
+				for ( int i = 0; i < parts.Count() && pCurMap; ++i )
+				{
+					int nExtra = 0;
+					typedescription_t *pFound = SearchDataMap( pCurMap, parts[i], nExtra );
+					if ( !pFound )
+					{
+						pFound = SearchDataMap( pCurMap, szPropName + nConsumed, nExtra );
+						if ( pFound )
+						{
+							nMapOffset += nExtra + pFound->fieldOffset;
+							pLeafDesc = pFound;
+						}
+						else
+						{
+							pLeafDesc = NULL;
+						}
+						break;
+					}
+					nMapOffset += nExtra + pFound->fieldOffset;
+					pLeafDesc = pFound;
+					nConsumed += V_strlen( parts[i] ) + 1;
+					if ( i + 1 < parts.Count() )
+					{
+						pCurMap = pFound->td;
+					}
+				}
+
+				if ( pLeafDesc && pLeafDesc->fieldSize > 0 && pLeafDesc->fieldSizeInBytes > 0 && nArrayElement >= 0 && nArrayElement < pLeafDesc->fieldSize )
+				{
+					int nStride = pLeafDesc->fieldSizeInBytes / pLeafDesc->fieldSize;
+					result.m_nOffset = nMapOffset + nStride * nArrayElement;
+					result.m_nArraySize = pLeafDesc->fieldSize;
+					result.m_bIsSendTable = false;
+					result.m_bIsSigned = true;
+					result.m_bIsValid = true;
+
+					switch ( pLeafDesc->fieldType )
+					{
+					case FIELD_FLOAT:
+					case FIELD_TIME:
+						result.m_Type = NETPROP_FLOAT;
+						result.m_nBits = 32;
+						break;
+					case FIELD_STRING:
+					case FIELD_MODELNAME:
+					case FIELD_SOUNDNAME:
+						result.m_Type = NETPROP_STRINGT;
+						result.m_nBits = sizeof( string_t ) * 8;
+						break;
+					case FIELD_VECTOR:
+					case FIELD_POSITION_VECTOR:
+						result.m_Type = NETPROP_VECTOR;
+						result.m_nBits = sizeof( Vector ) * 8;
+						break;
+					case FIELD_INTEGER:
+					case FIELD_COLOR32:
+					case FIELD_EHANDLE:
+					case FIELD_TICK:
+					case FIELD_INPUT:
+					case FIELD_CUSTOM:
+						result.m_Type = NETPROP_INT;
+						result.m_nBits = 32;
+						result.m_bIsSigned = ( pLeafDesc->fieldType != FIELD_COLOR32 );
+						break;
+					case FIELD_BOOLEAN:
+						result.m_Type = NETPROP_INT;
+						result.m_nBits = 1;
+						result.m_bIsSigned = false;
+						break;
+					case FIELD_SHORT:
+						result.m_Type = NETPROP_INT;
+						result.m_nBits = 16;
+						break;
+					case FIELD_CHARACTER:
+						if ( pLeafDesc->fieldSize == 1 )
+						{
+							result.m_Type = NETPROP_INT;
+							result.m_nBits = 8;
+						}
+						else
+						{
+							result.m_Type = NETPROP_STRING;
+							result.m_nBufferSize = pLeafDesc->fieldSize - nArrayElement;
+						}
+						break;
+					default:
+						result.m_bIsValid = false;
+						break;
+					}
+				}
+			}
+		}
+
+		if ( pszClass )
+		{
+			if ( !pPropDict )
+			{
+				pPropDict = new CUtlDict< PropInfo_t, int >( k_eDictCompareTypeCaseSensitive );
+				m_ClassMap.Insert( pszClass, pPropDict );
+			}
+			pPropDict->Insert( szKey, result );
+		}
+		return result;
+	}
+
+	CUtlDict< CUtlDict< PropInfo_t, int > *, int > m_ClassMap;
+} g_ScriptNetProps;
+
+BEGIN_SCRIPTDESC_ROOT_NAMED( CNetPropManager, "CNetPropManager", SCRIPT_SINGLETON "Used to get/set entity network fields" )
+	DEFINE_SCRIPTFUNC( GetPropInt, "Arguments: ( entity, propertyName )" )
+	DEFINE_SCRIPTFUNC( GetPropFloat, "Arguments: ( entity, propertyName )" )
+	DEFINE_SCRIPTFUNC( GetPropVector, "Arguments: ( entity, propertyName )" )
+	DEFINE_SCRIPTFUNC( GetPropEntity, "Arguments: ( entity, propertyName ) - returns an entity" )
+	DEFINE_SCRIPTFUNC( GetPropString, "Arguments: ( entity, propertyName )" )
+	DEFINE_SCRIPTFUNC( SetPropInt, "Arguments: ( entity, propertyName, value )" )
+	DEFINE_SCRIPTFUNC( SetPropFloat, "Arguments: ( entity, propertyName, value )" )
+	DEFINE_SCRIPTFUNC( SetPropVector, "Arguments: ( entity, propertyName, value )" )
+	DEFINE_SCRIPTFUNC( SetPropEntity, "Arguments: ( entity, propertyName, value )" )
+	DEFINE_SCRIPTFUNC( SetPropString, "Arguments: ( entity, propertyName, value )" )
+	DEFINE_SCRIPTFUNC( GetPropIntArray, "Arguments: ( entity, propertyName, arrayElement )" )
+	DEFINE_SCRIPTFUNC( GetPropFloatArray, "Arguments: ( entity, propertyName, arrayElement )" )
+	DEFINE_SCRIPTFUNC( GetPropVectorArray, "Arguments: ( entity, propertyName, arrayElement )" )
+	DEFINE_SCRIPTFUNC( GetPropEntityArray, "Arguments: ( entity, propertyName, arrayElement ) - returns an entity" )
+	DEFINE_SCRIPTFUNC( GetPropStringArray, "Arguments: ( entity, propertyName, arrayElement )" )
+	DEFINE_SCRIPTFUNC( SetPropIntArray, "Arguments: ( entity, propertyName, value, arrayElement )" )
+	DEFINE_SCRIPTFUNC( SetPropFloatArray, "Arguments: ( entity, propertyName, value, arrayElement )" )
+	DEFINE_SCRIPTFUNC( SetPropVectorArray, "Arguments: ( entity, propertyName, value, arrayElement )" )
+	DEFINE_SCRIPTFUNC( SetPropEntityArray, "Arguments: ( entity, propertyName, value, arrayElement )" )
+	DEFINE_SCRIPTFUNC( SetPropStringArray, "Arguments: ( entity, propertyName, value, arrayElement )" )
+	DEFINE_SCRIPTFUNC( GetPropArraySize, "Arguments: ( entity, propertyName )" )
+	DEFINE_SCRIPTFUNC( HasProp, "Arguments: ( entity, propertyName )" )
+	DEFINE_SCRIPTFUNC( GetPropType, "Arguments: ( entity, propertyName ) - return the prop type as a string" )
+END_SCRIPTDESC()
+
 //-----------------------------------------------------------------------------
 //
 //-----------------------------------------------------------------------------
@@ -1461,6 +2572,8 @@ bool VScriptServerInit()
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_EmitSoundOn, "EmitSoundOn", "Play named sound on Entity" );
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_EmitSoundOnClient, "EmitSoundOnClient", "Play named sound only on the client for the passed in player" );
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_StopSoundOn, "StopSoundOn", "Stop named sound on Entity" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_EmitAmbientSoundOn, "EmitAmbientSoundOn", "Play named ambient sound on Entity" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_StopAmbientSoundOn, "StopAmbientSoundOn", "Stop named ambient sound on Entity" );
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetPhysVelocity, "GetPhysVelocity","Get Velocity for VPHYS or normal object" );
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetPhysAngularVelocity, "GetPhysAngularVelocity","Get Angular Velocity for VPHYS or normal object" );
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_Say, "Say", "Have Entity say string, and teamOnly or not" );
@@ -1482,6 +2595,7 @@ bool VScriptServerInit()
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_OverlayCircle, "DebugDrawCircle", "Draw a debug circle (center, rad, vRgb, a, ztest, duration)" );
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_OverlayLine_vCol, "DebugDrawLine_vCol", "Draw a debug line using color vec (start, end, vRgb, a, ztest, duration)" );
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_OverlayBoxDirection, "DebugDrawBoxDirection", "Draw a debug forward box (cent, min, max, forward, vRgb, a, duration)" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_OverlayBoxAngles, "DebugDrawBoxAngles", "Draw a debug oriented box (cent, min, max, angles(p,y,r), vRgb, a, duration)" );
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_OverlayClear, "DebugDrawClear", "Try to clear all the debug overlay info" );
 
 				ScriptRegisterFunctionNamed( g_pScriptVM, CSpeechScriptBridge::Script_AddDecisionRule, "rr_AddDecisionRule", "Add a rule to the decision database." );
@@ -1520,17 +2634,50 @@ bool VScriptServerInit()
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_ReapplyInfectedFlags, "ReapplyInfectedFlags", "Apply passed flags to passed infected or all commons if 2nd param is null" );
 
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetFrameCount, "GetFrameCount", "Returns the engines current frame count" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetMapName, "GetMapName", "Returns the current map name" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_IsModelPrecached, "IsModelPrecached", "Checks if the modelname is precached by the engine" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_PrecacheModel, "PrecacheModel", "Precaches the named model" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_PrecacheSound, "PrecacheSound", "Precaches the named sound" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_IsSoundPrecached, "IsSoundPrecached", "Checks if the soundname is precached" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_ClientPrint, "ClientPrint", "Print a message to a client (or all clients if player is null)" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetListenServerHost, "GetListenServerHost", "Gets the listen server host player" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_ScreenFade, "ScreenFade", "Fade a players screen (or all players if player is null)" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_SetFakeClientConVarValue, "SetFakeClientConVarValue", "Sets a USERINFO client ConVar for a fakeclient" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_ScreenShake, "ScreenShake", "Start a screenshake with the following parameters. vecCenter, flAmplitude, flFrequency, flDuration, flRadius, eCommand( SHAKE_START = 0, SHAKE_STOP = 1 ), bAirShake" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetModelIndex, "GetModelIndex", "Returns the index of the named model." );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_IsDedicatedServer, "IsDedicatedServer", "Returns true if this server is a dedicated server." );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetSoundDuration, "GetSoundDuration", "Returns float duration of the sound. Takes soundname and optional actormodelname." );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetLocalTime, "LocalTime", "Fills out a table with the local time (second, minute, hour, day, month, year, dayofweek, dayofyear, daylightsavings)" );
 
 #ifdef TERROR // @TODO: get rid of this pattern [2/13/2009 tom]
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_HasPlayerControlledZombies, "HasPlayerControlledZombies", "Returns true if players can control zombies in the current game mode" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetDifficulty, "GetDifficulty", "Returns the current difficulty level" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_IsMissionFinalMap, "IsMissionFinalMap", "Returns true if the current map is the final map of the campaign" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_ForceVersusStart, "ForceVersusStart", "Starts the versus round, even if the survivors haven't left the safe room" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_ForceSurvivalStart, "ForceSurvivalStart", "Starts the survival round, even if the survivors haven't activated the radio" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_ForceScavengeStart, "ForceScavengeStart", "Starts the scavenge round, even if the setup timer hasn't elapsed" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_QueueSpeak, "QueueSpeak", "(hEntity, szConcept, flDelay, szCriteria) Queue a speech concept" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_RushVictim, "RushVictim", "(hVictim, flRange) Make all common zombies in range rush the victim" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_FindRescueAreaTrigger, "FindRescueAreaTrigger", "Returns the trigger for the rescue area" );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetDifficultyString, "GetDifficultyString", "Returns the current difficulty as a string." );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetScavengeItemsGoal, "GetScavengeItemsGoal", "Returns number of Scavenge items needed." );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetScavengeItemsRemaining, "GetScavengeItemsRemaining", "Returns number of Scavenge items remaining." );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_SetScavengeItemsGoal, "SetScavengeItemsGoal", "Set the number of Scavenge items needed." );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_SetScavengeItemsRemaining, "SetScavengeItemsRemaining", "Set the number of Scavenge items remaining." );
+				ScriptRegisterFunctionNamed( g_pScriptVM, Script_HasConfigurableDifficultySetting, "HasConfigurableDifficultySetting", "Returns true if the mode has more than a single difficulty." );
 				g_pScriptVM->RegisterInstance( TheDirector, "Director" );
 				g_pScriptVM->RegisterInstance( TheNavMesh, "NavMesh" );
 #endif
 				g_pScriptVM->RegisterInstance( &g_ScriptEntityIterator, "Entities" );
-				g_pScriptVM->RegisterInstance( &g_ScriptConvars, "Convars" ) ;
+				g_pScriptVM->RegisterInstance( &g_ScriptConvars, "Convars" );
+				g_pScriptVM->RegisterInstance( &g_ScriptEntityOutputs, "EntityOutputs" );
+				g_pScriptVM->RegisterInstance( &g_ScriptNetProps, "NetProps" );
+				g_pScriptVM->RegisterInstance( &g_ScriptResponseCriteria, "ResponseCriteria" );
 				g_pScriptVM->RegisterClass( GetScriptDescForClass( CRuleScriptBridge ) ) ;
 				g_pScriptVM->Run( g_Script_vscript_server );
 				g_VScriptGameEventListener.Init();
 				VScriptServerRunScript( "mapspawn", false );
+				VScriptServerRunScriptForAllAddons( "mapspawn", NULL, false );
 
 				// Initialize testbed rr decision engine from here until we think of a better place
 				g_ExpresserRRScriptBridge.Init();
@@ -1559,6 +2706,18 @@ void VScriptServerTerm()
 		{
 #ifdef TERROR // @TODO: get rid of this pattern [2/13/2009 tom]
 			TheDirector->TermScripts();
+			FOR_EACH_VEC( TheNavAreas, i )
+			{
+				((TerrorNavArea *)TheNavAreas[i])->ClearScriptInstance();
+			}
+			if ( TheNavMesh )
+			{
+				NavLadderVector &ladders = TheNavMesh->GetLadders();
+				for ( int i = 0; i < ladders.Count(); ++i )
+				{
+					ladders[i]->ClearScriptInstance();
+				}
+			}
 #endif
 			g_ExpresserRRScriptBridge.Term();
 			scriptmanager->DestroyVM( g_pScriptVM );
@@ -1727,6 +2886,21 @@ bool VScriptServerRunScript( const char *pszScriptName, HSCRIPT hScope, bool bWa
 	}
 	g_ScriptServerRunScriptDepth--;
 	return bSuccess;
+}
+
+void VScriptServerRunScriptForAllAddons( const char *pszScriptName, HSCRIPT hScope, bool bWarnMissing )
+{
+	char szWildcard[MAX_PATH];
+	V_snprintf( szWildcard, sizeof( szWildcard ), "scripts/vscripts/%s_addon.nut", pszScriptName );
+	V_FixSlashes( szWildcard, '/' );
+
+	CUtlVector< CUtlString > vecAddonScripts;
+	filesystem->FindFileAbsoluteList( vecAddonScripts, szWildcard, "GAME" );
+	for ( int i = 0; i < vecAddonScripts.Count(); ++i )
+	{
+		Msg( ">>> Loading addon script %s\n", vecAddonScripts[i].Get() );
+		VScriptServerRunScript( vecAddonScripts[i], hScope, bWarnMissing );
+	}
 }
 
 bool VScriptServerReplaceClosures( const char *pszScriptName, HSCRIPT hScope, bool bWarnMissing )

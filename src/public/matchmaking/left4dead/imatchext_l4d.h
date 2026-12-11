@@ -96,6 +96,19 @@ struct TitleData2
 
 	// Holiday 2011 Achievement
 	uint8 iCountCollectHolidayGifts;
+
+	// The Last Stand Update
+	uint8 iCountCollectGoldenCrowbars;
+	uint32 iCompCollectGoldenCrowbars;
+	uint8 iCountEarnAllBronzeMedals;
+	uint64 iCompEarnAllBronzeMedals;
+	uint8 iCountEarnAllSilverMedals;
+	uint64 iCompEarnAllSilverMedals;
+	uint8 iCountEarnAllGoldMedals;
+	uint64 iCompEarnAllGoldMedals;
+	uint8 iCountVsSpitOnGasCans;
+	uint8 iCountKillXJockeysWithMelee;
+	uint16 iCountKillXInfectedLifetime;
 };
 
 //
@@ -213,7 +226,7 @@ public:
 
 #define L4D2_OFFICIAL_MISSION_SUBSTR		"campaign"
 #define L4D2_FIRST_OFFICIAL_MISSION_IDX		1
-#define L4D2_LAST_OFFICIAL_MISSION_IDX		13
+#define L4D2_LAST_OFFICIAL_MISSION_IDX		14
 
 #define L4D2_OFFICIAL_MODE_SUBSTR			"mutation"
 #define L4D2_FIRST_OFFICIAL_MODE_IDX		1

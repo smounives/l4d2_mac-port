@@ -208,7 +208,6 @@ END_RECV_TABLE()
 		RecvPropInt			( RECVINFO( m_nTickBase ) ),
 		RecvPropInt			( RECVINFO( m_nNextThinkTick ) ),
 
-		RecvPropEHandle		( RECVINFO( m_hLastWeapon ) ),
 // TERROR:		RecvPropEHandle		( RECVINFO( m_hGroundEntity ) ),
 
  		RecvPropFloat		( RECVINFO(m_vecVelocity[0]), 0, RecvProxy_LocalVelocityX ),
@@ -261,6 +260,7 @@ END_RECV_TABLE()
 
 		RecvPropEHandle		( RECVINFO( m_hViewEntity ) ),		// L4D: send view entity to everyone for first-person spectating
 		RecvPropEHandle		( RECVINFO( m_hGroundEntity ) ),	// L4D: sending ground entity to everyone - it's useful
+		RecvPropEHandle		( RECVINFO( m_hLastWeapon ) ),
 		RecvPropEHandle		( RECVINFO( m_hElevator ) ),
 
 		RecvPropInt		(RECVINFO(m_iHealth)),

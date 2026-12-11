@@ -72,7 +72,11 @@ namespace vgui
 {
 	// handle to an internal vgui panel
 	// this is the only handle to a panel that is valid across dll boundaries
+#ifdef PLATFORM_64BITS
+	typedef uintptr_t VPANEL;
+#else
 	typedef unsigned int VPANEL;
+#endif
 }
 
 //-----------------------------------------------------------------------------

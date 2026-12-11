@@ -296,7 +296,7 @@ public:
 
 	enum
 	{
-		ITEM_SIZE = ALIGN_VALUE( PROVIDED_ITEM_SIZE, 4 )
+		ITEM_SIZE = ALIGN_VALUE( ( PROVIDED_ITEM_SIZE < sizeof(TSLNodeBase_t) ? sizeof(TSLNodeBase_t) : PROVIDED_ITEM_SIZE ), TSLIST_NODE_ALIGNMENT )
 	};
 
 	CTSListBase m_freeList;
@@ -525,7 +525,9 @@ inline void CAlignedMemPool<ITEM_SIZE, ALIGNMENT, CHUNK_SIZE, CAllocator, GROWMO
 template <int ITEM_SIZE, int ALIGNMENT, int CHUNK_SIZE, class CAllocator, bool GROWMODE, int COMPACT_THRESHOLD >
 inline int __cdecl CAlignedMemPool<ITEM_SIZE, ALIGNMENT, CHUNK_SIZE, CAllocator, GROWMODE, COMPACT_THRESHOLD>::CompareChunk( void * const *ppLeft, void * const *ppRight )
 {
-	return ((unsigned)*ppLeft) - ((unsigned)*ppRight);
+	uintptr_t left = (uintptr_t)*ppLeft;
+	uintptr_t right = (uintptr_t)*ppRight;
+	return ( left < right ) ? -1 : ( ( left > right ) ? 1 : 0 );
 }
 
 template <int ITEM_SIZE, int ALIGNMENT, int CHUNK_SIZE, class CAllocator, bool GROWMODE, int COMPACT_THRESHOLD >

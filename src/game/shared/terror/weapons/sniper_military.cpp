@@ -42,7 +42,7 @@ acttable_t CSniper_Military::m_acttable[] =
 	{ ACT_WALK_INJURED,						ACT_WALK_INJURED_SNIPER_MILITARY,	false },
 	{ ACT_RUN_INJURED,						ACT_RUN_INJURED_SNIPER_MILITARY,	false },
 	{ ACT_IDLE_CALM,						ACT_IDLE_CALM_SNIPER_MILITARY,		false },
-	{ ACT_WALK_CALM,						ACT_RUN_SNIPER_MILITARY,			false },
+	{ ACT_WALK_CALM,						ACT_WALK_CALM_SNIPER_MILITARY,	false },
 	{ ACT_RUN_CALM,							ACT_RUN_CALM_SNIPER_MILITARY,		false },
 	{ ACT_JUMP,								ACT_JUMP_RIFLE,						false },
 };

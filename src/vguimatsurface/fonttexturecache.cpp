@@ -10,9 +10,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #endif
-#elif defined( OSX )
+#elif defined( OSX ) && !defined( USE_SDL )
 #include <Carbon/Carbon.h>
-#elif defined( LINUX )
+#elif defined( LINUX ) || ( defined( OSX ) && defined( USE_SDL ) )
 #else
 #error
 #endif

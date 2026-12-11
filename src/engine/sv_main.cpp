@@ -1517,6 +1517,7 @@ CGameServer::CGameServer()
 	m_nMaxClientsLimit = 0;
 	m_pPureServerWhitelist = NULL;
 	m_bHibernating = false;
+	m_bUpdateHibernationStateDeferred = false;
 	m_bLoadedPlugins = false;
 }
 
@@ -1851,6 +1852,11 @@ void CGameServer::SetHibernating( bool bHibernating )
 
 		serverGameDLL->ServerHibernationUpdate( m_bHibernating );
 	}
+}
+
+void CGameServer::UpdateHibernationStateDeferred()
+{
+	m_bUpdateHibernationStateDeferred = true;
 }
 
 void CGameServer::UpdateHibernationState()
@@ -3029,6 +3035,11 @@ void SV_Think( bool bIsSimulating )
 #endif		
 	if ( sv.IsDedicated() )
 	{
+		if ( sv.m_bUpdateHibernationStateDeferred )
+		{
+			sv.m_bUpdateHibernationStateDeferred = false;
+			sv.UpdateHibernationState();
+		}
 		sv.UpdateReservedState();
 		if ( sv.IsHibernating() )
 		{

@@ -2,6 +2,7 @@
 #define	GLMDEBUG_H
 
 #include "tier0/platform.h"
+#include <stdarg.h>
 
 // include this anywhere you need to be able to compile-out code related specifically to GLM debugging.
 
@@ -98,6 +99,12 @@ uint	GLMDebugFlavorMask( uint *newValue = NULL );
 	int		GLMGetIndent( void );
 	void	GLMSetIndent( int indent );
 
+#else
+	#ifdef TOGL_DLL_EXPORT
+		DLL_EXPORT void	GLMPrintfVA( const char *fmt, va_list vargs );
+	#else
+		DLL_IMPORT void	GLMPrintfVA( const char *fmt, va_list vargs );
+	#endif
 #endif
 
 // helpful macro if you are in a position to call GLM functions directly (i.e. you live in materialsystem / shaderapidx9)
@@ -131,7 +138,7 @@ inline void GLMDebugger( void )
 {
 	if (GLMDebugChannelMask() & (1<<eDebugger))
 	{
-#ifdef OSX
+#if defined(OSX) && !defined(__aarch64__) && !defined(__arm64__)
 		asm {int 3 };
 #else
 		DebuggerBreak();

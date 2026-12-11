@@ -29,6 +29,11 @@
 // for debugging
 //#define CHECK_STACK_CORRUPTION
 
+#if defined( __aarch64__ ) || defined( __arm64__ )
+#define COROUTINE_PTHREAD_IMPL 1
+#include <pthread.h>
+#endif
+
 
 #ifndef STEAM
 #define PvAlloc(x) malloc(x)
@@ -58,6 +63,513 @@ void OutputDebugStringA( const char *pchMsg ) { fprintf( stderr, pchMsg ); fflus
 #else
 #define CoroutineDbgMsg( pchMsg, ... )
 #endif // COROUTINE_TRACE
+
+#ifdef COROUTINE_PTHREAD_IMPL
+
+static const char *k_pchDebugMsg_GenericBreak = (const char *)1;
+
+struct Arm64CoroutineCancelled_t {};
+
+class CCoroutineMgr;
+
+struct Arm64CoroutineState_t
+{
+	pthread_t m_thread;
+	pthread_mutex_t m_mutex;
+	pthread_cond_t m_cond;
+	bool m_bThreadStarted;
+	bool m_bTurnForCoroutine;
+	bool m_bDone;
+	bool m_bCancelRequested;
+	int m_nPendingDebugAction;
+	const char *m_pchDebugMsg;
+	const char *m_pchName;
+	CoroutineFunc_t m_pFunc;
+	void *m_pvParam;
+	byte *m_pStackHigh;
+	CCoroutineMgr *m_pOwnerMgr;
+#ifdef COROUTINE_TRACE
+	HCoroutine m_hCoroutine;
+#endif
+};
+
+static Arm64CoroutineState_t *AllocArm64CoroutineState()
+{
+	Arm64CoroutineState_t *pState = new Arm64CoroutineState_t;
+	memset( pState, 0, sizeof( *pState ) );
+	pthread_mutex_init( &pState->m_mutex, NULL );
+	pthread_cond_init( &pState->m_cond, NULL );
+	pState->m_pchName = "(none)";
+	return pState;
+}
+
+static void DestroyArm64CoroutineState( Arm64CoroutineState_t *pState )
+{
+	if ( !pState )
+		return;
+
+	if ( pState->m_bThreadStarted )
+	{
+		if ( pthread_equal( pthread_self(), pState->m_thread ) )
+		{
+			pState->m_bCancelRequested = true;
+			return;
+		}
+		if ( !pState->m_bDone )
+		{
+			pthread_mutex_lock( &pState->m_mutex );
+			pState->m_bCancelRequested = true;
+			pState->m_bTurnForCoroutine = true;
+			pthread_cond_signal( &pState->m_cond );
+			pthread_mutex_unlock( &pState->m_mutex );
+		}
+		pthread_join( pState->m_thread, NULL );
+		pState->m_bThreadStarted = false;
+	}
+
+	pthread_cond_destroy( &pState->m_cond );
+	pthread_mutex_destroy( &pState->m_mutex );
+	delete pState;
+}
+
+class CCoroutine
+{
+public:
+	CCoroutine() : m_pState( NULL ), m_pchName( "(none)" ) {}
+	~CCoroutine()
+	{
+		DestroyArm64CoroutineState( m_pState );
+		m_pState = NULL;
+	}
+
+#ifdef DBGFLAG_VALIDATE
+	void Validate( CValidator &validator, const char *pchName )
+	{
+		validator.Push( "CCoroutine", this, pchName );
+		validator.ClaimMemory( m_pState );
+		validator.Pop();
+	}
+#endif
+
+	Arm64CoroutineState_t *m_pState;
+	const char *m_pchName;
+};
+
+class CCoroutineMgr
+{
+public:
+	CCoroutineMgr()
+	{
+		HCoroutine hMainCoroutine = m_ListCoroutines.AddToTail();
+		m_ListCoroutines[hMainCoroutine].m_pchName = "(main)";
+		m_VecCoroutineStack.AddToTail( hMainCoroutine );
+	}
+
+	HCoroutine CreateCoroutine( CoroutineFunc_t pFunc, void *pvParam )
+	{
+		HCoroutine hCoroutine = m_ListCoroutines.AddToTail();
+		CCoroutine &cr = m_ListCoroutines[hCoroutine];
+		cr.m_pState = AllocArm64CoroutineState();
+		cr.m_pState->m_pFunc = pFunc;
+		cr.m_pState->m_pvParam = pvParam;
+		cr.m_pState->m_pchName = "(no name set)";
+		cr.m_pchName = "(no name set)";
+#ifdef COROUTINE_TRACE
+		cr.m_pState->m_hCoroutine = hCoroutine;
+#endif
+		return hCoroutine;
+	}
+
+	HCoroutine GetActiveCoroutineHandle()
+	{
+		return m_VecCoroutineStack[m_VecCoroutineStack.Count() - 1];
+	}
+
+	CCoroutine &GetActiveCoroutine()
+	{
+		return m_ListCoroutines[GetActiveCoroutineHandle()];
+	}
+
+	bool IsValidCoroutine( HCoroutine hCoroutine )
+	{
+		return m_ListCoroutines.IsValidIndex( hCoroutine ) && hCoroutine > 0;
+	}
+
+	void SetActiveCoroutine( HCoroutine hCoroutine )
+	{
+		m_VecCoroutineStack.AddToTail( hCoroutine );
+	}
+
+	void PopCoroutineStack()
+	{
+		Assert( m_VecCoroutineStack.Count() > 1 );
+		m_VecCoroutineStack.Remove( m_VecCoroutineStack.Count() - 1 );
+	}
+
+	bool IsAnyCoroutineActive()
+	{
+		return m_VecCoroutineStack.Count() > 1;
+	}
+
+	void DeleteCoroutine( HCoroutine hCoroutine )
+	{
+		m_ListCoroutines.Remove( hCoroutine );
+	}
+
+#ifdef DBGFLAG_VALIDATE
+	void Validate( CValidator &validator, const char *pchName )
+	{
+		validator.Push( "CCoroutineMgr", this, pchName );
+		ValidateObj( m_ListCoroutines );
+		FOR_EACH_LL( m_ListCoroutines, iRoutine )
+		{
+			ValidateObj( m_ListCoroutines[iRoutine] );
+		}
+		ValidateObj( m_VecCoroutineStack );
+		validator.Pop();
+	}
+#endif
+
+private:
+	CUtlLinkedList<CCoroutine, HCoroutine> m_ListCoroutines;
+	CUtlVector<HCoroutine> m_VecCoroutineStack;
+};
+
+CTHREADLOCALPTR( CCoroutineMgr ) g_ThreadLocalCoroutineMgr;
+CUtlVector< CCoroutineMgr * > g_VecPCoroutineMgr;
+CThreadMutex g_ThreadMutexCoroutineMgr;
+
+CCoroutineMgr &GCoroutineMgr()
+{
+	if ( !g_ThreadLocalCoroutineMgr )
+	{
+		AUTO_LOCK( g_ThreadMutexCoroutineMgr );
+		g_ThreadLocalCoroutineMgr = new CCoroutineMgr();
+		g_VecPCoroutineMgr.AddToTail( g_ThreadLocalCoroutineMgr );
+	}
+	return *g_ThreadLocalCoroutineMgr;
+}
+
+void Coroutine_ReleaseThreadMemory()
+{
+	AUTO_LOCK( g_ThreadMutexCoroutineMgr );
+	if ( g_ThreadLocalCoroutineMgr != NULL )
+	{
+		int iCoroutineMgr = g_VecPCoroutineMgr.Find( g_ThreadLocalCoroutineMgr );
+		if ( iCoroutineMgr != g_VecPCoroutineMgr.InvalidIndex() )
+		{
+			delete g_VecPCoroutineMgr[iCoroutineMgr];
+			g_VecPCoroutineMgr.Remove( iCoroutineMgr );
+		}
+		g_ThreadLocalCoroutineMgr = NULL;
+	}
+}
+
+static void HandlePendingDebugAction( Arm64CoroutineState_t *pState )
+{
+	while ( pState->m_nPendingDebugAction != 0 )
+	{
+		int nAction = pState->m_nPendingDebugAction;
+		const char *pchMsg = pState->m_pchDebugMsg;
+		pState->m_nPendingDebugAction = 0;
+		pState->m_pchDebugMsg = NULL;
+
+		g_ThreadLocalCoroutineMgr = pState->m_pOwnerMgr;
+		if ( nAction == 2 && pchMsg )
+		{
+			AssertMsg1( !"Coroutine assert requested", "%s", pchMsg );
+		}
+		else
+		{
+			DebuggerBreakIfDebugging();
+		}
+		g_ThreadLocalCoroutineMgr = NULL;
+
+		pthread_mutex_lock( &pState->m_mutex );
+		pState->m_bTurnForCoroutine = false;
+		pthread_cond_signal( &pState->m_cond );
+		while ( !pState->m_bTurnForCoroutine && !pState->m_bCancelRequested )
+		{
+			pthread_cond_wait( &pState->m_cond, &pState->m_mutex );
+		}
+		if ( pState->m_bCancelRequested )
+		{
+			pthread_mutex_unlock( &pState->m_mutex );
+			throw Arm64CoroutineCancelled_t();
+		}
+		pthread_mutex_unlock( &pState->m_mutex );
+	}
+}
+
+static void *CoroutineThreadTrampoline( void *pv )
+{
+	Arm64CoroutineState_t *pState = (Arm64CoroutineState_t *)pv;
+	byte stackMarker = 0;
+
+	pthread_mutex_lock( &pState->m_mutex );
+	while ( !pState->m_bTurnForCoroutine && !pState->m_bCancelRequested )
+	{
+		pthread_cond_wait( &pState->m_cond, &pState->m_mutex );
+	}
+	if ( pState->m_bCancelRequested )
+	{
+		pState->m_bDone = true;
+		pState->m_bTurnForCoroutine = false;
+		pthread_cond_signal( &pState->m_cond );
+		pthread_mutex_unlock( &pState->m_mutex );
+		return NULL;
+	}
+	pState->m_pStackHigh = &stackMarker;
+	pthread_mutex_unlock( &pState->m_mutex );
+
+	try
+	{
+		HandlePendingDebugAction( pState );
+		g_ThreadLocalCoroutineMgr = pState->m_pOwnerMgr;
+		if ( pState->m_pFunc )
+		{
+			pState->m_pFunc( pState->m_pvParam );
+		}
+	}
+	catch ( const Arm64CoroutineCancelled_t & )
+	{
+	}
+	g_ThreadLocalCoroutineMgr = NULL;
+
+	pthread_mutex_lock( &pState->m_mutex );
+	pState->m_bDone = true;
+	pState->m_bTurnForCoroutine = false;
+	pthread_cond_signal( &pState->m_cond );
+	pthread_mutex_unlock( &pState->m_mutex );
+	return NULL;
+}
+
+HCoroutine Coroutine_Create( CoroutineFunc_t pFunc, void *pvParam )
+{
+	return GCoroutineMgr().CreateCoroutine( pFunc, pvParam );
+}
+
+static bool Internal_Coroutine_Continue( HCoroutine hCoroutine, const char *pchDebugMsg, const char *pchName )
+{
+	CCoroutineMgr &mgr = GCoroutineMgr();
+	Assert( mgr.IsValidCoroutine( hCoroutine ) );
+	if ( !mgr.IsValidCoroutine( hCoroutine ) )
+		return false;
+
+	mgr.SetActiveCoroutine( hCoroutine );
+	CCoroutine &coroutine = mgr.GetActiveCoroutine();
+	Arm64CoroutineState_t *pState = coroutine.m_pState;
+	if ( pchName )
+	{
+		coroutine.m_pchName = pchName;
+		pState->m_pchName = pchName;
+	}
+
+	pState->m_pOwnerMgr = &mgr;
+	if ( pchDebugMsg == NULL )
+	{
+		pState->m_nPendingDebugAction = 0;
+		pState->m_pchDebugMsg = NULL;
+	}
+	else if ( pchDebugMsg == k_pchDebugMsg_GenericBreak )
+	{
+		pState->m_nPendingDebugAction = 1;
+		pState->m_pchDebugMsg = NULL;
+	}
+	else
+	{
+		pState->m_nPendingDebugAction = 2;
+		pState->m_pchDebugMsg = pchDebugMsg;
+	}
+
+	if ( !pState->m_bThreadStarted )
+	{
+		pthread_attr_t attr;
+		pthread_attr_init( &attr );
+		pthread_attr_setstacksize( &attr, 1024u * 1024u );
+		int rc = pthread_create( &pState->m_thread, &attr, CoroutineThreadTrampoline, pState );
+		pthread_attr_destroy( &attr );
+		if ( rc != 0 )
+		{
+			AssertMsg1( 0, "Coroutine pthread_create failed (%d)", rc );
+			mgr.PopCoroutineStack();
+			mgr.DeleteCoroutine( hCoroutine );
+			return false;
+		}
+		pState->m_bThreadStarted = true;
+	}
+
+	pthread_mutex_lock( &pState->m_mutex );
+	pState->m_bTurnForCoroutine = true;
+	pthread_cond_signal( &pState->m_cond );
+	while ( pState->m_bTurnForCoroutine && !pState->m_bDone )
+	{
+		pthread_cond_wait( &pState->m_cond, &pState->m_mutex );
+	}
+	bool bDone = pState->m_bDone;
+	pthread_mutex_unlock( &pState->m_mutex );
+
+	bool bStillRunning = true;
+	if ( bDone )
+	{
+		mgr.DeleteCoroutine( hCoroutine );
+		bStillRunning = false;
+	}
+
+	mgr.PopCoroutineStack();
+	return bStillRunning;
+}
+
+bool Coroutine_Continue( HCoroutine hCoroutine, const char *pchName )
+{
+	return Internal_Coroutine_Continue( hCoroutine, NULL, pchName );
+}
+
+void Coroutine_Cancel( HCoroutine hCoroutine )
+{
+	if ( GCoroutineMgr().IsValidCoroutine( hCoroutine ) )
+	{
+		GCoroutineMgr().DeleteCoroutine( hCoroutine );
+	}
+}
+
+void Coroutine_DebugBreak( HCoroutine hCoroutine )
+{
+	Internal_Coroutine_Continue( hCoroutine, k_pchDebugMsg_GenericBreak, NULL );
+}
+
+void Coroutine_DebugAssert( HCoroutine hCoroutine, const char *pchMsg )
+{
+	Internal_Coroutine_Continue( hCoroutine, pchMsg ? pchMsg : "Coroutine assertion", NULL );
+}
+
+bool Coroutine_IsActive()
+{
+	return GCoroutineMgr().IsAnyCoroutineActive();
+}
+
+HCoroutine Coroutine_GetCurrentlyActive()
+{
+	Assert( Coroutine_IsActive() );
+	return GCoroutineMgr().GetActiveCoroutineHandle();
+}
+
+void Coroutine_YieldToMain()
+{
+	Assert( Coroutine_IsActive() );
+	Arm64CoroutineState_t *pState = GCoroutineMgr().GetActiveCoroutine().m_pState;
+	g_ThreadLocalCoroutineMgr = NULL;
+
+	pthread_mutex_lock( &pState->m_mutex );
+	pState->m_bTurnForCoroutine = false;
+	pthread_cond_signal( &pState->m_cond );
+	while ( !pState->m_bTurnForCoroutine && !pState->m_bCancelRequested )
+	{
+		pthread_cond_wait( &pState->m_cond, &pState->m_mutex );
+	}
+	if ( pState->m_bCancelRequested )
+	{
+		pthread_mutex_unlock( &pState->m_mutex );
+		throw Arm64CoroutineCancelled_t();
+	}
+	pthread_mutex_unlock( &pState->m_mutex );
+
+	HandlePendingDebugAction( pState );
+	g_ThreadLocalCoroutineMgr = pState->m_pOwnerMgr;
+}
+
+size_t Coroutine_GetStackDepth()
+{
+	Assert( GCoroutineMgr().IsAnyCoroutineActive() );
+	if ( !GCoroutineMgr().IsAnyCoroutineActive() )
+		return 0;
+
+	byte localMarker = 0;
+	Arm64CoroutineState_t *pState = GCoroutineMgr().GetActiveCoroutine().m_pState;
+	if ( !pState || !pState->m_pStackHigh )
+		return 0;
+	return (size_t)( pState->m_pStackHigh - &localMarker );
+}
+
+void Coroutine_ValidateGlobals( class CValidator &validator )
+{
+#ifdef DBGFLAG_VALIDATE
+	AUTO_LOCK( g_ThreadMutexCoroutineMgr );
+	for ( int i = 0; i < g_VecPCoroutineMgr.Count(); i++ )
+	{
+		ValidatePtr( g_VecPCoroutineMgr[i] );
+	}
+	ValidateObj( g_VecPCoroutineMgr );
+#endif
+}
+
+static void Arm64CoroutineTestFunc( void *pvRelaunch )
+{
+	static const char *g_pchTestString = "test string";
+	char rgchT[256];
+	Q_strncpy( rgchT, g_pchTestString, sizeof( rgchT ) );
+	Coroutine_YieldToMain();
+	RelAssert( 0 == Q_strcmp( rgchT, g_pchTestString ) );
+	if ( !pvRelaunch )
+	{
+		HCoroutine hChild = Coroutine_Create( &Arm64CoroutineTestFunc, (void *)(size_t)0xFFFFFFFF );
+		RelAssert( Coroutine_Continue( hChild, NULL ) == true );
+		RelAssert( Coroutine_Continue( hChild, NULL ) == false );
+	}
+}
+
+static void Arm64CoroutineTestL2( void * )
+{
+	for ( int i = 0; i < 5; i++ )
+		Coroutine_YieldToMain();
+}
+
+static void Arm64CoroutineTestL1( void *pvec )
+{
+	CUtlVector<HCoroutine> &vecL2 = *(CUtlVector<HCoroutine> *)pvec;
+	for ( int i = 0; i < 20; i++ )
+	{
+		HCoroutine h = Coroutine_Create( &Arm64CoroutineTestL2, NULL );
+		vecL2.AddToTail( h );
+		Coroutine_Continue( h, NULL );
+		if ( i % 2 == 1 )
+			Coroutine_YieldToMain();
+	}
+}
+
+bool Coroutine_Test()
+{
+	HCoroutine hCoroutine = Coroutine_Create( &Arm64CoroutineTestFunc, NULL );
+	RelAssert( Coroutine_Continue( hCoroutine, NULL ) == true );
+	RelAssert( Coroutine_Continue( hCoroutine, NULL ) == false );
+
+	CUtlVector<HCoroutine> vecL2;
+	hCoroutine = Coroutine_Create( &Arm64CoroutineTestL1, &vecL2 );
+	RelAssert( Coroutine_Continue( hCoroutine, NULL ) == true );
+	while ( vecL2.Count() )
+	{
+		if ( hCoroutine && !Coroutine_Continue( hCoroutine, NULL ) )
+			hCoroutine = 0;
+		FOR_EACH_VEC_BACK( vecL2, i )
+		{
+			if ( !Coroutine_Continue( vecL2[i], NULL ) )
+				vecL2.Remove( i );
+		}
+	}
+
+	static const int k_nBatch = 64;
+	CUtlVector<HCoroutine> batch;
+	for ( int i = 0; i < k_nBatch; i++ )
+		batch.AddToTail( Coroutine_Create( &Arm64CoroutineTestFunc, NULL ) );
+	for ( int i = 0; i < batch.Count(); i++ )
+		RelAssert( Coroutine_Continue( batch[i], NULL ) == true );
+	for ( int i = 0; i < batch.Count(); i++ )
+		RelAssert( Coroutine_Continue( batch[i], NULL ) == false );
+
+	return true;
+}
+
+#else // !COROUTINE_PTHREAD_IMPL
 
 // return values from setjmp()
 static const int k_iSetJmpStateSaved = 0x00;
@@ -919,3 +1431,5 @@ void Coroutine_ValidateGlobals( class CValidator &validator )
 
 #endif
 }
+
+#endif // COROUTINE_PTHREAD_IMPL

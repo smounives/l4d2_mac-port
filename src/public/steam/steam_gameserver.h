@@ -124,7 +124,13 @@ inline void CSteamGameServerAPIContext::Clear()
 	m_pSteamHTTP = NULL;
 }
 
+#if defined(OSX) && defined(X64BITS) && !defined(STEAM_API_EXPORTS)
+S_API void *SteamInternal_CreateInterface( const char *ver );
+extern "C" ISteamClient *__g_pRawSteamClientGameServer __asm__("_g_pSteamClientGameServer");
+#define g_pSteamClientGameServer (__g_pRawSteamClientGameServer ? (ISteamClient *)SteamInternal_CreateInterface( STEAMCLIENT_INTERFACE_VERSION ) : NULL)
+#else
 S_API ISteamClient *g_pSteamClientGameServer;
+#endif
 // This function must be inlined so the module using steam_api.dll gets the version names they want.
 inline bool CSteamGameServerAPIContext::Init()
 {

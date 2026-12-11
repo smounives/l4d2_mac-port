@@ -288,6 +288,13 @@ public:
 	void				SetModelScale( float scale, float change_duration = 0.0f );
 	float				GetModelScale();
 
+	Vector				ScriptGetBoneOrigin( int iBone );
+	QAngle				ScriptGetBoneAngles( int iBone );
+	float				ScriptGetSequenceDuration( int iSequence );
+	Vector				ScriptGetAttachmentOrigin( int iAttachment );
+	QAngle				ScriptGetAttachmentAngles( int iAttachment );
+	float				ScriptSetPoseParameter( int iParameter, float flValue );
+
 	void				UpdateModelScale();
 	
 	// also calculate IK on server? (always done on client)

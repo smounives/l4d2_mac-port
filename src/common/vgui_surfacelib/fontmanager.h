@@ -18,7 +18,7 @@
 #include "filesystem.h"
 #include "vguifont.h"
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 #include <ft2build.h>
 #include FT_FREETYPE_H
 typedef void *(*FontDataHelper)( const char *pchFontName, int &size, const char *fontFileName );
@@ -41,6 +41,7 @@ public:
 	~CFontManager();
 
 	void SetLanguage(const char *language);
+	const char *GetLanguage() const { return m_szLanguage; }
 
 	// clears the current font list, frees any resources
 	void ClearAllFonts();
@@ -72,7 +73,7 @@ public:
 	IFileSystem *FileSystem() { return m_pFileSystem; }
 	IMaterialSystem *MaterialSystem() { return m_pMaterialSystem; }
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 	FT_Library GetFontLibraryHandle() { return library; }
 	void SetFontDataHelper( FontDataHelper helper ) { m_pFontDataHelper = helper; }
 #endif
@@ -97,7 +98,7 @@ private:
 	CUtlVector<CFontAmalgam> m_FontAmalgams;
 	CUtlVector<font_t *> m_Win32Fonts;
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 	FT_Library library; 
 	FontDataHelper m_pFontDataHelper;
 #endif

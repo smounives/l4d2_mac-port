@@ -439,6 +439,56 @@ void FlyoutMenu::LoadControlSettings( const char *dialogResourceName, const char
 		}
 	}
 
+#if defined( OSX )
+	if ( !rDat && dialogResourceName && V_stristr( dialogResourceName, "DropDownFiltering.res" ) != NULL )
+	{
+		rDat = new KeyValues( dialogResourceName );
+		bool bLoaded = false;
+		if ( !IsX360() && !pathID )
+		{
+			bLoaded = rDat->LoadFromFile( g_pFullFileSystem, dialogResourceName, "SKIN" );
+		}
+		if ( !bLoaded )
+		{
+			bLoaded = rDat->LoadFromFile( g_pFullFileSystem, dialogResourceName, pathID );
+		}
+		if ( bLoaded )
+		{
+			if ( KeyValues *pBg = rDat->FindKey( "PnlBackground" ) )
+			{
+				pBg->SetInt( "tall", 125 );
+			}
+			if ( KeyValues *pBi = rDat->FindKey( "BtnBilinear" ) )
+			{
+				pBi->SetString( "navUp", "BtnAnisotropic16X" );
+			}
+			if ( KeyValues *p8x = rDat->FindKey( "BtnAnisotropic8X" ) )
+			{
+				p8x->SetString( "navDown", "BtnAnisotropic16X" );
+				if ( !rDat->FindKey( "BtnAnisotropic16X" ) )
+				{
+					KeyValues *p16x = p8x->MakeCopy();
+					p16x->SetName( "BtnAnisotropic16X" );
+					p16x->SetString( "fieldName", "BtnAnisotropic16X" );
+					p16x->SetInt( "ypos", 100 );
+					p16x->SetString( "navUp", "BtnAnisotropic8X" );
+					p16x->SetString( "navDown", "BtnBilinear" );
+					p16x->SetString( "labelText", "#GameUI_Anisotropic16X" );
+					p16x->SetString( "tooltiptext", "#GameUI_Anisotropic16X" );
+					p16x->SetString( "disabled_tooltiptext", "#GameUI_Anisotropic16X" );
+					p16x->SetString( "command", "#GameUI_Anisotropic16X" );
+					rDat->AddSubKey( p16x );
+				}
+			}
+		}
+		else
+		{
+			rDat->deleteThis();
+			rDat = NULL;
+		}
+	}
+#endif
+
 	// Load the setting for whether left-right blind navigation is supported
 	bool bNoLeftRightAutoNavigation = false;
 	bool bRandomizeItems = false;
@@ -455,7 +505,7 @@ void FlyoutMenu::LoadControlSettings( const char *dialogResourceName, const char
 	}
 
 	BaseClass::LoadControlSettings( dialogResourceName, pathID, rDat, pConditions );
-	if ( rDat != pPreloadedKeyValues )
+	if ( rDat && rDat != pPreloadedKeyValues )
 	{
 		rDat->deleteThis();
 	}

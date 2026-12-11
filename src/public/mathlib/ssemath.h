@@ -8,22 +8,20 @@
 
 #if defined( _X360 )
 #include <xboxmath.h>
-#else
+#define USE_STDC_FOR_SIMD 0
+#elif defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 )
 #include <xmmintrin.h>
 #ifndef _LINUX
 #include <emmintrin.h>
 #endif
+#define USE_STDC_FOR_SIMD 0
+#else
+#define USE_STDC_FOR_SIMD 1
 #endif
 
 #include <mathlib/vector.h>
 #include <mathlib/mathlib.h>
 #include <mathlib/compressed_vector.h>
-
-#if defined(GNUC)
-#define USE_STDC_FOR_SIMD 0
-#else
-#define USE_STDC_FOR_SIMD 0
-#endif
 
 #if (!defined(_X360) && (USE_STDC_FOR_SIMD == 0))
 #define _SSE1 1
@@ -36,12 +34,11 @@
 
 #if USE_STDC_FOR_SIMD
 
-#error "hello"
-typedef union
+typedef union ALIGN16
 {
 	float  m128_f32[4];
 	uint32 m128_u32[4];
-} fltx4;
+} ALIGN16_POST fltx4;
 
 typedef fltx4 i32x4;
 typedef fltx4 u32x4;
@@ -254,6 +251,11 @@ FORCEINLINE float & SubFloat( fltx4 & a, int idx )
 	return a.m128_f32[idx];
 }
 
+FORCEINLINE uint32 SubFloatConvertToInt( const fltx4 & a, int idx )
+{
+	return (uint32)SubFloat( a, idx );
+}
+
 FORCEINLINE uint32 SubInt( const fltx4 & a, int idx )
 {
 	return a.m128_u32[idx];
@@ -374,6 +376,23 @@ FORCEINLINE fltx4 RotateLeft2( const fltx4 & a )
 	return retVal;
 }
 
+// a b c d -> d a b c
+FORCEINLINE fltx4 RotateRight( const fltx4 & a )
+{
+	fltx4 retVal;
+	SubFloat( retVal, 0 ) = SubFloat( a, 3 );
+	SubFloat( retVal, 1 ) = SubFloat( a, 0 );
+	SubFloat( retVal, 2 ) = SubFloat( a, 1 );
+	SubFloat( retVal, 3 ) = SubFloat( a, 2 );
+	return retVal;
+}
+
+// a b c d -> c d a b
+FORCEINLINE fltx4 RotateRight2( const fltx4 & a )
+{
+	return RotateLeft2( a );
+}
+
 #define BINOP(op) 														\
 	fltx4 retVal;                                          				\
 	SubFloat( retVal, 0 ) = ( SubFloat( a, 0 ) op SubFloat( b, 0 ) );	\
@@ -481,20 +500,20 @@ FORCEINLINE fltx4 ArcTan2SIMD( const fltx4 &a, const fltx4 &b )
 FORCEINLINE fltx4 MaxSIMD( const fltx4 & a, const fltx4 & b )				// max(a,b)
 {
 	fltx4 retVal;
-	SubFloat( retVal, 0 ) = max( SubFloat( a, 0 ), SubFloat( b, 0 ) );
-	SubFloat( retVal, 1 ) = max( SubFloat( a, 1 ), SubFloat( b, 1 ) );
-	SubFloat( retVal, 2 ) = max( SubFloat( a, 2 ), SubFloat( b, 2 ) );
-	SubFloat( retVal, 3 ) = max( SubFloat( a, 3 ), SubFloat( b, 3 ) );
+	SubFloat( retVal, 0 ) = MAX( SubFloat( a, 0 ), SubFloat( b, 0 ) );
+	SubFloat( retVal, 1 ) = MAX( SubFloat( a, 1 ), SubFloat( b, 1 ) );
+	SubFloat( retVal, 2 ) = MAX( SubFloat( a, 2 ), SubFloat( b, 2 ) );
+	SubFloat( retVal, 3 ) = MAX( SubFloat( a, 3 ), SubFloat( b, 3 ) );
 	return retVal;
 }
 
 FORCEINLINE fltx4 MinSIMD( const fltx4 & a, const fltx4 & b )				// min(a,b)
 {
 	fltx4 retVal;
-	SubFloat( retVal, 0 ) = min( SubFloat( a, 0 ), SubFloat( b, 0 ) );
-	SubFloat( retVal, 1 ) = min( SubFloat( a, 1 ), SubFloat( b, 1 ) );
-	SubFloat( retVal, 2 ) = min( SubFloat( a, 2 ), SubFloat( b, 2 ) );
-	SubFloat( retVal, 3 ) = min( SubFloat( a, 3 ), SubFloat( b, 3 ) );
+	SubFloat( retVal, 0 ) = MIN( SubFloat( a, 0 ), SubFloat( b, 0 ) );
+	SubFloat( retVal, 1 ) = MIN( SubFloat( a, 1 ), SubFloat( b, 1 ) );
+	SubFloat( retVal, 2 ) = MIN( SubFloat( a, 2 ), SubFloat( b, 2 ) );
+	SubFloat( retVal, 3 ) = MIN( SubFloat( a, 3 ), SubFloat( b, 3 ) );
 	return retVal;
 }
 
@@ -834,7 +853,7 @@ FORCEINLINE fltx4 SetWToZeroSIMD( const fltx4 & a )
 {
 	fltx4 retval;
 	retval = a;
-	SubFloat( retval, 0 ) = 0;
+	SubFloat( retval, 3 ) = 0;
 	return retval;
 }
 
@@ -936,7 +955,7 @@ FORCEINLINE void TransposeSIMD( fltx4 & x, fltx4 & y, fltx4 & z, fltx4 & w )
 // and replicate it to the whole return value.
 FORCEINLINE fltx4 FindLowestSIMD3( const fltx4 & a )
 {
-	float lowest = min( min( SubFloat(a, 0), SubFloat(a, 1) ), SubFloat(a, 2));
+	float lowest = MIN( MIN( SubFloat(a, 0), SubFloat(a, 1) ), SubFloat(a, 2));
 	return ReplicateX4(lowest);
 }
 
@@ -944,7 +963,7 @@ FORCEINLINE fltx4 FindLowestSIMD3( const fltx4 & a )
 // and replicate it to the whole return value.
 FORCEINLINE fltx4 FindHighestSIMD3( const fltx4 & a )
 {
-	float highest = max( max( SubFloat(a, 0), SubFloat(a, 1) ), SubFloat(a, 2));
+	float highest = MAX( MAX( SubFloat(a, 0), SubFloat(a, 1) ), SubFloat(a, 2));
 	return ReplicateX4(highest);
 }
 
@@ -1005,6 +1024,38 @@ FORCEINLINE void StoreUnalignedIntSIMD( int32 *pSIMD, const fltx4 & a )
 // Load four consecutive uint16's, and turn them into floating point numbers.
 // This function isn't especially fast and could be made faster if anyone is
 // using it heavily.
+FORCEINLINE fltx4 CompressSIMD( fltx4 const &a, fltx4 const &b )
+{
+	fltx4 retval;
+	SubFloat( retval, 0 ) = SubFloat( a, 0 );
+	SubFloat( retval, 1 ) = SubFloat( a, 2 );
+	SubFloat( retval, 2 ) = SubFloat( b, 0 );
+	SubFloat( retval, 3 ) = SubFloat( b, 2 );
+	return retval;
+}
+
+FORCEINLINE fltx4 Compress4SIMD( fltx4 const &a, fltx4 const &b, fltx4 const &c, fltx4 const &d )
+{
+	fltx4 retval;
+	SubFloat( retval, 0 ) = SubFloat( a, 0 );
+	SubFloat( retval, 1 ) = SubFloat( b, 0 );
+	SubFloat( retval, 2 ) = SubFloat( c, 0 );
+	SubFloat( retval, 3 ) = SubFloat( d, 0 );
+	return retval;
+}
+
+FORCEINLINE void ExpandSIMD( fltx4 const &a, fltx4 &fl4OutA, fltx4 &fl4OutB )
+{
+	SubFloat( fl4OutA, 0 ) = SubFloat( a, 0 );
+	SubFloat( fl4OutA, 1 ) = SubFloat( a, 0 );
+	SubFloat( fl4OutA, 2 ) = SubFloat( a, 1 );
+	SubFloat( fl4OutA, 3 ) = SubFloat( a, 1 );
+	SubFloat( fl4OutB, 0 ) = SubFloat( a, 2 );
+	SubFloat( fl4OutB, 1 ) = SubFloat( a, 2 );
+	SubFloat( fl4OutB, 2 ) = SubFloat( a, 3 );
+	SubFloat( fl4OutB, 3 ) = SubFloat( a, 3 );
+}
+
 FORCEINLINE fltx4 LoadAndConvertUint16SIMD( const uint16 *pInts )
 {
 	fltx4 retval;
@@ -1012,6 +1063,7 @@ FORCEINLINE fltx4 LoadAndConvertUint16SIMD( const uint16 *pInts )
 	SubFloat( retval, 1 ) = pInts[1];
 	SubFloat( retval, 2 ) = pInts[2];
 	SubFloat( retval, 3 ) = pInts[3];
+	return retval;
 }
 
 
@@ -1020,7 +1072,6 @@ FORCEINLINE fltx4 LoadAndConvertUint16SIMD( const uint16 *pInts )
 // fixed point conversion is done.
 FORCEINLINE fltx4 UnsignedIntConvertToFltSIMD( const u32x4 &vSrcA )
 {
-	Assert(0);			/* pc has no such operation */
 	fltx4 retval;
 	SubFloat( retval, 0 ) = ( (float) SubInt( vSrcA, 0 ) );
 	SubFloat( retval, 1 ) = ( (float) SubInt( vSrcA, 1 ) );
@@ -1030,17 +1081,16 @@ FORCEINLINE fltx4 UnsignedIntConvertToFltSIMD( const u32x4 &vSrcA )
 }
 
 
-#if 0				/* pc has no such op */
 // Take a fltx4 containing fixed-point sints and 
 // return them as single precision floats. No 
 // fixed point conversion is done.
 FORCEINLINE fltx4 SignedIntConvertToFltSIMD( const i32x4 &vSrcA )
 {
 	fltx4 retval;
-	SubFloat( retval, 0 ) = ( (float) (reinterpret_cast<int32 *>(&vSrcA.m128_s32[0])) );
-	SubFloat( retval, 1 ) = ( (float) (reinterpret_cast<int32 *>(&vSrcA.m128_s32[1])) );
-	SubFloat( retval, 2 ) = ( (float) (reinterpret_cast<int32 *>(&vSrcA.m128_s32[2])) );
-	SubFloat( retval, 3 ) = ( (float) (reinterpret_cast<int32 *>(&vSrcA.m128_s32[3])) );
+	SubFloat( retval, 0 ) = ( (float) (int32)SubInt( vSrcA, 0 ) );
+	SubFloat( retval, 1 ) = ( (float) (int32)SubInt( vSrcA, 1 ) );
+	SubFloat( retval, 2 ) = ( (float) (int32)SubInt( vSrcA, 2 ) );
+	SubFloat( retval, 3 ) = ( (float) (int32)SubInt( vSrcA, 3 ) );
 	return retval;
 }
 
@@ -1065,7 +1115,6 @@ FORCEINLINE i32x4 IntShiftLeftWordSIMD(const i32x4 &vSrcA, const i32x4 &vSrcB)
 
 	return retval;
 }
-#endif
 
 #elif ( defined( _X360 ) )
 
@@ -2955,7 +3004,7 @@ FORCEINLINE void RotateLeftDoubleSIMD( fltx4 &a, fltx4 &b )
 
 // // Some convenience operator overloads, which are just aliasing the functions above.
 // Unneccessary on 360, as you already have them from xboxmath.h
-#if !defined(_X360) && !defined( POSIX )
+#if ( !defined(_X360) && !defined( POSIX ) ) || USE_STDC_FOR_SIMD
 #if 1  // TODO: verify generation of non-bad code. 
 // Componentwise add
 FORCEINLINE fltx4 operator+( FLTX4 a, FLTX4 b )

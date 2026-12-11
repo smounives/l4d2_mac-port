@@ -65,26 +65,25 @@ protected:
 	virtual void LoadLayout();
 	virtual void PaintBackground();
 
-	vgui::Label	*m_pLblOkButton;
-	vgui::Label *m_pLblOkText;
-	vgui::Label *m_pLblCancelButton;
-	vgui::Label *m_pLblCancelText;
-	vgui::Panel *m_pPnlLowerGarnish;
 	vgui::CvarToggleCheckButton<CGameUIConVarRef> *m_pCheckBox;
 
 private:
+	void		 UpdateFooter();
+
+	char		*m_pWindowTitle;
+	wchar_t		*m_pWindowTitleW;
 	vgui::Label *m_pLblMessage;
 	vgui::Label *m_pLblCheckBox;
+	vgui::Panel *m_pIconForwardArrow;
+	vgui::Panel *m_pBtnOK;
+	vgui::Panel *m_pIconBackArrow;
+	vgui::Panel *m_pBtnCancel;
 
 	Data_t		 m_data;
 	int			 m_usageId;
+	bool		 m_bNeedsMoveToFront;
 
 	static int sm_currentUsageId;
-
-	bool	m_bNeedsMoveToFront;
-
-	vgui::HFont		m_hTitleFont;
-	vgui::HFont		m_hMessageFont;
 };
 
 };

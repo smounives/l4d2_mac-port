@@ -189,7 +189,7 @@ void CMoveableCamera::Move( void )
 
 		if ( m_bDisableOnMoveEnd )
 		{
-			Disable();
+					Disable();
 		}
 
 		m_bMovementStarted = false;

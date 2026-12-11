@@ -83,7 +83,7 @@ Activity CFireworkCrate::GetWeaponFireActivity( PlayerAnimEvent_t animEvent, Act
 	case PLAYERANIMEVENT_MELEE_SHOVE:
 	case PLAYERANIMEVENT_MELEE_STRAIGHT:
 	case PLAYERANIMEVENT_MELEE_STOMP:
-		return ACT_MELEE_SWEEP_O2;
+		return ACT_MELEE_SWEEP_GASCAN;
 
 	default:
 		return ACT_INVALID;

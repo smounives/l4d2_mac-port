@@ -34,6 +34,7 @@ public:
 	{
 		bool m_bAborted;
 		bool m_bDedicated;
+		bool m_bForced;
 
 		char m_szConnectionString[256];
 #ifdef _X360
@@ -107,7 +108,7 @@ protected:
 
 	struct DsServer_t
 	{
-		DsServer_t( char const *szConnectionString, char const *szPrivateConnectionString, int nPing ) : m_nPing( nPing )
+		DsServer_t( char const *szConnectionString, char const *szPrivateConnectionString, int nPing, bool bForced = false ) : m_nPing( nPing ), m_bForced( bForced )
 		{
 			Q_strncpy( m_szConnectionString, szConnectionString, ARRAYSIZE( m_szConnectionString ) );
 			Q_strncpy( m_szPrivateConnectionString, szPrivateConnectionString, ARRAYSIZE( m_szPrivateConnectionString ) );
@@ -115,6 +116,7 @@ protected:
 		char m_szConnectionString[256];
 		char m_szPrivateConnectionString[256];
 		int m_nPing;
+		bool m_bForced;
 	};
 	CUtlVector< DsServer_t > m_arrServerList;
 

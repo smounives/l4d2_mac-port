@@ -11,7 +11,9 @@
 #endif
 
 #if defined(OSX)
+#if !defined(USE_SDL)
 #include "snd_dev_openal.h"
+#endif
 #include "snd_dev_mac_audioqueue.h"
 #endif
 
@@ -92,16 +94,24 @@ IAudioDevice *IAudioDevice::AutoDetectInit( bool waveOnly )
 			pDevice = Audio_CreateWaveDevice();
 		}
 #elif defined(OSX)
-		if ( !CommandLine()->CheckParm( "-snd_openal" ) )
+		if ( !CommandLine()->CheckParm( "-snd_sdl" ) )
 		{
 			DevMsg( "Using AudioQueue Interface\n" );
 			pDevice = Audio_CreateMacAudioQueueDevice();
 		}
+#if defined( USE_SDL )
+		if ( !pDevice )
+		{
+			DevMsg( "Using SDL Audio Interface\n" );
+			pDevice = Audio_CreateSDLAudioDevice();
+		}
+#else
 		if ( !pDevice )
 		{
 			DevMsg( "Using OpenAL Interface\n" );
 			pDevice = Audio_CreateOpenALDevice(); // fall back to openAL if the audio queue fails
 		}
+#endif
 #elif defined( USE_SDL )
 		DevMsg( "Trying SDL Audio Interface\n" );
 		pDevice = Audio_CreateSDLAudioDevice();

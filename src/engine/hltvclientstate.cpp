@@ -481,9 +481,10 @@ bool CHLTVClientState::ProcessVoiceInit( SVC_VoiceInit *msg )
 
 bool CHLTVClientState::ProcessVoiceData( SVC_VoiceData *msg )
 {
-	int	 size = PAD_NUMBER( Bits2Bytes(msg->m_nLength), 4);
+	int	 size = MIN( PAD_NUMBER( Bits2Bytes(msg->m_nLength), 4 ), 4096 );
 	byte *buffer = (byte*) stackalloc( size );
-	msg->m_DataIn.ReadBits( buffer, msg->m_nLength );
+	int nBitsRead = msg->m_DataIn.ReadBitsClamped_ptr( buffer, size, msg->m_nLength );
+	msg->m_nLength = nBitsRead;
 	msg->m_DataOut = buffer;
 
 	return m_pHLTV->SendNetMsg( *msg ); // relay to server

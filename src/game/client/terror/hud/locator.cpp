@@ -17,6 +17,10 @@
 #include "hud.h"
 #include "hudelement.h"
 #include "vgui_int.h"
+#include "VGuiMatSurface/IMatSystemSurface.h"
+#include "inputsystem/iinputsystem.h"
+#include "../common/steam_input_shim.h"
+#include "../common/steam_glyph_loader.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -34,7 +38,7 @@ enum
 #define ICON_GAP			5		// Number of pixels between the icon and the text
 
 #define CAPTION_FONT_HANDLE		( ( VGui_IsSplitScreen() ) ? ( m_hCaptionFont_ss ) : ( m_hCaptionFont ) )
-#define BUTTON_FONT_HANDLE		( ( VGui_IsSplitScreen() ) ? ( m_hButtonFont_ss ) : ( m_hButtonFont ) )
+#define BUTTON_FONT_HANDLE		( ( g_pInputSystem->IsSteamControllerActive() ) ? ( ( VGui_IsSplitScreen() ) ? ( m_hButtonFontSC_ss ) : ( m_hButtonFontSC ) ) : ( ( VGui_IsSplitScreen() ) ? ( m_hButtonFont_ss ) : ( m_hButtonFont ) ) )
 
 #define ICON_DIST_TOO_FAR	(60.0f * 12.0f)
 
@@ -123,6 +127,12 @@ void CLocatorTarget::Deactivate( bool bNoFade )
 		m_flNextBindingTick = 0.0f;
 		m_flNextOcclusionTest = 0.0f;
 		m_iBindingChoicesCount = 0;
+		m_bWasSteamControllerLast = false;
+		for ( int i = 0; i < MAX_LOCATOR_BINDINGS_SHOWN; ++i )
+		{
+			m_nSCGlyphTexture[i] = -1;
+			m_iLastSCOrigin[i] = 0;
+		}
 
 		m_wszCaption.RemoveAll();
 		m_wszCaption.AddToTail( (wchar_t)0 );
@@ -312,6 +322,65 @@ void CLocatorTarget::SetOffscreenIconTextureName( const char *pszTexture )
 }
 
 //------------------------------------
+void CLocatorTarget::SetSteamControllerBindingToOrigin( int *pOrigins, int nCount, const char *pszBinding )
+{
+	if ( !pOrigins || nCount <= 0 )
+		return;
+
+	ISteamInput006 *pSteamInput = GetSteamInputInterface();
+	if ( !pSteamInput )
+		return;
+
+	for ( int i = 0; i < nCount && m_iBindingChoicesCount < MAX_LOCATOR_BINDINGS_SHOWN; ++i )
+	{
+		int eOrigin = pOrigins[i];
+		if ( eOrigin == 0 )
+			break;
+
+		int iChoiceIdx = m_iBindingChoicesCount;
+		m_pchBindingChoices[iChoiceIdx] = pszBinding;
+		++m_iBindingChoicesCount;
+
+		if ( m_iLastSCOrigin[iChoiceIdx] != eOrigin )
+		{
+			m_iLastSCOrigin[iChoiceIdx] = eOrigin;
+			if ( m_nSCGlyphTexture[iChoiceIdx] > 0 )
+			{
+				vgui::surface()->DestroyTextureID( m_nSCGlyphTexture[iChoiceIdx] );
+				m_nSCGlyphTexture[iChoiceIdx] = -1;
+			}
+
+			int iDesiredSize = (int)( (float)ScreenWidth() * ICON_SIZE * 0.85f );
+			int eSize = 0;
+			int iTargetResize = 32;
+			if ( iDesiredSize >= 33 )
+			{
+				if ( iDesiredSize < 129 )
+				{
+					iTargetResize = 128;
+					eSize = 1;
+				}
+				else
+				{
+					iTargetResize = 256;
+					eSize = 2;
+				}
+			}
+
+			const char *pszPngPath = pSteamInput->GetGlyphPNGForActionOrigin( eOrigin, eSize, 1 );
+			CUtlMemory<unsigned char> rgba;
+			int imgW = 0, imgH = 0;
+			int nResize = ( iDesiredSize < iTargetResize ) ? iDesiredSize : 0;
+			if ( pszPngPath && LoadPNGAsRGBA( pszPngPath, nResize, rgba, imgW, imgH ) && g_pMatSystemSurface )
+			{
+				int texID = vgui::surface()->CreateNewTextureID( true );
+				m_nSCGlyphTexture[iChoiceIdx] = texID;
+				g_pMatSystemSurface->DrawSetTextureRGBAEx2( texID, rgba.Base(), imgW, imgH, IMAGE_FORMAT_RGBA8888, true );
+			}
+		}
+	}
+}
+
 void CLocatorTarget::SetBinding( const char *pszBinding )	
 {
 	ASSERT_LOCAL_PLAYER_RESOLVABLE();
@@ -321,8 +390,10 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 
 	if ( !IsX360() )
 	{
-		// Only show joystick binds if it's enabled and non-joystick if it's disabled
-		iAllowJoystick = in_joystick.GetInt();
+		if ( g_pInputSystem->IsSteamControllerActive() )
+			iAllowJoystick = 2;
+		else
+			iAllowJoystick = ( in_joystick.GetInt() != 0 ) ? 1 : 0;
 	}
 
 	bool bIsControllerNow = ( iAllowJoystick != 0 );
@@ -337,6 +408,7 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 	}
 
 	m_bWasControllerLast = bIsControllerNow;
+	m_bWasSteamControllerLast = g_pInputSystem->IsSteamControllerActive();
 
 	m_szBinding = pszBinding;
 	m_pIcon_onscreen = NULL; // Dirty the onscreen icon so that the Locator will look up the new icon by name.
@@ -354,6 +426,84 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 
 	while ( pchToken )
 	{
+		if ( m_bWasSteamControllerLast )
+		{
+			if ( ISteamInput006 *pSteamInput = GetSteamInputInterface() )
+			{
+				InputHandle_t hController = g_pInputSystem->GetActiveSteamInputHandle();
+				if ( hController == 0 )
+				{
+					InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+					int nConnected = pSteamInput->GetConnectedControllers( handles );
+					int nIdx = g_pInputSystem->GetSteamControllerIndexForSlot( nSlot );
+					if ( nIdx >= 0 && nIdx < nConnected )
+						hController = handles[nIdx];
+					else if ( nConnected > 0 )
+						hController = handles[0];
+				}
+
+				if ( hController != 0 )
+				{
+					int iInitialChoices = m_iBindingChoicesCount;
+					const char *pszAction = ( szToken[0] == '+' ) ? szToken + 1 : szToken;
+					InputActionSetHandle_t hSet = g_pInputSystem->GetActionSetHandle( GAME_ACTION_SET_GAMECONTROLS );
+					InputDigitalActionHandle_t hAction = pSteamInput->GetDigitalActionHandle( pszAction );
+					if ( hAction != 0 )
+					{
+						int origins[STEAM_INPUT_MAX_ORIGINS] = { 0 };
+						int nOrigins = pSteamInput->GetDigitalActionOrigins( hController, hSet, hAction, origins );
+						if ( nOrigins > 0 )
+						{
+							SetSteamControllerBindingToOrigin( origins, nOrigins, szToken );
+						}
+					}
+					else
+					{
+						const char *pszAnalog = ( !V_strcmp( "forward", pszAction ) ) ? "Move" : pszAction;
+						InputAnalogActionHandle_t hAnalog = pSteamInput->GetAnalogActionHandle( pszAnalog );
+						if ( hAnalog != 0 )
+						{
+							int origins[STEAM_INPUT_MAX_ORIGINS] = { 0 };
+							int nOrigins = pSteamInput->GetAnalogActionOrigins( hController, hSet, hAnalog, origins );
+							if ( nOrigins > 0 )
+							{
+								SetSteamControllerBindingToOrigin( origins, nOrigins, szToken );
+							}
+						}
+					}
+
+					if ( ( !V_strcmp( pszAction, "invnext" ) || !V_strcmp( pszAction, "invprev" ) ) &&
+						 m_iBindingChoicesCount < MAX_LOCATOR_BINDINGS_SHOWN )
+					{
+						const char *pszExtraActions[3] = {
+							( !V_strcmp( pszAction, "invnext" ) ) ? "invprev" : "invnext",
+							"slot1",
+							"slot2"
+						};
+						for ( int iExtra = 0; iExtra < 3 && m_iBindingChoicesCount < MAX_LOCATOR_BINDINGS_SHOWN; ++iExtra )
+						{
+							InputDigitalActionHandle_t hExtra = pSteamInput->GetDigitalActionHandle( pszExtraActions[iExtra] );
+							if ( hExtra != 0 )
+							{
+								int origins[STEAM_INPUT_MAX_ORIGINS] = { 0 };
+								int nOrigins = pSteamInput->GetDigitalActionOrigins( hController, hSet, hExtra, origins );
+								if ( nOrigins > 0 )
+								{
+									SetSteamControllerBindingToOrigin( origins, nOrigins, szToken );
+								}
+							}
+						}
+					}
+
+					if ( m_iBindingChoicesCount > iInitialChoices )
+					{
+						pchToken = nexttoken( szToken, pchToken, ';' );
+						continue;
+					}
+				}
+			}
+		}
+
 		// Get the first parameter
 		int iTokenBindingCount = 0;
 		const char *pchBinding = engine->Key_LookupBindingEx( szToken, nSlot, iTokenBindingCount, iAllowJoystick );
@@ -381,6 +531,11 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 		}
 
 		pchToken = nexttoken( szToken, pchToken, ';' );
+	}
+
+	if ( m_bWasSteamControllerLast && m_iBindingChoicesCount == 0 )
+	{
+		m_bWasSteamControllerLast = false;
 	}
 
 	m_pulseStart = gpGlobals->curtime;
@@ -416,6 +571,12 @@ const char *CLocatorTarget::UseBindingImage( char *pchIconTextureName, size_t bu
 	if ( IsX360() )
 	{
 		// Use a blank background for the button icons
+		Q_strncpy( pchIconTextureName, "icon_blank", bufSize );
+		return pchBinding;
+	}
+
+	if ( g_pInputSystem->IsSteamControllerActive() )
+	{
 		Q_strncpy( pchIconTextureName, "icon_blank", bufSize );
 		return pchBinding;
 	}
@@ -576,6 +737,8 @@ private:
 	CPanelAnimationVar( vgui::HFont, m_hKeysFont, "font", "MenuSubTitle" );
 	CPanelAnimationVar( vgui::HFont, m_hButtonFont, "font", "InstructorButtons" );
 	CPanelAnimationVar( vgui::HFont, m_hButtonFont_ss, "font", "GameUIButtons" );
+	CPanelAnimationVar( vgui::HFont, m_hButtonFontSC, "font", "InstructorButtonsSC" );
+	CPanelAnimationVar( vgui::HFont, m_hButtonFontSC_ss, "font", "GameUIButtonsSC" );
 
 	CPanelAnimationVar( int, m_iShouldWrapStaticLocators, "WrapStaticLocators", "0" );
 
@@ -722,6 +885,10 @@ void CLocatorPanel::ApplySchemeSettings( vgui::IScheme *pScheme )
 	m_hKeysFont = pScheme->GetFont( "MenuSubTitle", true );
 	m_hButtonFont = pScheme->GetFont( "InstructorButtons", true );
 	m_hButtonFont_ss = pScheme->GetFont( "GameUIButtons", true );
+	m_hButtonFontSC = pScheme->GetFont( "InstructorButtonsSC", true );
+	if ( !m_hButtonFontSC ) m_hButtonFontSC = m_hButtonFont;
+	m_hButtonFontSC_ss = pScheme->GetFont( "GameUIButtonsSC", true );
+	if ( !m_hButtonFontSC_ss ) m_hButtonFontSC_ss = m_hButtonFont_ss;
 }
 
 //-----------------------------------------------------------------------------
@@ -1635,6 +1802,19 @@ int CLocatorPanel::GetScreenWidthForCaption( const wchar_t *pString, vgui::HFont
 //-----------------------------------------------------------------------------
 void CLocatorPanel::DrawBindingName( CLocatorTarget *pTarget, const char *pchBindingName, int x, int y, bool bController )
 {
+	if ( g_pInputSystem->IsSteamControllerActive() )
+	{
+		int texID = pTarget->GetSCGlyphTexture();
+		if ( texID > 0 )
+		{
+			int iSize = (int)( (float)(int)( ScreenWidth() * ICON_SIZE ) * pTarget->m_widthScale_onscreen * 0.85f );
+			vgui::surface()->DrawSetColor( 255, 255, 255, pTarget->m_alpha );
+			vgui::surface()->DrawSetTexture( texID );
+			vgui::surface()->DrawTexturedRect( x - (iSize >> 1), y - (iSize >> 1), x + (iSize >> 1), y + (iSize >> 1) );
+			return;
+		}
+	}
+
 	if ( !bController && !IsConsole() )
 	{
 		// Draw the caption

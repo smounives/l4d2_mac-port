@@ -62,6 +62,7 @@ public:
 	virtual void OnModelChanged( void );			// when the entity's model has been changed	
 
 	virtual int	OnTakeDamage_Alive( const CTakeDamageInfo &info );
+	virtual void Event_Killed( const CTakeDamageInfo &info );
 
 	virtual bool IsAllowedToClimb() const;
 	/**
@@ -127,6 +128,7 @@ protected:
 	// These are book-keeping data for the 'Kill Witch In One Shot' achievement
 	float m_fFirstDamageTime;
 	CUtlVector<int> m_damageInflictorList;
+	int m_nDamageTypes;
 };
 
 

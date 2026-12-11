@@ -10,6 +10,8 @@
 #include "vflyoutmenu.h"
 #include "vhybridbutton.h"
 #include "engineinterface.h"
+#include "inputsystem/iinputsystem.h"
+#include "../common/steam_input_shim.h"
 
 #include "fmtstr.h"
 
@@ -268,6 +270,17 @@ void InGameMainMenu::OnCommand( const char *command )
 		m_ActiveControl->NavigateFrom( );
 		CL4DBasePanel::GetSingleton().OpenWindow(WT_KEYBOARDMOUSE, this, true );
 	}
+	else if (!Q_strcmp(command, "SteamController"))
+	{
+		if ( ISteamInput006 *pSteamInput = GetSteamInputInterface() )
+		{
+			InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+			if ( pSteamInput->GetConnectedControllers( handles ) > 0 )
+			{
+				pSteamInput->ShowBindingPanel( handles[0] );
+			}
+		}
+	}
 	else if (!Q_strcmp(command, "MultiplayerSettings"))
 	{
 		// standalone multiplayer settings dialog, PC only
@@ -338,15 +351,29 @@ void InGameMainMenu::OnCommand( const char *command )
 				char const *szGameMode = mp_gamemode.GetString();
 				if ( char const *szNoTeamMode = StringAfterPrefix( szGameMode, "team" ) )
 					szGameMode = szNoTeamMode;
-				szGameMode = g_pIMatchExtL4D->GetGameModeInfo( szGameMode )->GetString( "base", szGameMode );
+				char const *szBaseMode = g_pIMatchExtL4D->GetGameModeInfo( szGameMode )->GetString( "base", szGameMode );
 
-				if ( !Q_strcmp( szGameMode, "versus" ) || !Q_strcmp( szGameMode, "scavenge" ) )
+				if ( !Q_strcmp( szGameMode, "mutation15" ) )
+				{
+					pchCommand = "FlmVoteFlyoutVersusSurvival";
+				}
+				else if ( !Q_strcmp( szBaseMode, "versus" ) || !Q_strcmp( szBaseMode, "scavenge" ) )
 				{
 					pchCommand = "FlmVoteFlyoutVersus";
 				}
-				else if ( !Q_strcmp( szGameMode, "survival" ) )
+				else if ( !Q_strcmp( szBaseMode, "survival" ) )
 				{
 					pchCommand = "FlmVoteFlyoutSurvival";
+					if ( IMatchSession *pSession = g_pMatchFramework->GetMatchSession() )
+					{
+						if ( KeyValues *pSettings = pSession->GetSessionSettings() )
+						{
+							if ( !Q_stricmp( pSettings->GetString( "Members/numPlayers", "" ), "1" ) )
+							{
+								pchCommand = "FlmVoteFlyoutSurvivalSolo";
+							}
+						}
+					}
 				}
 			}
 		}
@@ -516,6 +543,7 @@ void InGameMainMenu::OnThink()
 		{
 			const MaterialSystem_Config_t &config = materials->GetCurrentConfigForVideoCard();
 			pFlyout->SetControlEnabled( "BtnBrightness", !config.Windowed() );
+			pFlyout->SetControlEnabled( "BtnSteamController", g_pInputSystem && g_pInputSystem->GetNumSteamControllersConnected() > 0 );
 		}
 	}
 

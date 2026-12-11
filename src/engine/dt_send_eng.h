@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
 //
@@ -16,7 +16,7 @@
 #include "bitbuf.h"
 #include "utlmemory.h"
 
-typedef unsigned long CRC32_t;
+typedef unsigned int CRC32_t;
 
 class CStandardSendProxies;
 

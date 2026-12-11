@@ -22,7 +22,7 @@
 // For rand(). We really need a library!
 #include <stdlib.h>
 
-#ifndef _X360
+#if !defined( _X360 ) && ( defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 ) )
 // For MMX intrinsics
 #include <xmmintrin.h>
 #endif
@@ -217,7 +217,7 @@ private:
 
 
 
-#define USE_M64S ( ( !defined( _X360 ) ) )
+#define USE_M64S ( !defined( _X360 ) && ( defined( __i386__ ) || defined( __x86_64__ ) || defined( _M_IX86 ) || defined( _M_X64 ) ) )
 
 
 

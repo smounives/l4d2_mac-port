@@ -14,7 +14,7 @@
 #if defined( WIN32) && !defined( _X360 )
 #include <windows.h>
 #endif
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 #include <Carbon/Carbon.h>
 #endif
 
@@ -67,7 +67,11 @@ ILauncherMgr *g_pLauncherMgr = NULL;
 #include "mathlib/vmatrix.h"
 #include <tier0/vprof.h>
 #include "materialsystem/itexture.h"
+#ifdef OSX
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include "../vgui2/src/vpanel.h"
 #include <vgui/iinputinternal.h>
 #if defined( _X360 )
@@ -164,7 +168,7 @@ CMatSystemSurface g_MatSystemSurface;
 EXPOSE_SINGLE_INTERFACE_GLOBALVAR( CMatSystemSurface, ISurface, 
 						VGUI_SURFACE_INTERFACE_VERSION, g_MatSystemSurface );
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 CUtlDict< CMatSystemSurface::font_entry, unsigned short > CMatSystemSurface::m_FontData;
 #endif
 
@@ -464,7 +468,7 @@ InitReturnVal_t CMatSystemSurface::Init( void )
 	{
 		FontManager().SetLanguage( "english" );
 	}
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 	FontManager().SetFontDataHelper( &CMatSystemSurface::FontDataHelper );
 #endif
 
@@ -2019,6 +2023,13 @@ bool CMatSystemSurface::AddCustomFontFile( const char *fontFileName )
 	return success;
 #endif
 #endif // X360
+#elif defined( LINUX ) || defined( OSX )
+
+	int size;
+	if ( CMatSystemSurface::FontDataHelper( NULL, size, fontFileName ) )
+		return true;
+	return false;
+
 #elif defined( OSX )
 	// Just load the font data, decrypt in memory and register for this process
 	CUtlBuffer buf;
@@ -2072,19 +2083,10 @@ bool CMatSystemSurface::AddCustomFontFile( const char *fontFileName )
 	const char *font_name = CFStringGetCStringPtr( name, CFStringGetSystemEncoding());
 	*/
 	return err == noErr;
-#elif defined(LINUX)
-
-	int size;
-	if ( CMatSystemSurface::FontDataHelper( NULL, size, fontFileName ) )
-		return true;
-	return false;
-
-#else
-#error	
 #endif
 }
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( OSX )
 
 static void RemoveSpaces( CUtlString &str )
 {
@@ -2113,8 +2115,30 @@ void *CMatSystemSurface::FontDataHelper( const char *pchFontName, int &size, con
 		CUtlBuffer buf;
 		if ( !g_pFullFileSystem->ReadFile( fontFileName, NULL, buf ) )
 		{
-			Msg( "Failed to load custom font file '%s'\n", fontFileName );
-			return NULL;
+			bool bLoadedDirect = false;
+			if ( fontFileName[0] == '/' )
+			{
+				FILE *fp = fopen( fontFileName, "rb" );
+				if ( fp )
+				{
+					fseek( fp, 0, SEEK_END );
+					long fsz = ftell( fp );
+					fseek( fp, 0, SEEK_SET );
+					if ( fsz > 0 )
+					{
+						buf.EnsureCapacity( (int)fsz );
+						size_t nr = fread( buf.Base(), 1, (size_t)fsz, fp );
+						buf.SeekPut( CUtlBuffer::SEEK_HEAD, (int)nr );
+						bLoadedDirect = (nr == (size_t)fsz);
+					}
+					fclose( fp );
+				}
+			}
+			if ( !bLoadedDirect )
+			{
+				Msg( "Failed to load custom font file '%s'\n", fontFileName );
+				return NULL;
+			}
 		}
 
 		// if this fails we still want to try and treat the buf as a regular system font.  FT_New_Memory_Face will report the
@@ -2173,7 +2197,7 @@ void *CMatSystemSurface::FontDataHelper( const char *pchFontName, int &size, con
 	return NULL;
 }
 
-#endif // LINUX
+#endif // LINUX || OSX
 
 //-----------------------------------------------------------------------------
 // Purpose: adds a bitmap font file
@@ -4093,6 +4117,11 @@ void CMatSystemSurface::DrawSetTextureRGBA( int id, const unsigned char* rgba, i
 void CMatSystemSurface::DrawSetTextureRGBAEx( int id, const unsigned char* rgba, int wide, int tall, ImageFormat format )
 {
 	TextureDictionary()->SetTextureRGBAEx( id, (const char *)rgba, wide, tall, format );
+}
+
+void CMatSystemSurface::DrawSetTextureRGBAEx2( int id, const unsigned char* rgba, int wide, int tall, ImageFormat imageFormat, bool bFiltering )
+{
+	TextureDictionary()->SetTextureRGBAEx2( id, (const char *)rgba, wide, tall, imageFormat, bFiltering );
 }
 
 void CMatSystemSurface::DrawSetSubTextureRGBA( int textureID, int drawX, int drawY, unsigned const char *rgba, int subTextureWide, int subTextureTall )

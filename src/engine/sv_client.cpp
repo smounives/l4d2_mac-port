@@ -283,11 +283,11 @@ bool CGameClient::ProcessVoiceData( CLC_VoiceData *msg )
 {
 	char voiceDataBuffer[4096];
 
-	msg->m_DataIn.ReadBits( voiceDataBuffer, msg->m_nLength );
+	int nBitsRead = msg->m_DataIn.ReadBitsClamped( voiceDataBuffer, msg->m_nLength );
 
 	serverGameClients->ClientVoice( edict );
 
-	SV_BroadcastVoiceData( this, Bits2Bytes(msg->m_nLength), voiceDataBuffer, msg->m_xuid ); // length is in bits
+	SV_BroadcastVoiceData( this, Bits2Bytes( nBitsRead ), voiceDataBuffer, msg->m_xuid ); // length is in bits
 
 	return true;
 }
@@ -428,7 +428,7 @@ void CGameClient::Connect(const char * szName, int nUserID, INetChannel *pNetCha
 		event->SetString( "networkid", GetNetworkIDString() ); 	
 		event->SetString( "address", m_NetChannel?m_NetChannel->GetAddress():"none" );
 		event->SetInt( "bot", m_bFakePlayer?1:0 );
-		g_GameEventManager.FireEvent( event );
+		g_GameEventManager.FireEvent( event, true );
 	}
 }
 
@@ -689,6 +689,9 @@ void CGameClient::Clear()
 	}
 
 	BaseClass::Clear();
+
+	m_dblLastStringCmdTime = 0.0;
+	m_nStringCmdCount = 0;
 
 	// free all frames
 	DeleteClientFrames( -1 );
@@ -1171,6 +1174,8 @@ bool CGameClient::SendNetMsg( INetMessage &msg, bool bForceReliable, bool bVoice
 	return BaseClass::SendNetMsg( msg, bForceReliable, bVoice );
 }
 
+static ConVar sv_quota_stringcmdspersecond( "sv_quota_stringcmdspersecond", "1024", FCVAR_RELEASE, "How many string commands per second clients are allowed to submit, 0 to disallow all string commands" );
+
 bool CGameClient::ExecuteStringCommand( const char *pCommandString )
 {
 	// first let the baseclass handle it
@@ -1184,6 +1189,18 @@ bool CGameClient::ExecuteStringCommand( const char *pCommandString )
 
 	if ( args.ArgC() == 0 )
 		return false;
+
+	if ( realtime - m_dblLastStringCmdTime >= 1.0 )
+	{
+		m_dblLastStringCmdTime = realtime;
+		m_nStringCmdCount = 0;
+	}
+	m_nStringCmdCount++;
+	if ( ( m_nStringCmdCount - 1 ) >= sv_quota_stringcmdspersecond.GetInt() )
+	{
+		Disconnect( "Disconnected: Issued too many commands to server" );
+		return false;
+	}
 
 	if ( IsEngineClientCommand( args ) )
 	{

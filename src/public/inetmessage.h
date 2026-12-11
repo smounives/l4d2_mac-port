@@ -13,6 +13,7 @@
 class INetMsgHandler;
 class INetMessage;
 class INetChannel;
+struct CNetMessageRatelimitPolicy;
 
 // typedef bool (INetMsgHandler::*PROCESSFUNCPTR)(INetMessage*);
 // #define CASTPROCPTR( fn ) static_cast <bool (INetMsgHandler::*)(INetMessage*)> (fn)
@@ -29,6 +30,7 @@ public:
 	virtual void	SetReliable( bool state ) = 0;	// set to true if it's a reliable message
 	
 	virtual bool	Process( void ) = 0; // calls the recently set handler to process this message
+	virtual bool	BIncomingMessageForProcessing( double dblNetTime, int nMessageSize, INetMessage *pMsg ) = 0;
 	
 	virtual	bool	ReadFromBuffer( bf_read &buffer ) = 0; // returns true if parsing was OK
 	virtual	bool	WriteToBuffer( bf_write &buffer ) = 0;	// returns true if writing was OK
@@ -41,6 +43,7 @@ public:
 	virtual INetChannel		*GetNetChannel( void ) const = 0;
 	virtual const char		*ToString( void ) const = 0; // returns a human readable string about message content
 	virtual size_t			GetSize() const = 0;
+	virtual void			SetRateLimitPolicy( const CNetMessageRatelimitPolicy &policy ) = 0;
 };
 
 

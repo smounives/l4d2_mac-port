@@ -90,6 +90,44 @@ IMPLEMENT_SERVERCLASS_ST( CBaseButton, DT_BaseButton )
 	SendPropBool( SENDINFO( m_usable ) ),
 END_SEND_TABLE()
 
+class CScriptBaseButton : public CBaseButton
+{
+	DECLARE_CLASS( CScriptBaseButton, CBaseButton );
+	DECLARE_SERVERCLASS();
+	DECLARE_DATADESC();
+
+public:
+	void Spawn( void );
+	int UpdateTransmitState( void );
+
+private:
+	Vector m_vExtent;
+};
+
+BEGIN_DATADESC( CScriptBaseButton )
+	DEFINE_KEYFIELD( m_vExtent, FIELD_VECTOR, "extent" ),
+END_DATADESC()
+
+LINK_ENTITY_TO_CLASS( script_func_button, CScriptBaseButton );
+
+IMPLEMENT_SERVERCLASS_ST( CScriptBaseButton, DT_ScriptBaseButton )
+END_SEND_TABLE()
+
+int CScriptBaseButton::UpdateTransmitState( void )
+{
+	return SetTransmitState( FL_EDICT_ALWAYS );
+}
+
+void CScriptBaseButton::Spawn( void )
+{
+	BaseClass::Spawn();
+	SetSolid( SOLID_OBB );
+	CollisionProp()->SetCollisionBounds( -m_vExtent, m_vExtent );
+	VPhysicsInitShadow( false, false );
+	SetSolidFlags( FSOLID_USE_TRIGGER_BOUNDS | FSOLID_NOT_SOLID );
+	DispatchUpdateTransmitState();
+}
+
 
 void CBaseButton::Precache( void )
 {

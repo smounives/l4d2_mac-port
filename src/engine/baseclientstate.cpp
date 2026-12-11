@@ -1899,22 +1899,38 @@ bool CBaseClientState::ProcessCreateStringTable( SVC_CreateStringTable *msg )
 		unsigned int msgCompressedSize = msg->m_DataIn.ReadLong();
 		unsigned int uncompressedSize = msgUncompressedSize;
 
-		// allocate buffer for uncompressed data, align to 4 bytes boundary
-		char *uncompressedBuffer = new char[PAD_NUMBER( msgUncompressedSize, 4 )];
-		char *compressedBuffer = new char[PAD_NUMBER( msgCompressedSize, 4 )];
+		if ( msgCompressedSize > (unsigned int)msg->m_DataIn.GetNumBytesLeft() ||
+			 msgCompressedSize >= (unsigned int)INT_MAX ||
+			 msgUncompressedSize >= (unsigned int)INT_MAX )
+		{
+			Warning( "Malformed message in CBaseClientState::ProcessCreateStringTable\n" );
+		}
+		else
+		{
+			// allocate buffer for uncompressed data, align to 4 bytes boundary
+			char *uncompressedBuffer = new char[PAD_NUMBER( msgUncompressedSize, 4 )];
+			char *compressedBuffer = new char[PAD_NUMBER( msgCompressedSize, 4 )];
 
-		msg->m_DataIn.ReadBits( compressedBuffer, msgCompressedSize * 8 );
+			msg->m_DataIn.ReadBits( compressedBuffer, msgCompressedSize * 8 );
 
-		// uncompress data
-		NET_BufferToBufferDecompress( uncompressedBuffer, &uncompressedSize, compressedBuffer, msgCompressedSize );
+			// uncompress data
+			bool bSuccess = NET_BufferToBufferDecompress( uncompressedBuffer, &uncompressedSize, compressedBuffer, msgCompressedSize ) &&
+				( uncompressedSize == msgUncompressedSize );
+			Assert( uncompressedSize == msgUncompressedSize );
 
-		Assert( uncompressedSize == msgUncompressedSize );
+			if ( bSuccess )
+			{
+				bf_read data( uncompressedBuffer, uncompressedSize );
+				table->ParseUpdate( data, msg->m_nNumEntries );
+			}
+			else
+			{
+				Warning( "Malformed message in CBaseClientState::ProcessCreateStringTable\n" );
+			}
 
-		bf_read data( uncompressedBuffer, uncompressedSize );
-		table->ParseUpdate( data, msg->m_nNumEntries );
-
-		delete[] uncompressedBuffer;
-		delete[] compressedBuffer;
+			delete[] uncompressedBuffer;
+			delete[] compressedBuffer;
+		}
 	}
 	else
 	{

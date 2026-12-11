@@ -510,7 +510,7 @@ void CTongue::OnTouch( CBaseEntity *other )
 
 
 //--------------------------------------------------------------------------------------------------------
-void CTongue::OnTongueShot( CTerrorPlayer *shooter, float damage, const Vector &pos, const Vector &bulletDir )
+void CTongue::OnTongueShot( CTerrorPlayer *shooter, float damage, unsigned int nDamageType, const Vector &pos, const Vector &bulletDir )
 {
 	CTerrorPlayer *owner = GetOwner();
 	if ( !owner || !owner->GetTongueVictim() )
@@ -557,6 +557,7 @@ void CTongue::OnTongueShot( CTerrorPlayer *shooter, float damage, const Vector &
 				event->SetInt("victim", owner->GetTongueVictim()->GetUserID() );
 				event->SetInt("smoker", owner->GetUserID() );
 				event->SetInt("release_type", TOUNGE_RELEASE_TONGUE_HURT );
+				event->SetInt("damage_type", nDamageType );
 
 				gameeventmanager->FireEvent( event );
 				//ConColorMsg( Color( 255, 255, 0, 255 ), "%0.1f: tongue_pull_stopped (shot tongue)\n", gpGlobals->curtime );

@@ -70,6 +70,8 @@ public:
 	void Activate();
 	void PaintBackground( void );
 	void OnCommand(const char *command);
+	virtual void OnKeyCodeTyped( vgui::KeyCode code );
+	virtual void OnKeyCodePressed( vgui::KeyCode code );
 	KeyValues* GetAddonInfo( const char *pcAddonName );
 	virtual void OnMessage(const KeyValues *params, vgui::VPANEL ifromPanel);
 	virtual void OnEvent( KeyValues *pEvent );
@@ -92,7 +94,8 @@ protected:
 	void GetAddonImage( const char *pcAddonDir, const char *pcImageFilename, char *pcImagePath, int nImagePathSize, bool bIsVPK );
 
 private:
-	void UpdateFooter( void );
+	void UpdateFooter( bool bShowWorkshop = false );
+	void RefreshAddonsOnClose( void );
 	void ClearEnabledStates( void );
 	void SaveEnabledStates( void );
 	void RestoreEnabledStates( void );

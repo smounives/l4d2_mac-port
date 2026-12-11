@@ -99,7 +99,7 @@ protected:
 
 private:
 	void			UpdateHelp();
-	void			DrawButtonAndText( int iAlignment, int x, int y, const char *pButton, const wchar_t *pwText );
+	void			DrawButtonAndText( int iAlignment, int x, int y, const char *pButton, const wchar_t *pwText, int nButtonIndex = 0 );
 	void			SetHelpTextEnabled( bool bEnabled );
 
 	wchar_t			m_AButtonText[FOOTERPANEL_TEXTLEN];
@@ -121,6 +121,9 @@ private:
 	bool			m_bInitialized;
 
 	float			m_fFadeHelpTextStart;
+
+	int				m_SCButtonOrigins[6];
+	int				m_SCButtonTextureIds[6];
 };
 
 //

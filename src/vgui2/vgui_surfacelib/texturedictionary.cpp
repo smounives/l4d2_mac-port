@@ -566,6 +566,13 @@ CRC32_t CMatSystemTexture::GetCRC() const
 
 void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 {
+	// Retain the new material before releasing the old one so rebinding an
+	// unretained IMaterial* with refcount == 1 does not destroy it mid-swap.
+	if ( pMaterial )
+	{
+		pMaterial->IncrementReferenceCount();
+	}
+
 	// Decrement references to old texture
 	CleanUpMaterial();
 
@@ -578,9 +585,6 @@ void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 		m_s1 = m_t1 = 1.0f;
 		return;
 	}
-
-	// Increment its reference count
-	m_pMaterial->IncrementReferenceCount();
 
 	// Compute texture size
 	m_iWide = m_pMaterial->GetMappingWidth();
@@ -633,6 +637,12 @@ void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 //-----------------------------------------------------------------------------
 void CMatSystemTexture::ReferenceOtherProcedural( CMatSystemTexture *pTexture, IMaterial *pMaterial )
 {
+	// Retain the new material before releasing the old one in case it matches m_pMaterial.
+	if ( pMaterial )
+	{
+		pMaterial->IncrementReferenceCount();
+	}
+
 	// Decrement references to old texture
 	CleanUpMaterial();
 
@@ -658,9 +668,6 @@ void CMatSystemTexture::ReferenceOtherProcedural( CMatSystemTexture *pTexture, I
 	m_t1 = pTexture->m_t1;
 
 	Assert( (pMaterial->GetMappingWidth() == m_iWide) && (pMaterial->GetMappingHeight() == m_iTall) );
-
-	// Increment its reference count
-	m_pMaterial->IncrementReferenceCount();
 
 	bool bFound;
 	IMaterialVar *tv = m_pMaterial->FindVar( "$baseTexture", &bFound );

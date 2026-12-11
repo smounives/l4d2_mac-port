@@ -13,8 +13,11 @@
 #if defined( _WIN32 ) && !defined( _X360 )
 	#include "winlite.h"
 #elif defined(POSIX)
-	#ifdef OSX
+	#if defined(OSX) && !defined(USE_SDL)
 		#include <Carbon/Carbon.h>
+	#endif
+	#if defined(OSX)
+		extern "C" void MacVideo_PumpPresent( void );
 	#endif
 	typedef void *HDC;
 #endif
@@ -44,7 +47,11 @@
 #include "materialsystem/materialsystem_config.h"
 #include "materialsystem/itexture.h"
 #include "materialsystem/imaterialsystemhardwareconfig.h"
+#ifdef OSX
+#include <jpeglib.h>
+#else
 #include "jpeglib/jpeglib.h"
+#endif
 #include "vgui/isurface.h"
 #include "vgui_controls/controls.h"
 #include "gl_shader.h"
@@ -846,7 +853,15 @@ void CVideoMode_Common::DrawStartupGraphic()
 		DrawScreenSpaceRectangle( pMaterial, 0, 0, w, h, 0, 0, tw-1, th-1, tw, th, NULL,1,1,depth );
 		DrawScreenSpaceRectangle( pLoadingMaterial, w-lw, h-lh, lw, lh, 0, 0, lw-1, lh-1, lw, lh, NULL,1,1,depth );
 
+#if defined( OSX )
+		pRenderContext->Flush( false );
 		g_pMaterialSystem->SwapBuffers();
+		MacVideo_PumpPresent();
+		g_pMaterialSystem->SwapBuffers();
+		MacVideo_PumpPresent();
+#else
+		g_pMaterialSystem->SwapBuffers();
+#endif
 	}
 
 #ifdef DX_TO_GL_ABSTRACTION
@@ -907,7 +922,7 @@ void CVideoMode_Common::InvalidateWindow()
     {
 #if defined( WIN32 ) && !defined( USE_SDL )
         InvalidateRect( (HWND)game->GetMainWindow(), NULL, FALSE );
-#elif OSX
+#elif defined( OSX ) && !defined( USE_SDL )
 		int x,y,w,t;
 		game->GetWindowRect( &x,&y,&w,&t );
 		Rect bounds = { 0,0,w,t }; // inval is in local co-ords
@@ -997,8 +1012,10 @@ void CVideoMode_Common::DrawNullBackground( void *hHDC, int w, int h )
 #ifndef _WIN32
 
 typedef unsigned char BYTE;
-typedef signed long LONG;
-typedef unsigned long ULONG;
+#if !defined( DX_TO_GL_ABSTRACTION )
+typedef int32 LONG;
+#endif
+typedef uint32 ULONG;
 
 typedef char * LPSTR;
 
@@ -1313,7 +1330,7 @@ void CVideoMode_Common::AdjustWindow( int nWidth, int nHeight, int nBPP, bool bW
 
 
 #if defined( WIN32 ) && !defined( USE_SDL )
-#elif defined( OSX )
+#elif defined( OSX ) && !defined( USE_SDL )
 
 	g_pLauncherMgr->SizeWindow( WindowRect.right - WindowRect.left, WindowRect.bottom - WindowRect.top );
 
@@ -1327,7 +1344,7 @@ void CVideoMode_Common::AdjustWindow( int nWidth, int nHeight, int nBPP, bool bW
 
 	g_pLauncherMgr->SizeWindow( WindowRect.right - WindowRect.left, WindowRect.bottom - WindowRect.top );
 
-#ifdef LINUX
+#if defined( LINUX ) || defined( USE_SDL )
 	if( bWindowed )
 	{
 		SDL_Window* win = (SDL_Window*)g_pLauncherMgr->GetWindowRef();
@@ -1465,7 +1482,7 @@ void CVideoMode_Common::CenterEngineWindow( void *hWndCenter, int width, int hei
 
     SetWindowPos ( (HWND)hWndCenter, NULL, CenterX, CenterY, 0, 0,
                   SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW | SWP_DRAWFRAME);
-#elif defined(OSX)
+#elif defined(OSX) && !defined(USE_SDL)
 	CGDisplayCount maxDisplays = 1;
 	CGDirectDisplayID activeDspys[1];
 	CGDisplayErr error;
@@ -2450,10 +2467,10 @@ void CVideoMode_MaterialSystem::RestoreVideo( void )
 
 #if defined( WIN32 ) && !defined( USE_SDL )
     ShowWindow( (HWND)game->GetMainWindow(), SW_SHOWNORMAL );
-#elif OSX
+#elif defined( OSX ) && !defined( USE_SDL )
     ShowWindow( (WindowRef)game->GetMainWindow() );
     CollapseWindow( (WindowRef)game->GetMainWindow(), false );
-#elif LINUX
+#elif defined( LINUX ) || defined( USE_SDL )
 // 	XMapWindow( g_pLauncherMgr->GetDisplay(), (Window)game->GetMainWindow() );
 // !!! FIXME: Mapping isn't really what we want here.
 #elif _WIN32
@@ -2479,7 +2496,7 @@ void CVideoMode_MaterialSystem::ReleaseFullScreen( void )
     // Hide the main window
     ChangeDisplaySettings( NULL, 0 );
     ShowWindow( (HWND)game->GetMainWindow(), SW_MINIMIZE );
-#elif OSX
+#elif defined( OSX ) && !defined( USE_SDL )
     CollapseWindow( (WindowRef)game->GetMainWindow(), true );
 
 	if (!CommandLine()->FindParm("-keepmousehooked"))
@@ -2487,7 +2504,7 @@ void CVideoMode_MaterialSystem::ReleaseFullScreen( void )
 		 //CGAssociateMouseAndMouseCursorPosition (TRUE);
 	}
 	CGDisplayShowCursor (kCGDirectMainDisplay);
-#elif LINUX
+#elif defined( LINUX ) || defined( USE_SDL )
 //	XUnmapWindow( g_pLauncherMgr->GetDisplay(), (Window)game->GetMainWindow() );
 // !!! FIXME: Unmapping isn't really what we want here.
 #elif _WIN32

@@ -11,7 +11,11 @@
 	#include "shlwapi.h" // registry stuff
 	#include <direct.h>
 #elif defined ( OSX )
-	#include <Carbon/Carbon.h>
+	#include <CoreFoundation/CoreFoundation.h>
+	#include <sys/types.h>
+	#include <sys/stat.h>
+	#include <fcntl.h>
+	#include <unistd.h>
 #elif defined ( LINUX )
 	#define O_EXLOCK 0
 	#include <sys/types.h>
@@ -327,6 +331,23 @@ void UTIL_ComputeBaseDir()
 				g_szBasedir[j-1] = 0;
 			}
 		}
+#ifdef OSX
+		// If launched from <GameRoot>/<AppName>.app/Contents/MacOS/hl2_osx, resolve basedir to <GameRoot>.
+		{
+			size_t len = strlen( g_szBasedir );
+			const char *kSuffix = "/Contents/MacOS";
+			size_t sLen = strlen( kSuffix );
+			if ( len > sLen && Q_stricmp( g_szBasedir + len - sLen, kSuffix ) == 0 )
+			{
+				g_szBasedir[len - sLen] = 0;
+				char *lastSlash = strrchr( g_szBasedir, '/' );
+				if ( lastSlash && len - sLen > 4 && Q_stricmp( g_szBasedir + (len - sLen) - 4, ".app" ) == 0 )
+				{
+					*lastSlash = 0;
+				}
+			}
+		}
+#endif
 	}
 
 	if ( IsPC() )
@@ -983,8 +1004,6 @@ const char *CSourceAppSystemGroup::DetermineDefaultGame()
 // MessageBox for OSX
 //-----------------------------------------------------------------------------
 #if defined(OSX)
-#include "CoreFoundation/CoreFoundation.h"
-
 int MessageBox( HWND hWnd, const char *message, const char *header, unsigned uType )
 {
     //convert the strings from char* to CFStringRef
@@ -1079,7 +1098,7 @@ bool GrabSourceMutex()
 	if( !tmpdir || stat( tmpdir, &buf ) || !S_ISDIR ( buf.st_mode ) )
 		tmpdir = "/tmp";
 
-	V_snprintf( g_lockFilename, sizeof(g_lockFilename), "%s/source_engine_%lu.lock", tmpdir, gameCRC );
+	V_snprintf( g_lockFilename, sizeof(g_lockFilename), "%s/source_engine_%u.lock", tmpdir, (unsigned int)gameCRC );
 
 	g_lockfd = open( g_lockFilename, O_WRONLY | O_CREAT, 0666 );
 	if ( g_lockfd == -1 )
@@ -1105,7 +1124,7 @@ bool GrabSourceMutex()
 	/*
 	 * OSX
  	 */
-	V_snprintf( g_lockFilename, sizeof(g_lockFilename), "/tmp/source_engine_%lu.lock", gameCRC );
+	V_snprintf( g_lockFilename, sizeof(g_lockFilename), "/tmp/source_engine_%u.lock", (unsigned int)gameCRC );
 
 	g_lockfd = open( g_lockFilename, O_CREAT | O_WRONLY | O_EXLOCK | O_NONBLOCK | O_TRUNC, 0777 );
 	if (g_lockfd >= 0)
@@ -1658,7 +1677,7 @@ extern "C" DLL_EXPORT int LauncherMain( int argc, char **argv )
 
 		CSourceAppSystemGroup sourceSystems;
 		CSteamApplication steamApplication( &sourceSystems );
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 		extern int ValveCocoaMain( CAppSystemGroup *pApp );
 		int nRetval = ValveCocoaMain( &steamApplication ); 
 #else

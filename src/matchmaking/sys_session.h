@@ -47,7 +47,7 @@ public:
 
 protected:
 	void SendMessage( KeyValues *msg );
-	virtual void ReceiveMessage( KeyValues *msg );
+	virtual void ReceiveMessage( KeyValues *msg, bool bValidated, XUID xuidSender );
 	virtual void OnPlayerLeave( XUID xuid );
 	virtual bool IsServiceSession();
 
@@ -96,7 +96,7 @@ public:
 	STEAM_CALLBACK( CSysSessionBase, Steam_OnP2PSessionRequest, P2PSessionRequest_t, m_CallbackOnP2PSessionRequest );
 
 protected:
-	void UnpackAndReceiveMessage( const void *pvBuffer, int numBytes );
+	void UnpackAndReceiveMessage( const void *pvBuffer, int numBytes, bool bValidated, XUID xuidSender );
 
 protected:
 	CSteamLobbyObject m_lobby;
@@ -110,7 +110,7 @@ protected:
 	// Voice engine
 	virtual void Voice_ProcessTalkers( KeyValues *pMachine, bool bAdd );
 	virtual void Voice_CaptureAndTransmitLocalVoiceData();
-	virtual void Voice_Playback( KeyValues *msg );
+	virtual void Voice_Playback( KeyValues *msg, XUID xuidSender );
 	virtual void Voice_UpdateLocalHeadsetsStatus();
 	float m_Voice_flLastHeadsetStatusCheck;
 
@@ -149,13 +149,13 @@ public:
 	virtual void DebugPrint();
 
 protected:
-	virtual void ReceiveMessage( KeyValues *msg );
+	virtual void ReceiveMessage( KeyValues *msg, bool bValidated, XUID xuidSender );
 	virtual void OnPlayerLeave( XUID xuid );
 
 protected:
 	bool Process_RequestJoinData( XUID xuidClient, KeyValues *pSettings );
-	void Process_VoiceStatus( KeyValues *msg );
-	void Process_VoiceMutelist( KeyValues *msg );
+	void Process_VoiceStatus( KeyValues *msg, XUID xuidSender );
+	void Process_VoiceMutelist( KeyValues *msg, XUID xuidSender );
 
 	void UpdateStateInit();
 	
@@ -220,7 +220,7 @@ public:
 	virtual void DebugPrint();
 
 protected:
-	virtual void ReceiveMessage( KeyValues *msg );
+	virtual void ReceiveMessage( KeyValues *msg, bool bValidated, XUID xuidSender );
 	virtual void OnPlayerLeave( XUID xuid );
 
 protected:

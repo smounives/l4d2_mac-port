@@ -19,7 +19,7 @@
 #include "inputsystem/analogcode.h"
 #include "shareddefs.h"
 
-typedef unsigned long CRC32_t;
+typedef unsigned int CRC32_t;
 
 // TrackIR
 extern QAngle	g_angleCenter;
@@ -75,7 +75,10 @@ public:
 	virtual		void		ControllerCommands( void );
 	virtual		void		Joystick_Advanced( bool bSilent );
 	virtual		void		Joystick_SetSampleTime(float frametime);
+	virtual		void		SteamController_SetSampleTime( float frametime );
 	virtual		void		IN_SetSampleTime( float frametime );
+	virtual		void		SetLastUsedInput( int nInput ) { m_nLastUsedInput = nInput; }
+	virtual		int			GetLastUsedInput( void ) { return m_nLastUsedInput; }
 
 	virtual		void		AccumulateMouse( int nSlot );
 	virtual		void		ActivateMouse( void );
@@ -150,12 +153,15 @@ protected:
 	// Joystick  movement input helpers
 	void		ControllerMove ( int nSlot, float frametime, CUserCmd *cmd );
 	void		JoyStickMove ( float frametime, CUserCmd *cmd );
+	void		ApplySteamControllerCameraMove( int nSlot, QAngle &viewangles, CUserCmd *cmd, Vector2D vecCamera, float &flYawDelta );
+	float		ResponseCurveLook( int nSlot, int curve, float x, int axis, float otherAxis, float dist, float frametime );
 	float		ScaleAxisValue( const float axisValue, const float axisThreshold );
 
 	// Call this to get the cursor position. The call will be logged in the VCR file if there is one.
 	void		GetMousePos(int &x, int &y);
 	void		SetMousePos(int x, int y);
 	virtual void GetWindowCenter( int&x, int& y );
+	virtual void SteamControllerMove( int nSlot, float frametime, CUserCmd *cmd );
 	// Called once per frame to allow convar overrides to acceleration settings when mouse is active
 	void		CheckMouseAcclerationVars();
 
@@ -214,6 +220,7 @@ protected:
 	bool		m_fJoystickAdvancedInit;
 	// Used to support hotplugging by reinitializing the advanced joystick system when we toggle between some/none joysticks.
 	bool		m_fHadJoysticks;
+	int			m_nLastUsedInput;
 
 	// Accumulated mouse deltas
 
@@ -226,11 +233,14 @@ protected:
 			m_flPreviousMouseXPosition = 0;
 			m_flPreviousMouseYPosition = 0;
 			m_flRemainingJoystickSampleTime = 0;
+			m_flRemainingSteamControllerSampleTime = 0;
 			m_flKeyboardSampleTime = 0;
 
 			m_flSpinFrameTime = 0;
 			m_flSpinRate = 0;
 			m_flLastYawAngle = 0;
+			m_flResetFrameTime = 0;
+			m_flResetRate = 0;
 
 			// Is the 3rd person camera using the mouse?
 			m_fCameraInterceptingMouse = 0;
@@ -268,11 +278,14 @@ protected:
 		float		m_flPreviousMouseXPosition;
 		float		m_flPreviousMouseYPosition;
 		float		m_flRemainingJoystickSampleTime;
+		float		m_flRemainingSteamControllerSampleTime;
 		float		m_flKeyboardSampleTime;
 
 		float		m_flSpinFrameTime;
 		float		m_flSpinRate;
 		float		m_flLastYawAngle;
+		float		m_flResetFrameTime;
+		float		m_flResetRate;
 
 		// Joystick Axis data
 		joy_axis_t m_rgAxes[ MAX_JOYSTICK_AXES ];
@@ -346,6 +359,7 @@ extern kbutton_t in_forward;
 extern kbutton_t in_back;
 extern kbutton_t in_joyspeed;
 extern kbutton_t in_lookspin;
+extern kbutton_t in_resetcamera;
 
 extern class ConVar in_joystick;
 extern class ConVar joy_autosprint;
