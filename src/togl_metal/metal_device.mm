@@ -1104,7 +1104,9 @@ static bool BuildDrawState(
 	psoDesc.srcBlendAlpha = impl->rs[D3DRS_SRCBLENDALPHA];
 	psoDesc.dstBlendAlpha = impl->rs[D3DRS_DESTBLENDALPHA];
 	psoDesc.blendOpAlpha = impl->rs[D3DRS_BLENDOPALPHA];
-	psoDesc.alphaToCoverage = false;
+	psoDesc.alphaToCoverage = ( impl->rs[D3DRS_ADAPTIVETESS_Y] != 0 )
+		&& ( impl->rs[D3DRS_ALPHATESTENABLE] != 0 )
+		&& ( impl->rs[D3DRS_ALPHABLENDENABLE] == 0 );
 
 	psoDesc.zEnable = ( impl->rs[D3DRS_ZENABLE] != D3DZB_FALSE );
 	psoDesc.zWriteEnable = ( impl->rs[D3DRS_ZWRITEENABLE] != 0 );

@@ -1819,6 +1819,25 @@ void CShaderDeviceDx8::SetPresentParameters( void* hWnd, int nAdapter, const Sha
 				m_PresentParameters.BackBufferFormat, m_PresentParameters.Windowed, 
 				multiSampleType, &nQualityLevel );
 
+			if ( FAILED( hr ) )
+			{
+				static const int kFallbackSamples[] = { 8, 4, 2 };
+				for ( int i = 0; i < (int)( sizeof( kFallbackSamples ) / sizeof( kFallbackSamples[0] ) ); ++i )
+				{
+					if ( kFallbackSamples[i] >= info.m_nAASamples )
+						continue;
+					D3DMULTISAMPLE_TYPE fallbackType = ComputeMultisampleType( kFallbackSamples[i] );
+					hr = D3D()->CheckDeviceMultiSampleType( nAdapter, DX8_DEVTYPE,
+						m_PresentParameters.BackBufferFormat, m_PresentParameters.Windowed,
+						fallbackType, &nQualityLevel );
+					if ( !FAILED( hr ) )
+					{
+						multiSampleType = fallbackType;
+						break;
+					}
+				}
+			}
+
 			nQualityLevel = 0;
 		}
 

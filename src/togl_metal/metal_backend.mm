@@ -1319,7 +1319,8 @@ static id<MTLRenderPipelineState> GetOrCreatePSO( BackendDevice *dev, const Pipe
 	key.srcBlendAlpha = (uint8_t)d.srcBlendAlpha;
 	key.dstBlendAlpha = (uint8_t)d.dstBlendAlpha;
 	key.blendOpAlpha = (uint8_t)d.blendOpAlpha;
-	key.alphaToCoverage = d.alphaToCoverage ? 1 : 0;
+	const bool effectiveATOC = d.alphaToCoverage && ( passSamples > 1 ) && ( key.rtFormats[0] != 0 );
+	key.alphaToCoverage = effectiveATOC ? 1 : 0;
 	key.sampleCount = (uint8_t)passSamples;
 
 	auto it = dev->psoCache.find( key );
@@ -1331,7 +1332,7 @@ static id<MTLRenderPipelineState> GetOrCreatePSO( BackendDevice *dev, const Pipe
 		MTLRenderPipelineDescriptor *desc = [[[MTLRenderPipelineDescriptor alloc] init] autorelease];
 		desc.vertexFunction = d.vs->function;
 		desc.fragmentFunction = d.ps->function;
-		desc.alphaToCoverageEnabled = d.alphaToCoverage ? YES : NO;
+		desc.alphaToCoverageEnabled = effectiveATOC ? YES : NO;
 		desc.rasterSampleCount = passSamples;
 
 		MTLVertexDescriptor *vdesc = [MTLVertexDescriptor vertexDescriptor];
@@ -1596,6 +1597,13 @@ static bool BindCommonDrawState(
 
 	id<MTLBuffer> psBuf = AllocUpload( dev, sizeof( BackendPSUniforms ), psOff );
 	std::memcpy( (uint8_t *)psBuf.contents + psOff, &psU, sizeof( BackendPSUniforms ) );
+	const bool effectiveATOC = psoDesc.alphaToCoverage
+		&& psoDesc.rt[0] && psoDesc.rt[0]->mtlTex
+		&& ( psoDesc.rt[0]->sampleCount > 1 );
+	if ( effectiveATOC )
+	{
+		reinterpret_cast<BackendPSUniforms *>( (uint8_t *)psBuf.contents + psOff )->alphaTestEnable = 0u;
+	}
 	[enc setFragmentBuffer:psBuf offset:psOff atIndex:8];
 
 	[enc setVertexBuffer:dev->dummyZeroVB offset:0 atIndex:4];
