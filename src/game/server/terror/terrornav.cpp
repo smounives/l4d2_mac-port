@@ -102,7 +102,11 @@ uint32 TerrorNavArea::s_nCurrVisTestCounter = 0;
 
 int AreaSortFunc(const TerrorNavArea::AreaBindInfo *pLeft, const TerrorNavArea::AreaBindInfo *pRight)
 {
-	return ( pLeft->GetArea() - pRight->GetArea() );
+	if ( pLeft->GetArea() < pRight->GetArea() )
+		return -1;
+	if ( pLeft->GetArea() > pRight->GetArea() )
+		return 1;
+	return 0;
 }
 
 struct TerrorNavVisPair_t

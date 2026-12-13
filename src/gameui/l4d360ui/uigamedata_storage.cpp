@@ -108,7 +108,7 @@ CON_COMMAND_F( ui_pump_dlc_mount_corrupt, "", FCVAR_DEVELOPMENTONLY )
 		if ( wchar_t *wszExplanation = g_pVGuiLocalize->Find( "#L4D360UI_MsgBx_DlcCorruptTxt" ) )
 		{
 			int wlen = Q_wcslen( wszDlcInfo );
-			Q_wcsncpy( wszDlcInfo + wlen, wszExplanation, sizeof( wszDlcInfo ) - 2 * wlen );
+			Q_wcsncpy( wszDlcInfo + wlen, wszExplanation, sizeof( wszDlcInfo ) - sizeof( wchar_t ) * wlen );
 		}
 
 		// We've got a corrupt DLC, put it up on the spinner
@@ -148,7 +148,7 @@ CON_COMMAND_F( ui_pump_dlc_mount_content, "", FCVAR_DEVELOPMENTONLY )
 		if ( wchar_t *wszExplanation = g_pVGuiLocalize->Find( "#L4D360UI_MsgBx_DlcMountedTxt" ) )
 		{
 			int wlen = Q_wcslen( wszDlcInfo );
-			Q_wcsncpy( wszDlcInfo + wlen, wszExplanation, sizeof( wszDlcInfo ) - 2 * wlen );
+			Q_wcsncpy( wszDlcInfo + wlen, wszExplanation, sizeof( wszDlcInfo ) - sizeof( wchar_t ) * wlen );
 		}
 
 		// We've got a corrupt DLC, put it up on the spinner

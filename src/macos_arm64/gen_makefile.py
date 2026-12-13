@@ -763,7 +763,7 @@ def emit_makefile(resolved: List[ResolvedTarget], out_path: Path) -> None:
     emit("SDKROOT := $(shell xcrun --show-sdk-path)")
     emit("")
     emit("ARCH_FLAGS := -arch arm64 -mmacosx-version-min=14.0 -isysroot $(SDKROOT)")
-    emit("OPT_FLAGS := -O2 -g -fPIC -fvisibility=hidden")
+    emit("OPT_FLAGS := -O2 -fno-strict-aliasing -g -fPIC -fvisibility=hidden")
     emit("DEP_FLAGS := -MMD -MP")
     emit(
         "COMMON_DEFINES := -DPOSIX -D_POSIX -DOSX -D_OSX -DPLATFORM_OSX "

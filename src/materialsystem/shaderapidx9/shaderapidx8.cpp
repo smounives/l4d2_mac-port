@@ -11527,8 +11527,10 @@ bool CShaderAPIDx8::SetSkinningMatrices( const MeshInstanceData_t &instance )
 	{
 		for ( int k = 0; k < instance.m_nBoneCount; ++k )
 		{
-			const int nDestBone = instance.m_pBoneRemap[k].m_nActualBoneIndex;
-			const int nSrcBone = instance.m_pBoneRemap[k].m_nSrcBoneIndex;
+			MeshBoneRemap_t remap;
+			memcpy( &remap, (const char *)instance.m_pBoneRemap + k * sizeof( MeshBoneRemap_t ), sizeof( MeshBoneRemap_t ) );
+			const int nDestBone = remap.m_nActualBoneIndex;
+			const int nSrcBone = remap.m_nSrcBoneIndex;
 			uint nIndex = VERTEX_SHADER_BONE_TRANSFORM( nDestBone );
 			SetVertexShaderConstantInternal( nIndex, instance.m_pPoseToWorld[ nSrcBone ].Base(), 3, true );
 			nMaxVertexConstantIndex = MAX( nMaxVertexConstantIndex, nIndex + 3 );

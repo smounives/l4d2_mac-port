@@ -556,16 +556,16 @@ void CRConClient::RunFrame()
 	}
 
 	// find out how much we have to read
-	unsigned long readLen = 0;
+	int readLen = 0;
 	ioctlsocket( hSocket, FIONREAD, &readLen );
-	if ( readLen <= sizeof(int) ) 
+	if ( readLen <= (int)sizeof(int) ) 
 		return;
 
 	// we have a command to process
 	// Read data into a utlbuffer
 	m_RecvBuffer.EnsureCapacity( m_RecvBuffer.TellPut() + readLen + 1 );
 	char *recvbuffer = (char *)stackalloc( MIN( 1024, readLen + 1 ) );
-	unsigned int len = 0;
+	int len = 0;
 	while ( len < readLen )
 	{
 		int recvLen = recv( hSocket, recvbuffer , MIN( 1024, readLen - len ) , 0 );

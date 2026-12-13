@@ -3870,7 +3870,7 @@ void MessageWriteEHandle( CBaseEntity *pEntity )
 	if (!g_pMsgBuffer)
 		Error( "WriteEHandle called with no active message\n" );
 
-	long iEncodedEHandle;
+	int32 iEncodedEHandle;
 	
 	if( pEntity )
 	{

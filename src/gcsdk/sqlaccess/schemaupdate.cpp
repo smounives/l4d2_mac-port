@@ -58,10 +58,13 @@ void EmitAndAppend( CFmtStr1024 & sTarget, const char *pchGroupName, int iLevel,
 	va_list args;
 	va_start( args, pchMessage );
 
+	va_list args2;
+	va_copy( args2, args );
 	if( sTarget.Length() < 1024 )
 		sTarget.AppendFormatV( pchMessage, args );
 
-	EmitInfoV( pchGroupName, iLevel, iLevelLog, pchMessage, args );
+	EmitInfoV( pchGroupName, iLevel, iLevelLog, pchMessage, args2 );
+	va_end( args2 );
 
 	va_end( args );
 }

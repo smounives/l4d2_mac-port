@@ -89,7 +89,7 @@ const wchar_t *QuickJoinPanelItem::GetName() const
 
 void QuickJoinPanelItem::SetName( wchar_t *name )
 {
-	Q_wcsncpy( m_name, name, ARRAYSIZE( m_name ) );
+	Q_wcsncpy( m_name, name, sizeof( m_name ) );
 }
 
 bool QuickJoinPanelItem::GetText(char* outText, int buffLen)

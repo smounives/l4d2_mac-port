@@ -22,8 +22,8 @@ class KeyValues;
 namespace vgui
 {
 
-typedef unsigned long HScheme;
-typedef unsigned long HTexture;
+typedef unsigned int HScheme;
+typedef unsigned int HTexture;
 
 class IBorder;
 class IImage;

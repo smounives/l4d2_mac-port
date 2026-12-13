@@ -414,7 +414,7 @@ int CStack_Squirrel_VM_Segment_Marker::StitchVMSegment( void **pTraceArray, int 
 // 
 //-----------------------------------------------------------------------------
 
-CSquirrelVM::CSquirrelVM( HSQUIRRELVM hVM /*= NULL */ ) :	m_hVM( hVM ), m_hDbg( NULL ), m_PtrMap( DefLessFunc(void *) ), m_iUniqueIdSerialNumber( 0 )
+CSquirrelVM::CSquirrelVM( HSQUIRRELVM hVM /*= NULL */ ) :	m_hVM( hVM ), m_hDbg( NULL ), m_TypeMap( DefLessFunc(ScriptClassDesc_t *) ), m_PtrMap( DefLessFunc(void *) ), m_iUniqueIdSerialNumber( 0 )
 #ifndef VSQUIRREL_TEST
 	, developer( "developer", true )	// Squirrel can be started in contexts where the 'developer' ConVar doesn't exist (resourcecompiler.exe via modelprocessing.dll, for example)
 #else
@@ -484,7 +484,7 @@ bool CSquirrelVM::Init()
 
 	{
 		MEM_ALLOC_CREDIT_OVERRIDE_ROOT( "CSquirrelVM::m_TypeMap" );
-		m_TypeMap.Init( 256 );
+		m_TypeMap.RemoveAll();
 	}
 
 	RegisterVector( m_hVM );
@@ -938,7 +938,7 @@ bool CSquirrelVM::RegisterClass( ScriptClassDesc_t *pClassDesc )
 {
 	MEM_ALLOC_CREDIT_OVERRIDE_ROOT_SPRINTF( "CSquirrelVM::RegisterClass %s", pClassDesc->m_pszClassname );
 	COMPILE_TIME_ASSERT( sizeof(pClassDesc) == sizeof(uintp) );
-	if ( m_TypeMap.Find( (uintp)pClassDesc ) != m_TypeMap.InvalidHandle() )
+	if ( m_TypeMap.Find( pClassDesc ) != m_TypeMap.InvalidIndex() )
 	{
 		return true;
 	}
@@ -995,14 +995,16 @@ bool CSquirrelVM::RegisterClass( ScriptClassDesc_t *pClassDesc )
 	sq_settop(m_hVM, top);
 	{
 		MEM_ALLOC_CREDIT_OVERRIDE_ROOT( "CSquirrelVM::m_TypeMap" );
-		m_TypeMap.Insert( (uintp)pClassDesc, newClass._unVal.pClass );
+		m_TypeMap.Insert( pClassDesc, newClass._unVal.pClass );
 	}
 	return true;
 }
 
 bool CSquirrelVM::CreateNativeInstance( ScriptClassDesc_t *pDesc, SQUserPointer ud,SQRELEASEHOOK hook )
 {
-	sq_pushobject( m_hVM, SQObjectPtr(m_TypeMap[m_TypeMap.Find((uintp)pDesc)]) );
+	unsigned short iType = m_TypeMap.Find( pDesc );
+	Assert( iType != m_TypeMap.InvalidIndex() );
+	sq_pushobject( m_hVM, SQObjectPtr( m_TypeMap.Element( iType ) ) );
 	if(SQ_FAILED(sq_createinstance(m_hVM,-1))) 
 	{
 		sq_pop( m_hVM, 1 );

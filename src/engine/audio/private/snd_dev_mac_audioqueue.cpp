@@ -62,8 +62,8 @@ public:
 	int			DeviceDmaSpeed( void )		{ return SOUND_DMA_SPEED; }
 	int			DeviceSampleCount( void )	{ return m_deviceSampleCount; }
 
-	void BufferCompleted() { m_buffersCompleted++; }
-	void SetRunning( bool bState ) { m_bRunning = bState; }
+	void BufferCompleted() { __atomic_fetch_add( &m_buffersCompleted, 1, __ATOMIC_RELEASE ); }
+	void SetRunning( bool bState ) { __atomic_store_n( &m_bRunning, bState, __ATOMIC_RELEASE ); }
 	
 private:
 	void	OpenWaveOut( void );
@@ -180,7 +180,7 @@ void AudioQueueIsRunningCallback( void* inClientData, AudioQueueRef inAQ, AudioQ
     CAudioDeviceAudioQueue* audioqueue = (CAudioDeviceAudioQueue*)inClientData;
 	
 	UInt32 running = 0;
-	UInt32 size;
+	UInt32 size = sizeof(running);
 	OSStatus err = AudioQueueGetProperty(inAQ, kAudioQueueProperty_IsRunning, &running, &size);
 	audioqueue->SetRunning( running != 0 );
 	//DevWarning( "AudioQueueStart %d\n", running );
@@ -328,7 +328,7 @@ void CAudioDeviceAudioQueue::PaintEnd( void )
 	// submit a few new sound blocks
 	//
 	// 44K sound support
-	while (((m_buffersSent - m_buffersCompleted) >> SAMPLE_16BIT_SHIFT) < cblocks)
+	while (((m_buffersSent - __atomic_load_n( &m_buffersCompleted, __ATOMIC_ACQUIRE )) >> SAMPLE_16BIT_SHIFT) < cblocks)
 	{	
 		int iBuf = m_buffersSent&BUFF_MASK; 
 		
@@ -346,10 +346,10 @@ void CAudioDeviceAudioQueue::PaintEnd( void )
 	}
 
 	
-	if ( !m_bRunning )
+	if ( !__atomic_load_n( &m_bRunning, __ATOMIC_ACQUIRE ) )
 	{
 		DevMsg( "Restarting sound playback\n" );
-		m_bRunning = true;
+		__atomic_store_n( &m_bRunning, true, __ATOMIC_RELEASE );
 		AudioQueueStart( m_Queue, NULL);
 	}
 
@@ -375,7 +375,7 @@ void CAudioDeviceAudioQueue::Pause( void )
 	m_pauseCount++;
 	if (m_pauseCount == 1)
 	{
-		m_bRunning = false;
+		__atomic_store_n( &m_bRunning, false, __ATOMIC_RELEASE );
 		AudioQueueStop(m_Queue, true);
 	}
 }
@@ -390,7 +390,7 @@ void CAudioDeviceAudioQueue::UnPause( void )
 	
 	if ( m_pauseCount == 0 )
 	{ 
-		m_bRunning = true;
+		__atomic_store_n( &m_bRunning, true, __ATOMIC_RELEASE );
 		AudioQueueStart( m_Queue, NULL);
 	}
 }

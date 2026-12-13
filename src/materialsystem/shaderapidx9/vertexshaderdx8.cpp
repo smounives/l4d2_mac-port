@@ -436,7 +436,7 @@ static HardwareShader_t CreateD3DPixelShader( DWORD *pByteCode, unsigned int nCe
 
 	HardwareShader_t shader;
 	#if defined( DX_TO_GL_ABSTRACTION ) 
-		#if defined( OSX ) 
+		#if defined( OSX ) && !defined( TOGL_METAL ) && !defined( __aarch64__ )
 			HRESULT hr = Dx9Device()->CreatePixelShader( pByteCode, ( IDirect3DPixelShader ** )&shader, pShaderName, debugLabel );
 		#else
 			HRESULT hr = Dx9Device()->CreatePixelShader( pByteCode, ( IDirect3DPixelShader ** )&shader, pShaderName, debugLabel, &nCentroidMask );

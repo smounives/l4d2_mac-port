@@ -3010,7 +3010,7 @@ void CParticleSystemMgr::DetachKillList( CParticleCollection *pParticles )
 			if ( g_pKillBuffers[i] == pParticles->m_pParticleKillList )
 			{
 				pParticles->m_pParticleKillList = NULL;
-				g_nKillBufferInUse[i] = 0;					// no need to interlock
+				__atomic_store_n( &g_nKillBufferInUse[i], 0, __ATOMIC_RELEASE );
 				return;
 			}
 		}
@@ -3025,7 +3025,7 @@ void CParticleSystemMgr::AttachKillList( CParticleCollection *pParticles )
 	{
 		for(int i=0; i < NELEMS( g_nKillBufferInUse ); i++)
 		{
-			if ( ! g_nKillBufferInUse[i] )					// available?
+			if ( !__atomic_load_n( &g_nKillBufferInUse[i], __ATOMIC_ACQUIRE ) )					// available?
 			{
 				// try to take it!
 				if ( ThreadInterlockedAssignIf( &( g_nKillBufferInUse[i]), 1, 0 ) )

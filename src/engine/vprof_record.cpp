@@ -249,7 +249,7 @@ public:
 		}
 
 		// This allows us to write 2 bytes unless it's > 256 milliseconds (unlikely).
-		unsigned long nMicroseconds = pIn->m_CurFrameTime.GetMicroseconds() / 4; 
+		uint32 nMicroseconds = pIn->m_CurFrameTime.GetMicroseconds() / 4; 
 		if ( nMicroseconds >= 0xFFFF )
 		{
 			unsigned short token = 0xFFFF;
@@ -509,7 +509,7 @@ public:
 
 		if ( microsecondsToken == 0xFFFF )
 		{
-			unsigned long nMicroseconds;
+			uint32 nMicroseconds = 0;
 			if ( Read( &nMicroseconds ) != sizeof( nMicroseconds ) )
 				return false;
 

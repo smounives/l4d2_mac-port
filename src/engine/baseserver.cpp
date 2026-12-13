@@ -1220,13 +1220,13 @@ void CBaseServer::ReplyChallenge(netadr_t &adr, bf_read &inmsg )
 
 		// Validate the challenge if the challenge was passed as part of connect
 		// packet:
-		unsigned long nChallenge = 0;
+		uint32 nChallenge = 0;
 		char const *pszValidate = context + Q_strlen( "connect" );
 		if ( pszValidate[0] == '0' && pszValidate[1] == 'x' )
 		{
 			char chValidateChallenge[ 9 ] = {0};
 			Q_strncpy( chValidateChallenge, pszValidate + 2, sizeof( chValidateChallenge ) );
-			nChallenge = strtoul( chValidateChallenge, NULL, 16 );
+			nChallenge = (uint32)strtoul( chValidateChallenge, NULL, 16 );
 		}
 
 		if ( IsExclusiveToLobbyConnections() && !GetReservationCookie() )
@@ -1236,7 +1236,7 @@ void CBaseServer::ReplyChallenge(netadr_t &adr, bf_read &inmsg )
 
 			// For untrusted clients: we need to tell them to retry with
 			// a valid challenge
-			if ( nChallenge != ( unsigned long ) challengeNr )
+			if ( nChallenge != (uint32)challengeNr )
 			{
 				msg.WriteString( "connect-retry" );
 			}

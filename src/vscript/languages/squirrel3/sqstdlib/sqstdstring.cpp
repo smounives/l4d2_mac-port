@@ -64,7 +64,7 @@ static SQInteger validate_format(HSQUIRRELVM v, SQChar *fmt, const SQChar *src, 
 			width += scatoi(swidth);
 		}
 	}
-	if (n-start > MAX_FORMAT_LEN )
+	if (n-start > MAX_FORMAT_LEN - 5 )
 		return sq_throwerror(v,_SC("format too long"));
 	memcpy(&fmt[1],&src[start],((n-start)+1)*sizeof(SQChar));
 	fmt[(n-start)+2] = '\0';

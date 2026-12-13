@@ -2283,6 +2283,7 @@ int CWorkerThread::WaitForReply( unsigned timeout, WaitFunc_t pfnWait )
 
 	} while ( bInDebugger && ( timeout == TT_INFINITE && result == WAIT_TIMEOUT ) );
 
+#ifdef WIN32
 	if ( result != WAIT_OBJECT_0 + 1 )
 	{
 		if (result == WAIT_TIMEOUT)
@@ -2299,6 +2300,18 @@ int CWorkerThread::WaitForReply( unsigned timeout, WaitFunc_t pfnWait )
 			m_ReturnVal = WTCR_THREAD_GONE;
 		}
 	}
+#else
+	if ( result != WAIT_OBJECT_0 )
+	{
+		if (result == WAIT_TIMEOUT)
+			m_ReturnVal = WTCR_TIMEOUT;
+		else
+		{
+			m_EventSend.Reset();
+			m_ReturnVal = WTCR_THREAD_GONE;
+		}
+	}
+#endif
 
 	return m_ReturnVal;
 }

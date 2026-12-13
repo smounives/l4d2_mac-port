@@ -205,7 +205,7 @@ public:
 		return false;
 	}
 
-	unsigned int GetLoadingVPANEL( void )
+	vgui::VPANEL GetLoadingVPANEL( void )
 	{
 		if ( loadingDiscPanel )
 			return loadingDiscPanel->GetProgressBarVPanel();

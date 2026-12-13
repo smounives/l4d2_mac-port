@@ -34,7 +34,7 @@ public:
 
 	// TERROR: level loading progress, returns true if the screen needs updating
 	virtual bool		UpdateProgressBar( float progress, const char *statusText ) = 0;
-	virtual unsigned int	GetLoadingVPANEL( void ) = 0;
+	virtual vgui::VPANEL	GetLoadingVPANEL( void ) = 0;
 };
 
 extern ILoadingDisc *loadingdisc;

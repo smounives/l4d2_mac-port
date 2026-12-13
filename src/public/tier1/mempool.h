@@ -254,26 +254,29 @@ public:
 
 	bool Owns( void *p )
 	{
-		return ( p >= m_pBase && p < m_pLimit );
+		byte *pBase = __atomic_load_n( &m_pBase, __ATOMIC_ACQUIRE );
+		return ( pBase && p >= pBase && p < m_pLimit );
 	}
 
 	void *Alloc()
 	{
 		MEM_ALLOC_CREDIT_CLASS();
 #ifndef USE_MEM_DEBUG
-		if ( !m_pBase )
+		if ( !__atomic_load_n( &m_pBase, __ATOMIC_ACQUIRE ) )
 		{
 			LOCAL_THREAD_LOCK();
 			if ( !m_pBase )
 			{
-				byte *pMemory = m_pBase = (byte *)malloc( ITEM_COUNT * ITEM_SIZE );
-				m_pLimit = m_pBase + ( ITEM_COUNT * ITEM_SIZE );
+				byte *pBase = (byte *)malloc( ITEM_COUNT * ITEM_SIZE );
+				byte *pMemory = pBase;
+				m_pLimit = pBase + ( ITEM_COUNT * ITEM_SIZE );
 
 				for ( int i = 0; i < ITEM_COUNT; i++ )
 				{
 					m_freeList.Push( (TSLNodeBase_t *)pMemory );
 					pMemory += ITEM_SIZE;
 				}
+				__atomic_store_n( &m_pBase, pBase, __ATOMIC_RELEASE );
 			}
 		}
 
@@ -373,15 +376,15 @@ inline void CClassMemoryPool<T>::Clear()
 
 	for( CBlob *pCur=m_BlobHead.m_pNext; pCur != &m_BlobHead; pCur=pCur->m_pNext )
 	{
-		T *p = (T *)pCur->m_Data;
-		T *pLimit = (T *)(pCur->m_Data + pCur->m_NumBytes);
-		while ( p < pLimit )
+		char *pBase = (char *)AlignValue( pCur->m_Data, m_nAlignment );
+		char *pLimit = pBase + pCur->m_NumBytes;
+		for ( char *pBytes = pBase; pBytes < pLimit; pBytes += m_BlockSize )
 		{
+			T *p = (T *)pBytes;
 			if ( freeBlocks.Find( p ) == freeBlocks.InvalidIndex() )
 			{
 				Destruct( p );
 			}
-			p++;
 		}
 	}
 

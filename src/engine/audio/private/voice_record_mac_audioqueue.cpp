@@ -7,6 +7,7 @@
 //=============================================================================//
 // This module implements the voice record and compression functions 
 
+#include <atomic>
 #include <Carbon/Carbon.h>
 #include <AudioUnit/AudioUnit.h>
 #include <AudioToolbox/AudioToolbox.h>
@@ -51,7 +52,7 @@ public:
 	AudioConverterRef GetConverter() { return m_Converter; }
 	void RenderBuffer( const short *pszBuf, int nSamples );
 	bool BRecording() { return m_bRecordingAudio; }
-	void ClearThreadHandle() { m_hThread = NULL; m_bFirstInit = false; }
+	void ClearThreadHandle() { m_hThread.store( NULL, std::memory_order_release ); m_bFirstInit = false; }
 	
 	AudioBufferList m_MicInputBuffer;
 	AudioBufferList m_ConverterBuffer;
@@ -77,11 +78,11 @@ private:
 	int m_nSampleRate;
 	bool m_bRecordingAudio;
 	bool m_bFirstInit;
-	ThreadHandle_t m_hThread;
+	std::atomic<ThreadHandle_t> m_hThread;
 	AudioConverterRef m_Converter;
 	
-	CInterlockedUInt m_SampleBufferReadPos;
-	CInterlockedUInt m_SampleBufferWritePos;
+	std::atomic<int> m_SampleBufferReadPos;
+	std::atomic<int> m_SampleBufferWritePos;
 	
 	//UInt32 nPackets = 0;
 	//bool bHaveListData = false;
@@ -103,9 +104,9 @@ m_SampleBufferReadPos(0), m_SampleBufferWritePos(0), m_bRecordingAudio(false), m
 VoiceRecord_AudioQueue::~VoiceRecord_AudioQueue()
 {
 	ReleaseInterfaces();
-	if ( m_hThread )
-		ReleaseThreadHandle( m_hThread );
-	m_hThread = NULL;
+	ThreadHandle_t hThread = m_hThread.exchange( NULL, std::memory_order_acq_rel );
+	if ( hThread )
+		ReleaseThreadHandle( hThread );
 }
 
 
@@ -134,15 +135,16 @@ bool VoiceRecord_AudioQueue::RecordStart()
 		return false;
 	
 	if ( m_bFirstInit )
-		m_hThread = CreateSimpleThread( StartAudio, this );
+		m_hThread.store( CreateSimpleThread( StartAudio, this ), std::memory_order_release );
 	else 
 		AudioOutputUnitStart( m_AudioUnit );
 	
-	m_SampleBufferReadPos = m_SampleBufferWritePos = 0;
+	m_SampleBufferReadPos.store( 0, std::memory_order_release );
+	m_SampleBufferWritePos.store( 0, std::memory_order_release );
 	
 	m_bRecordingAudio = true;
 	//printf( "VoiceRecord_AudioQueue::RecordStart\n" );
-	return ( !m_bFirstInit || m_hThread != NULL );
+	return ( !m_bFirstInit || m_hThread.load( std::memory_order_acquire ) != NULL );
 }
 
 
@@ -155,12 +157,13 @@ void VoiceRecord_AudioQueue::RecordStop()
 		//printf( "AudioOutputUnitStop\n" );
 	}
 	
-	m_SampleBufferReadPos = m_SampleBufferWritePos = 0;
+	m_SampleBufferReadPos.store( 0, std::memory_order_release );
+	m_SampleBufferWritePos.store( 0, std::memory_order_release );
 	m_bRecordingAudio = false;
 
-	if ( m_hThread )
-		ReleaseThreadHandle( m_hThread );
-	m_hThread = NULL;
+	ThreadHandle_t hThread = m_hThread.exchange( NULL, std::memory_order_acq_rel );
+	if ( hThread )
+		ReleaseThreadHandle( hThread );
 }
 
 
@@ -245,9 +248,9 @@ static OSStatus recordingCallback(void *inRefCon, AudioUnitRenderActionFlags *io
 
 void VoiceRecord_AudioQueue::RenderBuffer( const short *pszBuf, int nSamples )
 {
-	int samplePos = m_SampleBufferWritePos;
+	int samplePos = m_SampleBufferWritePos.load( std::memory_order_relaxed );
 	int samplePosBefore = samplePos;
-	int readPos = m_SampleBufferReadPos;
+	int readPos = m_SampleBufferReadPos.load( std::memory_order_acquire );
 	bool bBeforeRead = false;
 	if ( samplePos <  readPos )
 		bBeforeRead = true;
@@ -259,14 +262,14 @@ void VoiceRecord_AudioQueue::RenderBuffer( const short *pszBuf, int nSamples )
 	{
 		nSamples -= ( nFirstCopy / sizeof(short) );
 		samplePos = 0;
-		memcpy( m_SampleBuffer, pszBuf + nFirstCopy, nSamples * sizeof(short) );
+		memcpy( m_SampleBuffer, (const char *)pszBuf + nFirstCopy, nSamples * sizeof(short) );
 		samplePos += nSamples * sizeof(short);
 	}
 	
-	m_SampleBufferWritePos = samplePos%m_SampleBufferSize;
+	m_SampleBufferWritePos.store( samplePos%m_SampleBufferSize, std::memory_order_release );
 	if ( (bBeforeRead && samplePos > readPos) )
 	{
-		m_SampleBufferReadPos = (readPos+m_SampleBufferSize/2)%m_SampleBufferSize; // if we crossed the read pointer then bump it forward
+		m_SampleBufferReadPos.compare_exchange_strong( readPos, (readPos+m_SampleBufferSize/2)%m_SampleBufferSize, std::memory_order_acq_rel ); // if we crossed the read pointer then bump it forward
 		//printf( "Crossed %d %d (%d)\n", (int)samplePosBefore, (int)samplePos, readPos );
 	}
 }
@@ -479,8 +482,8 @@ int VoiceRecord_AudioQueue::GetRecordedData(short *pOut, int nSamples )
 		return 0;
 	
 	int cbSamples = nSamples*2; // convert to bytes
-	int writePos = m_SampleBufferWritePos;
-	int readPos = m_SampleBufferReadPos;
+	int writePos = m_SampleBufferWritePos.load( std::memory_order_acquire );
+	int readPos = m_SampleBufferReadPos.load( std::memory_order_acquire );
 	
 	int nOutstandingSamples = ( writePos - readPos );
 	if ( readPos > writePos ) // writing has wrapped around
@@ -503,7 +506,7 @@ int VoiceRecord_AudioQueue::GetRecordedData(short *pOut, int nSamples )
 		memcpy( (char *)pOut + offset, m_SampleBuffer, cbSamples );
 	}
 	readPos+=cbSamples;
-	m_SampleBufferReadPos = readPos%m_SampleBufferSize;
+	m_SampleBufferReadPos.store( readPos%m_SampleBufferSize, std::memory_order_release );
 	//printf( "Returning %d samples, %d %d (%d)\n", cbSamples/2, (int)m_SampleBufferReadPos, (int)m_SampleBufferWritePos, m_SampleBufferSize );
 	return cbSamples/2;
 }

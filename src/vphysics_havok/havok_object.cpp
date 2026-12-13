@@ -364,10 +364,14 @@ public:
     const PhysicsCollisionRulesCache_t &GetCollisionRulesCache() override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         uint32_t gp = VCallU32(m_g, 89);
-        return *reinterpret_cast<const PhysicsCollisionRulesCache_t *>(M + gp);
+        static const PhysicsCollisionRulesCache_t s_empty{};
+        return gp ? *reinterpret_cast<const PhysicsCollisionRulesCache_t *>(M + gp) : s_empty;
     }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 class CHavokConstraint final : public IPhysicsConstraint {
@@ -409,8 +413,11 @@ public:
     }
     void OutputDebugInfo() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); VCallU32(m_g, 13); }
     IPhysics2Constraint *GetPhysics2Constraint() override { return nullptr; }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 class CHavokConstraintGroup final : public IPhysicsConstraintGroup {
@@ -436,8 +443,11 @@ public:
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         uint32_t a[2] = {UnwrapObject(pObj0), UnwrapObject(pObj1)}; VCallU32(m_g, 7, a, 2);
     }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 class CHavokSpring final : public IPhysicsSpring {
@@ -457,8 +467,11 @@ public:
     void SetSpringLength(float v) override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); uint32_t a[1] = {FloatBits(v)}; VCallU32(m_g, 5, a, 1); }
     IPhysicsObject *GetStartObject() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); return WrapObject(VCallU32(m_g, 6)); }
     IPhysicsObject *GetEndObject() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); return WrapObject(VCallU32(m_g, 7)); }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 class CHavokFluidController final : public IPhysicsFluidController {
@@ -478,8 +491,11 @@ public:
     float GetDensity() const override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); return VCallF32(m_g, 5); }
     void WakeAllSleepingObjects() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); VCallU32(m_g, 6); }
     int GetContents() const override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); return static_cast<int>(VCallU32(m_g, 7)); }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 class CHavokFrictionSnapshot final : public IPhysicsFrictionSnapshot {
@@ -505,8 +521,11 @@ public:
         uint32_t a[1] = {gs.addr}; VCallU32(m_g, 15, a, 1);
         memcpy(&data, M + gs.addr, sizeof(data));
     }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 class CHavokMotionController final : public IPhysicsMotionController {
@@ -541,8 +560,11 @@ public:
         uint32_t a[1] = {static_cast<uint32_t>(priority)};
         VCallU32(m_g, 9, a, 1);
     }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 class CHavokShadowController final : public IPhysicsShadowController {
@@ -587,14 +609,19 @@ public:
         if (pMaxSpeedOut) memcpy(pMaxSpeedOut, M + gs.addr, 4);
         if (pMaxAngularSpeedOut) memcpy(pMaxAngularSpeedOut, M + gs.addr + 4, 4);
     }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 class CHavokPlayerController final : public IPhysicsPlayerController {
 public:
     explicit CHavokPlayerController(uint32_t g) : m_g(g) {}
     uint32_t Guest() const { return m_g; }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
     void Update(const Vector &position, const Vector &velocity, float secondsToArrival, bool onground, IPhysicsObject *ground) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(24);
@@ -649,6 +676,7 @@ public:
     bool WasFrozen() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); return (VCallU32(m_g, 17) & 0xffu) != 0; }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
     bool m_objectDeleted = false;
 };
 
@@ -656,6 +684,8 @@ class CHavokVehicleController final : public IPhysicsVehicleController {
 public:
     explicit CHavokVehicleController(uint32_t g) : m_g(g) {}
     uint32_t Guest() const { return m_g; }
+    uint32_t OwnerEnv() const { return m_ownerEnv; }
+    void SetOwnerEnv(uint32_t env) { if (env) m_ownerEnv = env; }
     void Update(float dt, vehicle_controlparams_t &controls) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(vehicle_controlparams_t));
@@ -666,19 +696,25 @@ public:
     }
     const vehicle_operatingparams_t &GetOperatingParams() override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        return *reinterpret_cast<const vehicle_operatingparams_t *>(M + VCallU32(m_g, 3));
+        uint32_t gp = VCallU32(m_g, 3);
+        static const vehicle_operatingparams_t s_empty{};
+        return gp ? *reinterpret_cast<const vehicle_operatingparams_t *>(M + gp) : s_empty;
     }
     const vehicleparams_t &GetVehicleParams() override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        return *reinterpret_cast<const vehicleparams_t *>(M + VCallU32(m_g, 4));
+        uint32_t gp = VCallU32(m_g, 4);
+        static const vehicleparams_t s_empty{};
+        return gp ? *reinterpret_cast<const vehicleparams_t *>(M + gp) : s_empty;
     }
     vehicleparams_t &GetVehicleParamsForChange() override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        return *reinterpret_cast<vehicleparams_t *>(M + VCallU32(m_g, 5));
+        uint32_t gp = VCallU32(m_g, 5);
+        static vehicleparams_t s_empty{};
+        return gp ? *reinterpret_cast<vehicleparams_t *>(M + gp) : s_empty;
     }
     float UpdateBooster(float dt) override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); uint32_t a[1] = {FloatBits(dt)}; return VCallF32(m_g, 6, a, 1); }
     int GetWheelCount() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); return static_cast<int>(VCallU32(m_g, 7)); }
-    IPhysicsObject *GetWheel(int index) override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); uint32_t a[1] = {static_cast<uint32_t>(index)}; return WrapNewObject(VCallU32(m_g, 8, a, 1)); }
+    IPhysicsObject *GetWheel(int index) override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); uint32_t a[1] = {static_cast<uint32_t>(index)}; return WrapNewObject(VCallU32(m_g, 8, a, 1), m_ownerEnv); }
     bool GetWheelContactPoint(int index, Vector *pContactPoint, int *pSurfaceProps) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(16);
@@ -703,16 +739,21 @@ public:
     void VehicleDataReload() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); VCallU32(m_g, 17); }
 private:
     uint32_t m_g;
+    uint32_t m_ownerEnv = 0;
 };
 
 template <typename Wrapper, typename Iface>
 struct WrapperTable {
     std::unordered_map<uint32_t, Wrapper *> byGuest;
-    Iface *Wrap(uint32_t g) {
+    Iface *Wrap(uint32_t g, uint32_t ownerEnv = 0) {
         if (!g) return nullptr;
         auto it = byGuest.find(g);
-        if (it != byGuest.end()) return it->second;
+        if (it != byGuest.end()) {
+            it->second->SetOwnerEnv(ownerEnv);
+            return it->second;
+        }
         auto *w = new Wrapper(g);
+        w->SetOwnerEnv(ownerEnv);
         byGuest[g] = w;
         return w;
     }
@@ -724,6 +765,16 @@ struct WrapperTable {
         if (it != byGuest.end()) {
             delete it->second;
             byGuest.erase(it);
+        }
+    }
+    void DropByEnv(uint32_t env) {
+        for (auto it = byGuest.begin(); it != byGuest.end(); ) {
+            if (it->second->OwnerEnv() == env) {
+                delete it->second;
+                it = byGuest.erase(it);
+            } else {
+                ++it;
+            }
         }
     }
 };
@@ -741,51 +792,72 @@ static WrapperTable<CHavokVehicleController, IPhysicsVehicleController> g_vehTab
 
 } // namespace
 
-IPhysicsObject *WrapObject(uint32_t g) { return g_objTab.Wrap(g); }
-IPhysicsObject *WrapNewObject(uint32_t g) { return g_objTab.Wrap(g); }
+IPhysicsObject *WrapObject(uint32_t g, uint32_t ownerEnv) { return g_objTab.Wrap(g, ownerEnv); }
+IPhysicsObject *WrapNewObject(uint32_t g, uint32_t ownerEnv) { return g_objTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapObject(const IPhysicsObject *h) { return g_objTab.Unwrap(h); }
 void DropObjectWrapper(uint32_t g) {
     if (g) {
+        uint32_t ownerEnv = 0;
+        auto it = g_objTab.byGuest.find(g);
+        if (it != g_objTab.byGuest.end()) {
+            ownerEnv = it->second->OwnerEnv();
+        }
         for (auto &kv : g_plrTab.byGuest) {
-            kv.second->NotifyObjectDeleted(g);
+            if (!ownerEnv || !kv.second->OwnerEnv() || kv.second->OwnerEnv() == ownerEnv) {
+                kv.second->NotifyObjectDeleted(g);
+            }
         }
     }
     g_objTab.Drop(g);
 }
 
-IPhysicsConstraint *WrapConstraint(uint32_t g) { return g_cstTab.Wrap(g); }
+void PurgeEnvironmentWrappers(uint32_t guestEnv) {
+    if (!guestEnv) return;
+    g_plrTab.DropByEnv(guestEnv);
+    g_vehTab.DropByEnv(guestEnv);
+    g_shdTab.DropByEnv(guestEnv);
+    g_motTab.DropByEnv(guestEnv);
+    g_frcTab.DropByEnv(guestEnv);
+    g_fldTab.DropByEnv(guestEnv);
+    g_sprTab.DropByEnv(guestEnv);
+    g_grpTab.DropByEnv(guestEnv);
+    g_cstTab.DropByEnv(guestEnv);
+    g_objTab.DropByEnv(guestEnv);
+}
+
+IPhysicsConstraint *WrapConstraint(uint32_t g, uint32_t ownerEnv) { return g_cstTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapConstraint(const IPhysicsConstraint *h) { return g_cstTab.Unwrap(h); }
 void DropConstraintWrapper(uint32_t g) { g_cstTab.Drop(g); }
 
-IPhysicsConstraintGroup *WrapConstraintGroup(uint32_t g) { return g_grpTab.Wrap(g); }
+IPhysicsConstraintGroup *WrapConstraintGroup(uint32_t g, uint32_t ownerEnv) { return g_grpTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapConstraintGroup(const IPhysicsConstraintGroup *h) { return g_grpTab.Unwrap(h); }
 void DropConstraintGroupWrapper(uint32_t g) { g_grpTab.Drop(g); }
 
-IPhysicsSpring *WrapSpring(uint32_t g) { return g_sprTab.Wrap(g); }
+IPhysicsSpring *WrapSpring(uint32_t g, uint32_t ownerEnv) { return g_sprTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapSpring(const IPhysicsSpring *h) { return g_sprTab.Unwrap(h); }
 void DropSpringWrapper(uint32_t g) { g_sprTab.Drop(g); }
 
-IPhysicsFluidController *WrapFluidController(uint32_t g) { return g_fldTab.Wrap(g); }
+IPhysicsFluidController *WrapFluidController(uint32_t g, uint32_t ownerEnv) { return g_fldTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapFluidController(const IPhysicsFluidController *h) { return g_fldTab.Unwrap(h); }
 void DropFluidControllerWrapper(uint32_t g) { g_fldTab.Drop(g); }
 
-IPhysicsFrictionSnapshot *WrapFrictionSnapshot(uint32_t g) { return g_frcTab.Wrap(g); }
+IPhysicsFrictionSnapshot *WrapFrictionSnapshot(uint32_t g, uint32_t ownerEnv) { return g_frcTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapFrictionSnapshot(const IPhysicsFrictionSnapshot *h) { return g_frcTab.Unwrap(h); }
 void DropFrictionSnapshotWrapper(uint32_t g) { g_frcTab.Drop(g); }
 
-IPhysicsMotionController *WrapMotionController(uint32_t g) { return g_motTab.Wrap(g); }
+IPhysicsMotionController *WrapMotionController(uint32_t g, uint32_t ownerEnv) { return g_motTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapMotionController(const IPhysicsMotionController *h) { return g_motTab.Unwrap(h); }
 void DropMotionControllerWrapper(uint32_t g) { g_motTab.Drop(g); }
 
-IPhysicsShadowController *WrapShadowController(uint32_t g) { return g_shdTab.Wrap(g); }
+IPhysicsShadowController *WrapShadowController(uint32_t g, uint32_t ownerEnv) { return g_shdTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapShadowController(const IPhysicsShadowController *h) { return g_shdTab.Unwrap(h); }
 void DropShadowControllerWrapper(uint32_t g) { g_shdTab.Drop(g); }
 
-IPhysicsPlayerController *WrapPlayerController(uint32_t g) { return g_plrTab.Wrap(g); }
+IPhysicsPlayerController *WrapPlayerController(uint32_t g, uint32_t ownerEnv) { return g_plrTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapPlayerController(const IPhysicsPlayerController *h) { return g_plrTab.Unwrap(h); }
 void DropPlayerControllerWrapper(uint32_t g) { g_plrTab.Drop(g); }
 
-IPhysicsVehicleController *WrapVehicleController(uint32_t g) { return g_vehTab.Wrap(g); }
+IPhysicsVehicleController *WrapVehicleController(uint32_t g, uint32_t ownerEnv) { return g_vehTab.Wrap(g, ownerEnv); }
 uint32_t UnwrapVehicleController(const IPhysicsVehicleController *h) { return g_vehTab.Unwrap(h); }
 void DropVehicleControllerWrapper(uint32_t g) { g_vehTab.Drop(g); }
 

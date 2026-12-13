@@ -371,7 +371,7 @@ void CAudioDeviceSDLAudio::AudioCallback(Uint8 *stream, int len)
 
 	// Translate between bytes written and buffers written.
 	m_partialWrite += totalWriteable;
-	m_buffersSent += m_partialWrite / WAV_BUFFER_SIZE;
+	__atomic_fetch_add( &m_buffersSent, m_partialWrite / WAV_BUFFER_SIZE, __ATOMIC_RELAXED );
 	m_partialWrite %= WAV_BUFFER_SIZE;
 }
 
@@ -394,7 +394,7 @@ void CAudioDeviceSDLAudio::PaintEnd( void )
 
 int CAudioDeviceSDLAudio::GetOutputPosition( void )
 {
-	int s = m_buffersSent * WAV_BUFFER_SIZE;
+	int s = __atomic_load_n( &m_buffersSent, __ATOMIC_RELAXED ) * WAV_BUFFER_SIZE;
 
 	s >>= SAMPLE_16BIT_SHIFT;
 
@@ -455,9 +455,15 @@ void CAudioDeviceSDLAudio::ClearBuffer( void )
 	if ( !m_pBuffer )
 		return;
 
+	if ( m_devId )
+		SDL_LockAudioDevice( m_devId );
+
 	clear = 0;
 
 	Q_memset(m_pBuffer, clear, DeviceSampleCount() * DeviceSampleBytes() );
+
+	if ( m_devId )
+		SDL_UnlockAudioDevice( m_devId );
 }
 
 
@@ -541,7 +547,11 @@ void CAudioDeviceSDLAudio::TransferSamples( int end )
 
 	if ( m_pBuffer )
 	{
+		if ( m_devId )
+			SDL_LockAudioDevice( m_devId );
 		S_TransferStereo16( m_pBuffer, PAINTBUFFER, lpaintedtime, endtime );
+		if ( m_devId )
+			SDL_UnlockAudioDevice( m_devId );
 	}
 }
 

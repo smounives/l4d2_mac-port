@@ -2003,7 +2003,7 @@ public:
 class C4VInterpolatedAttributeIterator : public C4VAttributeIterator
 {
 protected:
-	int m_nOldDataOffset;
+	intp m_nOldDataOffset;
 
 	FORCEINLINE FourVectors const *PreviousData( void ) const
 	{

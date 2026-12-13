@@ -464,19 +464,21 @@ uint32 BlogPost::GetBlogConfigVersion()
 	}
 
 	wchar_t *data = ( wchar_t * ) buf.Base();
-	ucs2 sigLE = LittleShort( *data );
+	ucs2 sigLE = LittleShort( *((ucs2 *)data) );
 	if ( sigLE != 0xFEFF )
 	{
 		DevWarning( "GetBlogConfigVersion: invalid blogpost.txt (sigLE=0x%04X)!\n", sigLE );
 		return 0;
 	}
-	++ data; // skip sigLE
 #ifdef POSIX
 	// convert ucs2 to wchar_t
-	ucs2 *ucsData = (ucs2 *)data;
-	data = (wchar_t *)malloc( buf.TellPut()*sizeof(wchar_t) );
+	ucs2 *ucsData = (ucs2 *)data + 1;
+	int nOutBytes = buf.TellPut() * ( sizeof( wchar_t ) / sizeof( ucs2 ) );
+	data = (wchar_t *)malloc( nOutBytes );
 	wchar_t *malocedData = data;
-	V_UCS2ToUnicode( ucsData, data, buf.TellPut() );
+	V_UCS2ToUnicode( ucsData, data, nOutBytes );
+#else
+	++ data; // skip sigLE
 #endif
 
 	
@@ -498,6 +500,9 @@ uint32 BlogPost::GetBlogConfigVersion()
 #endif
 	{
 		DevWarning( "GetBlogConfigVersion: failed to parse version from blogpost.txt (%S)!\n", data );
+#ifdef POSIX
+		free( malocedData );
+#endif
 		return 0;
 	}
 	DevMsg( "GetBlogConfigVersion: blog version %u\n", uiVersion );
@@ -540,7 +545,9 @@ void BlogPost::ParseBlogTextConfig()
 	byteSwap.SetTargetBigEndian( false );
 	byteSwap.SwapBufferToTargetEndian( data, data, m_bufBlogPostText.TellPut() / sizeof(wchar_t) );
 
+#ifndef POSIX
 	++ data;	// signature validated, byte-swapped
+#endif
 
 	// read the blog version
 #ifdef WIN32

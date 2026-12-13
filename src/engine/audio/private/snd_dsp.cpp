@@ -6974,7 +6974,7 @@ void ADSP_SetupAutoReverb( prc_t *pprc_rva, adsp_auto_params_t *pa )
 
 prc_t g_prc_dfr_auto[] = {PRC_DFRA_S, PRC_DFRA_M, PRC_DFRA_L, PRC_DFRA_VL, PRC_DFRA_VL};
 
-#define CDFRTEMPLATES  (sizeof(g_prc_dfr_auto)/sizeof(pset_t))		// number of diffusor templates
+#define CDFRTEMPLATES  ARRAYSIZE(g_prc_dfr_auto)		// number of diffusor templates
 
 // copy diffusor template from preset list, based on room size
 

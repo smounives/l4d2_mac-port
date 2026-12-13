@@ -780,7 +780,7 @@ BASEPTR	CBaseEntity::ThinkSet( BASEPTR func, float thinkTime, const char *szCont
 #if !defined( CLIENT_DLL )
 #ifdef _DEBUG
 #ifdef GNUC
-	COMPILE_TIME_ASSERT( sizeof(func) == 8 );
+	COMPILE_TIME_ASSERT( sizeof(func) == FIELD_SIZE( FIELD_FUNCTION ) );
 #else
 	COMPILE_TIME_ASSERT( sizeof(func) == 4 );
 #endif
@@ -793,7 +793,7 @@ BASEPTR	CBaseEntity::ThinkSet( BASEPTR func, float thinkTime, const char *szCont
 		m_pfnThink = func;
 #if !defined( CLIENT_DLL )
 #ifdef _DEBUG
-		FunctionCheck( *(reinterpret_cast<void **>(&m_pfnThink)), "BaseThinkFunc" ); 
+		FunctionCheck( (inputfunc_t)m_pfnThink, "BaseThinkFunc" ); 
 #endif
 #endif
 		return m_pfnThink;
@@ -809,7 +809,7 @@ BASEPTR	CBaseEntity::ThinkSet( BASEPTR func, float thinkTime, const char *szCont
 	m_aThinkFunctions[ iIndex ].m_pfnThink = func;
 #if !defined( CLIENT_DLL )
 #ifdef _DEBUG
-	FunctionCheck( *(reinterpret_cast<void **>(&m_aThinkFunctions[ iIndex ].m_pfnThink)), szContext ); 
+	FunctionCheck( (inputfunc_t)m_aThinkFunctions[ iIndex ].m_pfnThink, szContext ); 
 #endif
 #endif
 

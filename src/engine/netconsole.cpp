@@ -90,7 +90,7 @@ CNetConsoleMgr::CNetConsoleMgr( void ) : m_Socket( this )
 	{
 		int opt = 1;
 		// set this socket to non-blocking
-		ioctlsocket( g_nSocketToParentProcess, FIONBIO, (unsigned long*)&opt ); // non-blocking
+		ioctlsocket( g_nSocketToParentProcess, FIONBIO, &opt ); // non-blocking
 		m_ParentConnection.m_hSocket = g_nSocketToParentProcess;
 		m_ParentConnection.m_bAuthorized = true;			// no password needed from parent
 		m_ParentConnection.m_bInputOnly = true;				// we don't want to spew to here

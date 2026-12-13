@@ -2306,7 +2306,7 @@ int timet_to_timestamp( time_t time )
 	timepart |= ( ( ( tm->tm_min & 0x3f ) ) << 5 );
 	timepart |= ( ( ( tm->tm_sec & 0x3e ) ) >> 1 );
 	
-	return time | (date << 16 );
+	return timepart | (date << 16 );
 }
 #endif
 

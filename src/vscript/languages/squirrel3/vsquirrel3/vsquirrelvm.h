@@ -319,7 +319,7 @@ private:
 	ConVarRef		developer;
 #endif
 
-	CUtlHashFast<SQClass *, CUtlHashFastGenericHash> m_TypeMap;
+	CUtlMap<ScriptClassDesc_t *, SQClass *> m_TypeMap;
 	friend class CVSquirrelSerializer;
 
 	// Serialization support

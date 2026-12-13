@@ -386,9 +386,9 @@ bool CStatCollection::GetGameStat( statEntry_t &stat, StatType type )
 
 			wchar_t wszTimeFormat[32];
 #ifdef WIN32
-			_snwprintf( wszTimeFormat, sizeof( wszTimeFormat ) / 2, L"%d %s, %d %s", hours, pHoursString, minutes, pMinutesString );
+			_snwprintf( wszTimeFormat, ARRAYSIZE( wszTimeFormat ), L"%d %s, %d %s", hours, pHoursString, minutes, pMinutesString );
 #else
-			_snwprintf( wszTimeFormat, sizeof( wszTimeFormat ) / 2, L"%d %S, %d %S", hours, pHoursString, minutes, pMinutesString );
+			_snwprintf( wszTimeFormat, ARRAYSIZE( wszTimeFormat ), L"%d %S, %d %S", hours, pHoursString, minutes, pMinutesString );
 #endif
 			g_pVGuiLocalize->ConvertUnicodeToANSI( wszTimeFormat,stat.szValueString, sizeof( stat.szValueString ) );
 			return true;

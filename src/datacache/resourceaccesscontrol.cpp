@@ -116,16 +116,26 @@ void CResourceAccessControl::Shutdown()
 int CResourceAccessControl::FindOrAddCurrentThreadID()
 {
 	unsigned long nThreadId = ThreadGetCurrentId();
-	for ( int i = 0; i < m_nThreadCount; ++i )
+	int nCount = __atomic_load_n( &m_nThreadCount, __ATOMIC_ACQUIRE );
+	for ( int i = 0; i < nCount; ++i )
 	{
 		if ( m_pThread[i] == nThreadId )
 			return i;
 	}
 
 	m_Mutex.Lock();
+	for ( int i = nCount; i < m_nThreadCount; ++i )
+	{
+		if ( m_pThread[i] == nThreadId )
+		{
+			m_Mutex.Unlock();
+			return i;
+		}
+	}
 	Assert( m_nThreadCount < MAX_THREADS );
 	int nIndex = m_nThreadCount;
-	m_pThread[m_nThreadCount++] = nThreadId;
+	m_pThread[nIndex] = nThreadId;
+	__atomic_store_n( &m_nThreadCount, nIndex + 1, __ATOMIC_RELEASE );
 	m_Mutex.Unlock();
 	return nIndex;
 }

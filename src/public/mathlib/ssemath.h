@@ -19,6 +19,7 @@
 #define USE_STDC_FOR_SIMD 1
 #endif
 
+#include <string.h>
 #include <mathlib/vector.h>
 #include <mathlib/mathlib.h>
 #include <mathlib/compressed_vector.h>
@@ -191,7 +192,7 @@ extern const ALIGN16 int32 g_SIMD_Low16BitsMask[] ALIGN16_POST;			// 0xffff x 4
 // to mask out the tail, g_SIMD_SkipTailMask[N & 3] what you want to use for the last iteration.
 extern const int32 ALIGN16 g_SIMD_SkipTailMask[4][4] ALIGN16_POST;
 
-extern const int32 ALIGN16 g_SIMD_EveryOtherMask[];				// 0, ~0, 0, ~0
+extern const int32 ALIGN16 g_SIMD_EveryOtherMask[] ALIGN16_POST;				// 0, ~0, 0, ~0
 // Define prefetch macros.
 // The characteristics of cache and prefetch are completely 
 // different between the different platforms, so you DO NOT
@@ -859,18 +860,24 @@ FORCEINLINE fltx4 SetWToZeroSIMD( const fltx4 & a )
 
 FORCEINLINE fltx4 LoadUnalignedSIMD( const void *pSIMD )
 {
-	return *( reinterpret_cast< const fltx4 *> ( pSIMD ) );
+	fltx4 retval;
+	memcpy( &retval, pSIMD, sizeof( fltx4 ) );
+	return retval;
 }
 
 FORCEINLINE fltx4 LoadUnaligned3SIMD( const void *pSIMD )
 {
-	return *( reinterpret_cast< const fltx4 *> ( pSIMD ) );
+	fltx4 retval;
+	memset( &retval, 0, sizeof( retval ) );
+	memcpy( &retval, pSIMD, 3 * sizeof( float ) );
+	return retval;
 }
 
 // load a single unaligned float into the x component of a SIMD word
 FORCEINLINE fltx4 LoadUnalignedFloatSIMD( const float *pFlt )
 {
 	fltx4 retval;
+	memset( &retval, 0, sizeof( retval ) );
 	SubFloat( retval, 0 ) = *pFlt;
 	return retval;
 }
@@ -896,7 +903,7 @@ FORCEINLINE void StoreAlignedSIMD( float *pSIMD, const fltx4 & a )
 
 FORCEINLINE void StoreUnalignedSIMD( float *pSIMD, const fltx4 & a )
 {
-	*( reinterpret_cast< fltx4 *> ( pSIMD ) ) = a;
+	memcpy( pSIMD, &a, sizeof( fltx4 ) );
 }
 
 FORCEINLINE void StoreUnaligned3SIMD( float *pSIMD, const fltx4 & a )
@@ -1002,7 +1009,9 @@ FORCEINLINE i32x4 LoadAlignedIntSIMD(const void * RESTRICT pSIMD)
 // Load 4 unaligned words into a SIMD register
 FORCEINLINE i32x4 LoadUnalignedIntSIMD( const void * RESTRICT pSIMD)
 {
-	return *( reinterpret_cast< const i32x4 *> ( pSIMD ) );
+	i32x4 retval;
+	memcpy( &retval, pSIMD, sizeof( i32x4 ) );
+	return retval;
 }
 
 // save into four words, 16-byte aligned
@@ -1018,7 +1027,7 @@ FORCEINLINE void StoreAlignedIntSIMD( intx4 &pSIMD, const fltx4 & a )
 
 FORCEINLINE void StoreUnalignedIntSIMD( int32 *pSIMD, const fltx4 & a )
 {
-	*( reinterpret_cast< i32x4 *> ( pSIMD ) ) = a;
+	memcpy( pSIMD, &a, sizeof( fltx4 ) );
 }
 
 // Load four consecutive uint16's, and turn them into floating point numbers.
@@ -3377,7 +3386,7 @@ public:
 		y = x;
 		z = x;
 #else
-		ALIGN16 float temp[4];
+		ALIGN16 float temp[4] ALIGN16_POST;
 		temp[0] = a; temp[1] = b; temp[2] = c; temp[3] = d;
 		fltx4 v = LoadAlignedSIMD( temp );
 		x = v;

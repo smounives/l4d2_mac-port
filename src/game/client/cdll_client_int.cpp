@@ -1077,7 +1077,7 @@ public:
 	// TERROR: level loading progress, returns true if the screen needs updating
 	virtual bool			UpdateProgressBar( float progress, const char *statusText );
 	virtual bool			ShouldHideLoadingPlaque( void );
-	virtual unsigned int	GetLoadingVPANEL( void );
+	virtual vgui::VPANEL	GetLoadingVPANEL( void );
 
 	virtual void			InvalidateMdlCache();
 
@@ -3460,7 +3460,7 @@ bool CHLClient::ShouldHideLoadingPlaque( void )
 	return true;
 }
 
-unsigned int CHLClient::GetLoadingVPANEL( void )
+vgui::VPANEL CHLClient::GetLoadingVPANEL( void )
 {
 	if ( loadingdisc )
 	{

@@ -256,7 +256,7 @@ void CRConServer::RunFrame()
 
 		// check for incoming data
 		int pendingLen = 0;
-		unsigned long readLen = 0;
+		int readLen = 0;
 		char ch;
 		pendingLen = recv( hSocket, &ch, sizeof(ch), MSG_PEEK );
 		if ( pendingLen == -1 && SocketWouldBlock() )
@@ -277,12 +277,12 @@ void CRConServer::RunFrame()
 
 		// find out how much we have to read
 		ioctlsocket( hSocket, FIONREAD, &readLen );
-		if ( readLen > sizeof(int) ) // we have a command to process
+		if ( readLen > (int)sizeof(int) ) // we have a command to process
 		{
 			CUtlBuffer & response = pData->packetbuffer;
 			response.EnsureCapacity( response.TellPut() + readLen );
 			char *recvBuf = (char *)stackalloc( MIN( 1024, readLen ) ); // a buffer used for recv()
-			unsigned int len = 0;
+			int len = 0;
 			while ( len < readLen )
 			{
 				int recvLen = recv( hSocket, recvBuf , MIN(1024, readLen - len) , 0 );

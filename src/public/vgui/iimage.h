@@ -19,7 +19,7 @@ class Color;
 namespace vgui
 {
 
-typedef unsigned long HTexture;
+typedef unsigned int HTexture;
 
 enum iimage_rotation_t
 {

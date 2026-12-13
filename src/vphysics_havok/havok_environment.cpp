@@ -117,7 +117,7 @@ public:
         memcpy(M + gAng, &angles, 12);
         if (pParams) MarshalObjectParamsToGuest(pParams, gPar, gNam, gMco);
         uint32_t a[5] = {HostOpaqueToGuest(pCollisionModel), static_cast<uint32_t>(materialIndex), gPos, gAng, pParams ? gPar : 0u};
-        return WrapNewObject(VCallU32(m_g, 8, a, 5));
+        return WrapNewObject(VCallU32(m_g, 8, a, 5), m_g);
     }
     IPhysicsObject *CreatePolyObjectStatic(const CPhysCollide *pCollisionModel, int materialIndex, const Vector &position, const QAngle &angles, objectparams_t *pParams) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -127,7 +127,7 @@ public:
         memcpy(M + gAng, &angles, 12);
         if (pParams) MarshalObjectParamsToGuest(pParams, gPar, gNam, gMco);
         uint32_t a[5] = {HostOpaqueToGuest(pCollisionModel), static_cast<uint32_t>(materialIndex), gPos, gAng, pParams ? gPar : 0u};
-        return WrapNewObject(VCallU32(m_g, 9, a, 5));
+        return WrapNewObject(VCallU32(m_g, 9, a, 5), m_g);
     }
     IPhysicsObject *CreateSphereObject(float radius, int materialIndex, const Vector &position, const QAngle &angles, objectparams_t *pParams, bool isStatic) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -137,21 +137,26 @@ public:
         memcpy(M + gAng, &angles, 12);
         if (pParams) MarshalObjectParamsToGuest(pParams, gPar, gNam, gMco);
         uint32_t a[6] = {FloatBits(radius), static_cast<uint32_t>(materialIndex), gPos, gAng, pParams ? gPar : 0u, isStatic ? 1u : 0u};
-        return WrapNewObject(VCallU32(m_g, 10, a, 6));
+        return WrapNewObject(VCallU32(m_g, 10, a, 6), m_g);
     }
     void DestroyObject(IPhysicsObject *pObject) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         if (!pObject) return;
         uint32_t go = UnwrapObject(pObject);
+        if (!go) return;
         uint32_t a[1] = {go}; VCallU32(m_g, 11, a, 1);
-        DropObjectWrapper(go);
+        if (m_deleteQueueEnabled) {
+            m_pendingDeletes.push_back(go);
+        } else {
+            DropObjectWrapper(go);
+        }
     }
     IPhysicsFluidController *CreateFluidController(IPhysicsObject *pFluidObject, fluidparams_t *pParams) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(52);
         if (pParams) MarshalFluidParamsToGuest(pParams, gs.addr);
         uint32_t a[2] = {UnwrapObject(pFluidObject), pParams ? gs.addr : 0u};
-        return WrapFluidController(VCallU32(m_g, 12, a, 2));
+        return WrapFluidController(VCallU32(m_g, 12, a, 2), m_g);
     }
     void DestroyFluidController(IPhysicsFluidController *pController) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -166,7 +171,7 @@ public:
         GuestScratch gs(sizeof(springparams_t));
         memcpy(M + gs.addr, pParams, sizeof(*pParams));
         uint32_t a[3] = {UnwrapObject(pObjectStart), UnwrapObject(pObjectEnd), gs.addr};
-        return WrapSpring(VCallU32(m_g, 14, a, 3));
+        return WrapSpring(VCallU32(m_g, 14, a, 3), m_g);
     }
     void DestroySpring(IPhysicsSpring *pSpring) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -179,43 +184,43 @@ public:
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(ragdoll)); memcpy(M + gs.addr, &ragdoll, sizeof(ragdoll));
         uint32_t a[4] = {UnwrapObject(pRef), UnwrapObject(pAtt), UnwrapConstraintGroup(pGrp), gs.addr};
-        return WrapConstraint(VCallU32(m_g, 16, a, 4));
+        return WrapConstraint(VCallU32(m_g, 16, a, 4), m_g);
     }
     IPhysicsConstraint *CreateHingeConstraint(IPhysicsObject *pRef, IPhysicsObject *pAtt, IPhysicsConstraintGroup *pGrp, const constraint_hingeparams_t &hinge) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(hinge)); memcpy(M + gs.addr, &hinge, sizeof(hinge));
         uint32_t a[4] = {UnwrapObject(pRef), UnwrapObject(pAtt), UnwrapConstraintGroup(pGrp), gs.addr};
-        return WrapConstraint(VCallU32(m_g, 17, a, 4));
+        return WrapConstraint(VCallU32(m_g, 17, a, 4), m_g);
     }
     IPhysicsConstraint *CreateFixedConstraint(IPhysicsObject *pRef, IPhysicsObject *pAtt, IPhysicsConstraintGroup *pGrp, const constraint_fixedparams_t &fixed) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(fixed)); memcpy(M + gs.addr, &fixed, sizeof(fixed));
         uint32_t a[4] = {UnwrapObject(pRef), UnwrapObject(pAtt), UnwrapConstraintGroup(pGrp), gs.addr};
-        return WrapConstraint(VCallU32(m_g, 18, a, 4));
+        return WrapConstraint(VCallU32(m_g, 18, a, 4), m_g);
     }
     IPhysicsConstraint *CreateSlidingConstraint(IPhysicsObject *pRef, IPhysicsObject *pAtt, IPhysicsConstraintGroup *pGrp, const constraint_slidingparams_t &sliding) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(sliding)); memcpy(M + gs.addr, &sliding, sizeof(sliding));
         uint32_t a[4] = {UnwrapObject(pRef), UnwrapObject(pAtt), UnwrapConstraintGroup(pGrp), gs.addr};
-        return WrapConstraint(VCallU32(m_g, 19, a, 4));
+        return WrapConstraint(VCallU32(m_g, 19, a, 4), m_g);
     }
     IPhysicsConstraint *CreateBallsocketConstraint(IPhysicsObject *pRef, IPhysicsObject *pAtt, IPhysicsConstraintGroup *pGrp, const constraint_ballsocketparams_t &ballsocket) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(ballsocket)); memcpy(M + gs.addr, &ballsocket, sizeof(ballsocket));
         uint32_t a[4] = {UnwrapObject(pRef), UnwrapObject(pAtt), UnwrapConstraintGroup(pGrp), gs.addr};
-        return WrapConstraint(VCallU32(m_g, 20, a, 4));
+        return WrapConstraint(VCallU32(m_g, 20, a, 4), m_g);
     }
     IPhysicsConstraint *CreatePulleyConstraint(IPhysicsObject *pRef, IPhysicsObject *pAtt, IPhysicsConstraintGroup *pGrp, const constraint_pulleyparams_t &pulley) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(pulley)); memcpy(M + gs.addr, &pulley, sizeof(pulley));
         uint32_t a[4] = {UnwrapObject(pRef), UnwrapObject(pAtt), UnwrapConstraintGroup(pGrp), gs.addr};
-        return WrapConstraint(VCallU32(m_g, 21, a, 4));
+        return WrapConstraint(VCallU32(m_g, 21, a, 4), m_g);
     }
     IPhysicsConstraint *CreateLengthConstraint(IPhysicsObject *pRef, IPhysicsObject *pAtt, IPhysicsConstraintGroup *pGrp, const constraint_lengthparams_t &length) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(length)); memcpy(M + gs.addr, &length, sizeof(length));
         uint32_t a[4] = {UnwrapObject(pRef), UnwrapObject(pAtt), UnwrapConstraintGroup(pGrp), gs.addr};
-        return WrapConstraint(VCallU32(m_g, 22, a, 4));
+        return WrapConstraint(VCallU32(m_g, 22, a, 4), m_g);
     }
     void DestroyConstraint(IPhysicsConstraint *pConstraint) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -227,7 +232,7 @@ public:
     IPhysicsConstraintGroup *CreateConstraintGroup(const constraint_groupparams_t &groupParams) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(sizeof(groupParams)); memcpy(M + gs.addr, &groupParams, sizeof(groupParams));
-        uint32_t a[1] = {gs.addr}; return WrapConstraintGroup(VCallU32(m_g, 24, a, 1));
+        uint32_t a[1] = {gs.addr}; return WrapConstraintGroup(VCallU32(m_g, 24, a, 1), m_g);
     }
     void DestroyConstraintGroup(IPhysicsConstraintGroup *pGroup) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -239,7 +244,7 @@ public:
     IPhysicsShadowController *CreateShadowController(IPhysicsObject *pObject, bool allowTranslation, bool allowRotation) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         uint32_t a[3] = {UnwrapObject(pObject), allowTranslation ? 1u : 0u, allowRotation ? 1u : 0u};
-        return WrapShadowController(VCallU32(m_g, 26, a, 3));
+        return WrapShadowController(VCallU32(m_g, 26, a, 3), m_g);
     }
     void DestroyShadowController(IPhysicsShadowController *pCtrl) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -251,7 +256,7 @@ public:
     IPhysicsPlayerController *CreatePlayerController(IPhysicsObject *pObject) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         uint32_t a[1] = {UnwrapObject(pObject)};
-        return WrapPlayerController(VCallU32(m_g, 28, a, 1));
+        return WrapPlayerController(VCallU32(m_g, 28, a, 1), m_g);
     }
     void DestroyPlayerController(IPhysicsPlayerController *pCtrl) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -263,7 +268,7 @@ public:
     IPhysicsMotionController *CreateMotionController(IMotionEvent *pHandler) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         uint32_t a[1] = {ProxyMotionEvent(pHandler)};
-        return WrapMotionController(VCallU32(m_g, 30, a, 1));
+        return WrapMotionController(VCallU32(m_g, 30, a, 1), m_g);
     }
     void DestroyMotionController(IPhysicsMotionController *pCtrl) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -277,7 +282,7 @@ public:
         GuestScratch gs(sizeof(vehicleparams_t));
         memcpy(M + gs.addr, &params, sizeof(params));
         uint32_t a[4] = {UnwrapObject(pVehicleBodyObject), gs.addr, nVehicleType, ProxyGameTrace(pGameTrace)};
-        return WrapVehicleController(VCallU32(m_g, 32, a, 4));
+        return WrapVehicleController(VCallU32(m_g, 32, a, 4), m_g);
     }
     void DestroyVehicleController(IPhysicsVehicleController *pCtrl) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -325,7 +330,7 @@ public:
         if (cnt <= 0 || !pOutputObjectList) return;
         GuestScratch gs(static_cast<uint32_t>(cnt * 4));
         uint32_t a[1] = {gs.addr}; VCallU32(m_g, 47, a, 1);
-        for (int i = 0; i < cnt; ++i) pOutputObjectList[i] = WrapObject(R32(gs.addr + static_cast<uint32_t>(i * 4)));
+        for (int i = 0; i < cnt; ++i) pOutputObjectList[i] = WrapObject(R32(gs.addr + static_cast<uint32_t>(i * 4)), m_g);
     }
     const IPhysicsObject **GetObjectList(int *pOutputObjectCount) const override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -335,19 +340,34 @@ public:
         uint32_t gArr = VCallU32(m_g, 48, a, 1);
         int cnt = static_cast<int>(R32(gcnt.addr));
         if (pOutputObjectCount) *pOutputObjectCount = cnt;
-        m_objListCache.resize(static_cast<size_t>(cnt > 0 ? cnt : 0));
+        auto &slot = m_objListSlots[m_objListNext++ & (kObjListSlots - 1)];
+        slot.resize(static_cast<size_t>(cnt > 0 ? cnt : 0));
         for (int i = 0; i < cnt; ++i) {
-            m_objListCache[i] = gArr ? WrapObject(R32(gArr + static_cast<uint32_t>(i * 4))) : nullptr;
+            slot[i] = gArr ? WrapObject(R32(gArr + static_cast<uint32_t>(i * 4)), m_g) : nullptr;
         }
-        return cnt > 0 ? m_objListCache.data() : nullptr;
+        return cnt > 0 ? slot.data() : nullptr;
     }
     bool TransferObject(IPhysicsObject *pObject, IPhysicsEnvironment *pDestinationEnvironment) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        uint32_t a[2] = {UnwrapObject(pObject), UnwrapEnvironment(pDestinationEnvironment)};
-        return (VCallU32(m_g, 49, a, 2) & 0xffu) != 0;
+        uint32_t go = UnwrapObject(pObject);
+        uint32_t dstEnv = UnwrapEnvironment(pDestinationEnvironment);
+        uint32_t a[2] = {go, dstEnv};
+        bool ok = (VCallU32(m_g, 49, a, 2) & 0xffu) != 0;
+        if (ok && go && dstEnv) WrapObject(go, dstEnv);
+        return ok;
     }
-    void CleanupDeleteList() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); VCallU32(m_g, 50); }
-    void EnableDeleteQueue(bool enable) override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); uint32_t a[1] = {enable ? 1u : 0u}; VCallU32(m_g, 51, a, 1); }
+    void CleanupDeleteList() override {
+        std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
+        VCallU32(m_g, 50);
+        FlushPendingDeletes();
+    }
+    void EnableDeleteQueue(bool enable) override {
+        std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
+        m_deleteQueueEnabled = enable;
+        uint32_t a[1] = {enable ? 1u : 0u};
+        VCallU32(m_g, 51, a, 1);
+        if (!enable) FlushPendingDeletes();
+    }
 
     bool Save(const physsaveparams_t &) override { return false; }
     void PreRestore(const physprerestoreparams_t &) override {}
@@ -367,7 +387,8 @@ public:
         uint32_t gTr = gMat + 48;
         MarshalRayToGuest(ray, gRay, gMat);
         memset(M + gTr, 0, 84);
-        uint32_t a[4] = {gRay, fMask, ProxyTraceFilter(pTraceFilter), gTr};
+        ScopedEphemeralProxy tfProxy;
+        uint32_t a[4] = {gRay, fMask, tfProxy.BindTraceFilter(pTraceFilter), gTr};
         VCallU32(m_g, 57, a, 4);
         if (pTrace) MarshalTraceFromGuest(gTr, pTrace);
     }
@@ -379,7 +400,8 @@ public:
         memcpy(M + gs.addr + 24, &vecAngles, 12);
         uint32_t gTr = gs.addr + 36;
         memset(M + gTr, 0, 84);
-        uint32_t a[7] = {HostOpaqueToGuest(pCollide), gs.addr, gs.addr + 12, gs.addr + 24, fMask, ProxyTraceFilter(pTraceFilter), gTr};
+        ScopedEphemeralProxy tfProxy;
+        uint32_t a[7] = {HostOpaqueToGuest(pCollide), gs.addr, gs.addr + 12, gs.addr + 24, fMask, tfProxy.BindTraceFilter(pTraceFilter), gTr};
         VCallU32(m_g, 58, a, 7);
         if (pTrace) MarshalTraceFromGuest(gTr, pTrace);
     }
@@ -419,7 +441,7 @@ public:
         GuestScratch gs(bufferSize ? bufferSize : 4);
         if (pBuffer && bufferSize) memcpy(M + gs.addr, pBuffer, bufferSize);
         uint32_t a[4] = {PtrToToken(pGameData), gs.addr, bufferSize, enableCollisions ? 1u : 0u};
-        return WrapNewObject(VCallU32(m_g, 65, a, 4));
+        return WrapNewObject(VCallU32(m_g, 65, a, 4), m_g);
     }
     void EnableConstraintNotify(bool bEnable) override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); uint32_t a[1] = {bEnable ? 1u : 0u}; VCallU32(m_g, 66, a, 1); }
     void DebugCheckContacts() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); VCallU32(m_g, 67); }
@@ -452,8 +474,18 @@ public:
     }
     void SimulateAsyncEnd() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); VCallU32(m_g, 74); }
 private:
+    void FlushPendingDeletes() {
+        for (uint32_t go : m_pendingDeletes) {
+            DropObjectWrapper(go);
+        }
+        m_pendingDeletes.clear();
+    }
     uint32_t m_g;
-    mutable std::vector<const IPhysicsObject *> m_objListCache;
+    bool m_deleteQueueEnabled = false;
+    std::vector<uint32_t> m_pendingDeletes;
+    static constexpr int kObjListSlots = 8;
+    mutable std::vector<const IPhysicsObject *> m_objListSlots[kObjListSlots];
+    mutable int m_objListNext = 0;
 };
 
 static std::unordered_map<uint32_t, CHavokPhysicsEnvironment *> g_envTab;
@@ -491,6 +523,12 @@ IPhysicsCollisionSet *WrapCollisionSet(uint32_t g) {
 }
 uint32_t UnwrapCollisionSet(const IPhysicsCollisionSet *h) {
     return h ? static_cast<const CHavokCollisionSet *>(h)->Guest() : 0;
+}
+void DropAllCollisionSetWrappers() {
+    for (auto &kv : g_csetTab) {
+        delete kv.second;
+    }
+    g_csetTab.clear();
 }
 
 IPhysicsObjectPairHash *WrapObjectPairHash(uint32_t g) {

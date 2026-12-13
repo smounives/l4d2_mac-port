@@ -85,9 +85,9 @@ static int g_FieldSizes[FIELD_TYPECOUNT] =
 
 	//---------------------------------
 
-	sizeof(int),		// FIELD_CLASSPTR
+	sizeof(CBaseEntity *),		// FIELD_CLASSPTR
 	sizeof(EHANDLE),	// FIELD_EHANDLE
-	sizeof(int),		// FIELD_EDICT
+	sizeof(edict_t *),		// FIELD_EDICT
 
 	sizeof(Vector),		// FIELD_POSITION_VECTOR
 	sizeof(float),		// FIELD_TIME
@@ -96,7 +96,7 @@ static int g_FieldSizes[FIELD_TYPECOUNT] =
 	sizeof(int),		// FIELD_SOUNDNAME
 
 	sizeof(int),		// FIELD_INPUT		(uses custom type)
-	sizeof(int *),		// FIELD_FUNCTION
+	sizeof(inputfunc_t),		// FIELD_FUNCTION
 	sizeof(VMatrix),	// FIELD_VMATRIX
 	sizeof(VMatrix),	// FIELD_VMATRIX_WORLDSPACE
 	sizeof(matrix3x4_t),// FIELD_MATRIX3X4_WORLDSPACE	// NOTE: Use array(FIELD_FLOAT, 12) for matrix3x4_t NOT in worldspace

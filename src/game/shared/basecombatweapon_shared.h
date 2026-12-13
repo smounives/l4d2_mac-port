@@ -90,7 +90,7 @@ class Color;
 
 namespace vgui2
 {
-	typedef unsigned long HFont;
+	typedef unsigned int HFont;
 }
 
 #define MWHEEL_UP		 1

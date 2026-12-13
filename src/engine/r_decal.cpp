@@ -403,7 +403,7 @@ static VertexFormat_t GetUncompressedFormat( const IMaterial * pMaterial )
 void Shader_DecalDrawPoly( CDecalVert *v, IMaterial *pMaterial, SurfaceHandle_t surfID, int vertCount, decal_t *pdecal, float flFade )
 {
 #ifndef DEDICATED
-	int vertexFormat = 0;
+	VertexFormat_t vertexFormat = 0;
 	CMatRenderContextPtr pRenderContext( materials );
 
 #ifdef USE_CONVARS

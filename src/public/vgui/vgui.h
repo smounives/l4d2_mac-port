@@ -54,13 +54,13 @@ typedef uintptr_t VPANEL;
 
 // handles to vgui objects
 // NULL values signify an invalid value
-typedef unsigned long HScheme;
+typedef unsigned int HScheme;
 // Both -1 and 0 are used for invalid textures. Be careful.
-typedef unsigned long HTexture;
-typedef unsigned long HCursor;
-typedef unsigned long HPanel;
+typedef unsigned int HTexture;
+typedef unsigned int HCursor;
+typedef unsigned int HPanel;
 const HPanel INVALID_PANEL = 0xffffffff;
-typedef unsigned long HFont;
+typedef unsigned int HFont;
 const HFont INVALID_FONT = 0; // the value of an invalid font handle
 }
 

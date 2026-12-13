@@ -709,7 +709,7 @@ void CHudSurvivalTimer::OnCurrentTimeChanged( void )
 	SplitTime( m_flCurrentTime, nMinutes, nSeconds, nFraction );
 
 	wchar_t wszCurrentTime[16];
-	V_snwprintf( wszCurrentTime, sizeof(wszCurrentTime), L"%02d:%02d.%02d", nMinutes, nSeconds, nFraction );
+	V_snwprintf( wszCurrentTime, ARRAYSIZE(wszCurrentTime), L"%02d:%02d.%02d", nMinutes, nSeconds, nFraction );
 	if ( m_pCurrentTimeDigits )
 	{
 		m_pCurrentTimeDigits->SetText( wszCurrentTime );
@@ -754,7 +754,7 @@ void CHudSurvivalTimer::OnTargetTimeChanged( void )
 	int nMinutes, nSeconds, nFraction;
 	SplitTime( m_flTargetTime, nMinutes, nSeconds, nFraction );
 
-	V_snwprintf( wszTargetTime, sizeof(wszTargetTime), L"%02d:%02d.%02d", nMinutes, nSeconds, nFraction );
+	V_snwprintf( wszTargetTime, ARRAYSIZE(wszTargetTime), L"%02d:%02d.%02d", nMinutes, nSeconds, nFraction );
 	m_pTargetTimeDigits->SetText( wszTargetTime );
 
 	static const char *m_pszMedalLocalizationKeys[] = { "#L4D_SurvivalTimer_Description_Bronze", 

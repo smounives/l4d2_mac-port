@@ -92,7 +92,17 @@ private:
 
 class CHavokKeyParser final : public IVPhysicsKeyParser {
 public:
-    explicit CHavokKeyParser(uint32_t g) : m_g(g) {}
+    explicit CHavokKeyParser(uint32_t g, uint32_t ownedBuf = 0) : m_g(g), m_ownedKeyBuf(ownedBuf) {}
+    ~CHavokKeyParser() override {
+        if (m_ownedKeyBuf) {
+            GuestFree(m_ownedKeyBuf);
+            m_ownedKeyBuf = 0;
+        }
+    }
+    void SetOwnedKeyBuf(uint32_t buf) {
+        if (m_ownedKeyBuf && m_ownedKeyBuf != buf) GuestFree(m_ownedKeyBuf);
+        m_ownedKeyBuf = buf;
+    }
     uint32_t Guest() const { return m_g; }
 
     const char *GetCurrentBlockName() override {
@@ -107,22 +117,24 @@ public:
     void ParseSolid(solid_t *pSolid, IVPhysicsKeyHandler *unknownKeyHandler) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gs(1600);
-        if (pSolid) MarshalSolidToGuest(pSolid, gs.addr);
+        memset(M + gs.addr, 0, 1600);
         ScopedKeyParse kp(gs.addr, pSolid,
                           [](uint32_t g, void *h) { MarshalSolidFromGuest(g, static_cast<solid_t *>(h)); },
                           [](const void *h, uint32_t g) { MarshalSolidToGuest(static_cast<const solid_t *>(h), g); });
-        uint32_t a[2] = {gs.addr, ProxyKeyHandler(unknownKeyHandler)};
+        ScopedEphemeralProxy khProxy;
+        uint32_t a[2] = {gs.addr, khProxy.BindKeyHandler(unknownKeyHandler)};
         VCallU32(m_g, 4, a, 2);
         if (pSolid) MarshalSolidFromGuest(gs.addr, pSolid);
     }
     void ParseFluid(fluid_t *pFluid, IVPhysicsKeyHandler *unknownKeyHandler) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         GuestScratch gf(568);
-        if (pFluid) MarshalFluidToGuest(pFluid, gf.addr);
+        memset(M + gf.addr, 0, 568);
         ScopedKeyParse kp(gf.addr, pFluid,
                           [](uint32_t g, void *h) { MarshalFluidFromGuest(g, static_cast<fluid_t *>(h)); },
                           [](const void *h, uint32_t g) { MarshalFluidToGuest(static_cast<const fluid_t *>(h), g); });
-        uint32_t a[2] = {gf.addr, ProxyKeyHandler(unknownKeyHandler)};
+        ScopedEphemeralProxy khProxy;
+        uint32_t a[2] = {gf.addr, khProxy.BindKeyHandler(unknownKeyHandler)};
         VCallU32(m_g, 5, a, 2);
         if (pFluid) MarshalFluidFromGuest(gf.addr, pFluid);
     }
@@ -133,7 +145,8 @@ public:
         ScopedKeyParse kp(gc.addr, pConstraint,
                           [](uint32_t g, void *h) { memcpy(h, M + g, sizeof(constraint_ragdollparams_t)); },
                           [](const void *h, uint32_t g) { memcpy(M + g, h, sizeof(constraint_ragdollparams_t)); });
-        uint32_t a[2] = {gc.addr, ProxyKeyHandler(unknownKeyHandler)};
+        ScopedEphemeralProxy khProxy;
+        uint32_t a[2] = {gc.addr, khProxy.BindKeyHandler(unknownKeyHandler)};
         VCallU32(m_g, 6, a, 2);
         if (pConstraint) memcpy(pConstraint, M + gc.addr, sizeof(*pConstraint));
     }
@@ -144,13 +157,15 @@ public:
         ScopedKeyParse kp(gt.addr, table,
                           [](uint32_t g, void *h) { memcpy(h, M + g, 128 * sizeof(int)); },
                           [](const void *h, uint32_t g) { memcpy(M + g, h, 128 * sizeof(int)); });
-        uint32_t a[2] = {gt.addr, ProxyKeyHandler(unknownKeyHandler)};
+        ScopedEphemeralProxy khProxy;
+        uint32_t a[2] = {gt.addr, khProxy.BindKeyHandler(unknownKeyHandler)};
         VCallU32(m_g, 7, a, 2);
         if (table) memcpy(table, M + gt.addr, 128 * sizeof(int));
     }
     void ParseCustom(void *pCustom, IVPhysicsKeyHandler *unknownKeyHandler) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        uint32_t a[2] = {PtrToToken(pCustom), ProxyKeyHandler(unknownKeyHandler)};
+        ScopedEphemeralProxy khProxy;
+        uint32_t a[2] = {PtrToToken(pCustom), khProxy.BindKeyHandler(unknownKeyHandler)};
         VCallU32(m_g, 8, a, 2);
     }
     void ParseVehicle(vehicleparams_t *pVehicle, IVPhysicsKeyHandler *unknownKeyHandler) override {
@@ -160,7 +175,8 @@ public:
         ScopedKeyParse kp(gv.addr, pVehicle,
                           [](uint32_t g, void *h) { memcpy(h, M + g, sizeof(vehicleparams_t)); },
                           [](const void *h, uint32_t g) { memcpy(M + g, h, sizeof(vehicleparams_t)); });
-        uint32_t a[2] = {gv.addr, ProxyKeyHandler(unknownKeyHandler)};
+        ScopedEphemeralProxy khProxy;
+        uint32_t a[2] = {gv.addr, khProxy.BindKeyHandler(unknownKeyHandler)};
         VCallU32(m_g, 9, a, 2);
         if (pVehicle) memcpy(pVehicle, M + gv.addr, sizeof(*pVehicle));
     }
@@ -184,7 +200,8 @@ public:
                               W32(g + 0, static_cast<uint32_t>(r->bSelfCollisions));
                               W32(g + 4, UnwrapCollisionSet(r->pCollisionSet));
                           });
-        uint32_t a[2] = {gr.addr, ProxyKeyHandler(unknownKeyHandler)};
+        ScopedEphemeralProxy khProxy;
+        uint32_t a[2] = {gr.addr, khProxy.BindKeyHandler(unknownKeyHandler)};
         VCallU32(m_g, 11, a, 2);
         if (pRules) {
             pRules->bSelfCollisions = static_cast<int>(R32(gr.addr + 0));
@@ -198,12 +215,14 @@ public:
         ScopedKeyParse kp(gf.addr, pFriction,
                           [](uint32_t g, void *h) { memcpy(h, M + g, sizeof(ragdollanimatedfriction_t)); },
                           [](const void *h, uint32_t g) { memcpy(M + g, h, sizeof(ragdollanimatedfriction_t)); });
-        uint32_t a[2] = {gf.addr, ProxyKeyHandler(unknownKeyHandler)};
+        ScopedEphemeralProxy khProxy;
+        uint32_t a[2] = {gf.addr, khProxy.BindKeyHandler(unknownKeyHandler)};
         VCallU32(m_g, 12, a, 2);
         if (pFriction) memcpy(pFriction, M + gf.addr, sizeof(*pFriction));
     }
 private:
     uint32_t m_g;
+    uint32_t m_ownedKeyBuf = 0;
 };
 
 class CHavokPhysicsCollision final : public IPhysicsCollision {
@@ -300,8 +319,11 @@ public:
     }
 
     void ConvexesFromConvexPolygon(const Vector &vPolyNormal, const Vector *pPoints, int iPointCount, CPhysConvex **pOutput) override {
+        if (iPointCount <= 0 || !pOutput) return;
+        uint64_t totalBytes = 12ULL + static_cast<uint64_t>(iPointCount) * 16ULL;
+        if (totalBytes > 0x7FFFFFFFULL) return;
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        GuestScratch gs(12 + static_cast<uint32_t>(iPointCount * 12) + static_cast<uint32_t>(iPointCount * 4));
+        GuestScratch gs(static_cast<uint32_t>(totalBytes));
         memcpy(M + gs.addr, &vPolyNormal, 12);
         uint32_t gPts = gs.addr + 12;
         if (pPoints && iPointCount > 0) memcpy(M + gPts, pPoints, static_cast<size_t>(iPointCount) * 12);
@@ -520,7 +542,8 @@ public:
         memcpy(M + gOrg, &collideOrigin, 12);
         memcpy(M + gAng, &collideAngles, 12);
         memset(M + gTr, 0, 84);
-        uint32_t a[7] = {gRay, contentsMask, ProxyConvexInfo(pConvexInfo), HostOpaqueToGuest(pCollide), gOrg, gAng, gTr};
+        ScopedEphemeralProxy ciProxy;
+        uint32_t a[7] = {gRay, contentsMask, ciProxy.BindConvexInfo(pConvexInfo), HostOpaqueToGuest(pCollide), gOrg, gAng, gTr};
         VCallU32(Guest(), 34, a, 7);
         if (ptr) MarshalTraceFromGuest(gTr, ptr);
     }
@@ -575,17 +598,41 @@ public:
     }
     IVPhysicsKeyParser *VPhysicsKeyParserCreate(const char *pKeyData) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        uint32_t len = pKeyData ? static_cast<uint32_t>(strlen(pKeyData) + 1) : 1u;
-        GuestScratch gk(len);
-        if (pKeyData) memcpy(M + gk.addr, pKeyData, len);
-        else M[gk.addr] = 0;
-        uint32_t a[1] = {pKeyData ? gk.addr : 0u};
-        return WrapKeyParser(VCallU32(Guest(), 39, a, 1));
+        uint32_t gk = 0;
+        if (pKeyData) {
+            size_t slen = strlen(pKeyData) + 1;
+            if (slen > UINT32_MAX) return nullptr;
+            uint32_t len = static_cast<uint32_t>(slen);
+            gk = GuestAlloc(len);
+            memcpy(M + gk, pKeyData, len);
+        }
+        uint32_t a[1] = {gk};
+        uint32_t gp = VCallU32(Guest(), 39, a, 1);
+        if (!gp) {
+            if (gk) GuestFree(gk);
+            return nullptr;
+        }
+        return WrapKeyParser(gp, gk);
     }
     IVPhysicsKeyParser *VPhysicsKeyParserCreate(vcollide_t *pVCollide) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         uint32_t gVC = pVCollide ? LookupTrackedVCollide(pVCollide) : 0;
-        if (!gVC) return VPhysicsKeyParserCreate(pVCollide ? pVCollide->pKeyValues : nullptr);
+        if (!gVC) {
+            if (pVCollide && pVCollide->pKeyValues && pVCollide->isPacked && pVCollide->descSize > 0) {
+                uint32_t sz = pVCollide->descSize;
+                uint32_t gk = GuestAlloc(sz + 1u);
+                memcpy(M + gk, pVCollide->pKeyValues, sz);
+                M[gk + sz] = 0;
+                uint32_t a[1] = {gk};
+                uint32_t gp = VCallU32(Guest(), 39, a, 1);
+                if (!gp) {
+                    GuestFree(gk);
+                    return nullptr;
+                }
+                return WrapKeyParser(gp, gk);
+            }
+            return VPhysicsKeyParserCreate(pVCollide ? pVCollide->pKeyValues : nullptr);
+        }
         uint32_t a[1] = {gVC};
         return WrapKeyParser(VCallU32(Guest(), 40, a, 1));
     }
@@ -680,7 +727,7 @@ public:
     }
     void *VCollideAllocUserData(vcollide_t *pVCollide, size_t userDataSize) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        if (!pVCollide) return nullptr;
+        if (!pVCollide || userDataSize > UINT32_MAX) return nullptr;
         uint32_t gVC = LookupTrackedVCollide(pVCollide);
         if (!gVC) return nullptr;
         uint32_t a[2] = {gVC, static_cast<uint32_t>(userDataSize)};
@@ -727,12 +774,17 @@ public:
         }
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         int hullCount = pHullList->m_nConvexHulls;
-        int maxVertEnd = 0;
+        int64_t maxVertEnd = 0;
         for (int i = 0; i < hullCount; ++i) {
-            int end = pHullList->m_pHull[i].m_nVertStart + pHullList->m_pHull[i].m_nVertCount;
+            if (pHullList->m_pHull[i].m_nVertStart < 0 || pHullList->m_pHull[i].m_nVertCount < 0) {
+                if (ptr) { memset(ptr, 0, sizeof(*ptr)); ptr->fraction = 1.0f; }
+                return -1;
+            }
+            int64_t end = static_cast<int64_t>(pHullList->m_pHull[i].m_nVertStart) + pHullList->m_pHull[i].m_nVertCount;
             if (end > maxVertEnd) maxVertEnd = end;
         }
-        if (maxVertEnd <= 0) {
+        uint64_t totalBytes = 264ULL + static_cast<uint64_t>(hullCount) * 16ULL + static_cast<uint64_t>(maxVertEnd) * 12ULL;
+        if (maxVertEnd <= 0 || totalBytes > 0x7FFFFFFFULL) {
             if (ptr) { memset(ptr, 0, sizeof(*ptr)); ptr->fraction = 1.0f; }
             return -1;
         }
@@ -899,11 +951,14 @@ void DropCollisionQueryWrapper(uint32_t g) {
     }
 }
 
-IVPhysicsKeyParser *WrapKeyParser(uint32_t g) {
+IVPhysicsKeyParser *WrapKeyParser(uint32_t g, uint32_t ownedKeyBuf) {
     if (!g) return nullptr;
     auto it = g_keyWrappers.find(g);
-    if (it != g_keyWrappers.end()) return it->second;
-    auto *w = new CHavokKeyParser(g);
+    if (it != g_keyWrappers.end()) {
+        if (ownedKeyBuf) it->second->SetOwnedKeyBuf(ownedKeyBuf);
+        return it->second;
+    }
+    auto *w = new CHavokKeyParser(g, ownedKeyBuf);
     g_keyWrappers[g] = w;
     return w;
 }

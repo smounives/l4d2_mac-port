@@ -19,6 +19,10 @@
 #include <fcntl.h>
 #include "SDL.h"
 #endif
+#if defined(POSIX)
+#include <dlfcn.h>
+#include "tier1/keyvalues.h"
+#endif
 #include "quakedef.h"
 #include "igame.h"
 #include "errno.h"
@@ -1478,12 +1482,107 @@ void Sys_SetRegKeyValueUnderRoot( HKEY rootKey, const char *pszSubKey, const cha
 }
 #endif
 
+#if defined(POSIX)
+static bool Sys_GetSteamUILanguage_Posix( char *pszOut, int nOutLen )
+{
+	if ( !pszOut || nOutLen <= 0 )
+		return false;
+
+	// Step A: live Steam UI language via ISteamUtils::GetSteamUILanguage()
+	typedef int ( *GetHSteamPipeFn_t )( void );
+	typedef void *( *SteamUtilsFn_t )( void );
+	typedef const char *( *GetSteamUILanguageFn_t )( void * );
+	GetHSteamPipeFn_t fnGetPipe = (GetHSteamPipeFn_t)dlsym( RTLD_DEFAULT, "SteamAPI_GetHSteamPipe" );
+	SteamUtilsFn_t fnUtils = (SteamUtilsFn_t)dlsym( RTLD_DEFAULT, "SteamAPI_SteamUtils_v010" );
+	GetSteamUILanguageFn_t fnLang = (GetSteamUILanguageFn_t)dlsym( RTLD_DEFAULT, "SteamAPI_ISteamUtils_GetSteamUILanguage" );
+	if ( fnGetPipe && fnUtils && fnLang && fnGetPipe() != 0 )
+	{
+		void *pUtils = fnUtils();
+		const char *pchLang = pUtils ? fnLang( pUtils ) : NULL;
+		if ( pchLang && pchLang[0] && Q_stricmp( pchLang, "unknown" ) != 0 )
+		{
+			Q_strncpy( pszOut, pchLang, nOutLen );
+			return true;
+		}
+	}
+
+	// Step B: fallback to Steam client registry.vdf (HKCU/Software/Valve/Steam/language)
+	const char *pszHome = getenv( "HOME" );
+	if ( !pszHome || !pszHome[0] )
+		return false;
+
+	char szPath[MAX_PATH];
+#ifdef OSX
+	Q_snprintf( szPath, sizeof( szPath ), "%s/Library/Application Support/Steam/registry.vdf", pszHome );
+#else
+	Q_snprintf( szPath, sizeof( szPath ), "%s/.steam/registry.vdf", pszHome );
+#endif
+	FILE *fp = fopen( szPath, "rb" );
+	if ( !fp )
+		return false;
+
+	if ( fseek( fp, 0, SEEK_END ) != 0 )
+	{
+		fclose( fp );
+		return false;
+	}
+	long lSize = ftell( fp );
+	if ( lSize <= 0 || lSize > 256 * 1024 || fseek( fp, 0, SEEK_SET ) != 0 )
+	{
+		fclose( fp );
+		return false;
+	}
+
+	char *pBuf = new char[ (size_t)lSize + 1 ];
+	size_t nRead = fread( pBuf, 1, (size_t)lSize, fp );
+	fclose( fp );
+	pBuf[ nRead ] = '\0';
+
+	bool bFound = false;
+	KeyValues *pReg = new KeyValues( "Registry" );
+	if ( pReg->LoadFromBuffer( szPath, pBuf ) )
+	{
+		KeyValues *pSteam = NULL;
+		if ( KeyValues *pHKCU = pReg->FindKey( "HKCU" ) )
+			if ( KeyValues *pSw = pHKCU->FindKey( "Software" ) )
+				if ( KeyValues *pValve = pSw->FindKey( "Valve" ) )
+					pSteam = pValve->FindKey( "Steam" );
+
+		if ( pSteam )
+		{
+			const char *pchLang = pSteam->GetString( "language", "" );
+			if ( !pchLang || !pchLang[0] )
+			{
+				if ( KeyValues *pGlobal = pSteam->FindKey( "steamglobal" ) )
+					pchLang = pGlobal->GetString( "language", "" );
+			}
+			if ( pchLang && pchLang[0] && Q_stricmp( pchLang, "unknown" ) != 0 )
+			{
+				Q_strncpy( pszOut, pchLang, nOutLen );
+				bFound = true;
+			}
+		}
+	}
+
+	pReg->deleteThis();
+	delete[] pBuf;
+	return bFound;
+}
+#endif
+
 void Sys_GetRegKeyValue( char *pszSubKey, char *pszElement,	char *pszReturnString, int nReturnLength, char *pszDefaultValue )
 {
 #if defined(_WIN32)
 	Sys_GetRegKeyValueUnderRoot( HKEY_CURRENT_USER, pszSubKey, pszElement, pszReturnString, nReturnLength, pszDefaultValue );
 #else
-	//hushed Assert( !"Impl me" );
+	if ( pszSubKey && pszElement &&
+		Q_stricmp( pszSubKey, "Software\\Valve\\Steam" ) == 0 &&
+		Q_stricmp( pszElement, "Language" ) == 0 )
+	{
+		if ( Sys_GetSteamUILanguage_Posix( pszReturnString, nReturnLength ) )
+			return;
+	}
+
 	// Copying a string to itself is both unnecessary and illegal.
 	if ( pszReturnString != pszDefaultValue )
 	{

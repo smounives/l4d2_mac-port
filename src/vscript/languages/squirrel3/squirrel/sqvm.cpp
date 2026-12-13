@@ -1312,7 +1312,7 @@ bool SQVM::Get(const SQObjectPtr &self,const SQObjectPtr &key,SQObjectPtr &dest,
 	case OT_STRING:
 		if(sq_isnumeric(key)){
 			SQInteger n = tointeger(key);
-			if(abs((int)n) < _string(self)->_len) {
+			if(n > -_string(self)->_len && n < _string(self)->_len) {
 				if(n < 0) n = _string(self)->_len - n;
 				dest = SQInteger(_stringval(self)[n]);
 				return true;

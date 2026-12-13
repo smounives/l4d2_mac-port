@@ -28,7 +28,19 @@ struct CpuFrameGuard {
     }
 };
 
+static int g_guestCallDepth = 0;
+
+struct ScopedGuestEnter {
+    ScopedGuestEnter() {
+        if (g_guestCallDepth++ == 0) rt_guest_enter();
+    }
+    ~ScopedGuestEnter() {
+        if (--g_guestCallDepth == 0) rt_guest_leave();
+    }
+};
+
 uint32_t CallU32(uint32_t fn, const uint32_t *args, size_t count) {
+    ScopedGuestEnter guestEnter;
     CpuFrameGuard guard(g_havokCpu);
     uint32_t sp = g_havokCpu.esp - 16u;
     sp -= ((sp - (uint32_t)count * 4u) & 15u);
@@ -42,6 +54,7 @@ uint32_t CallU32(uint32_t fn, const uint32_t *args, size_t count) {
 }
 
 float CallF32(uint32_t fn, const uint32_t *args, size_t count) {
+    ScopedGuestEnter guestEnter;
     CpuFrameGuard guard(g_havokCpu);
     uint32_t sp = g_havokCpu.esp - 16u;
     sp -= ((sp - (uint32_t)count * 4u) & 15u);
@@ -55,6 +68,7 @@ float CallF32(uint32_t fn, const uint32_t *args, size_t count) {
 }
 
 void CallSRet(uint32_t fn, uint32_t sret_guest, const uint32_t *args, size_t count) {
+    ScopedGuestEnter guestEnter;
     CpuFrameGuard guard(g_havokCpu);
     size_t total = count + 1;
     uint32_t sp = g_havokCpu.esp - 16u;
@@ -101,7 +115,10 @@ uint32_t PtrToToken(void *hostPtr) {
     auto it = g_ptrToTok.find(hostPtr);
     if (it != g_ptrToTok.end()) return it->second;
     uint32_t tok = g_nextToken;
-    g_nextToken += 2u;
+    while (tok == 0 || g_tokToPtr.count(tok)) {
+        tok += 2u;
+    }
+    g_nextToken = tok + 2u;
     g_ptrToTok[hostPtr] = tok;
     g_tokToPtr[tok] = hostPtr;
     return tok;
@@ -212,13 +229,36 @@ void MarshalSolidFromGuest(uint32_t guestSolid, solid_t *host) {
     host->index = static_cast<int>(R32(guestSolid + 1548));
     host->contents = static_cast<int>(R32(guestSolid + 1552));
     // objectparams_t at +1556 (44 bytes)
-    host->params.massCenterOverride = nullptr; // filled by caller if needed, keyparser normally uses solid->massCenterOverride
+    uint32_t gMcoPtr = R32(guestSolid + 1556);
+    if (gMcoPtr == 0) {
+        host->params.massCenterOverride = nullptr;
+    } else if (gMcoPtr == guestSolid + 1536) {
+        host->params.massCenterOverride = &host->massCenterOverride;
+    } else if ((gMcoPtr & 1u) != 0) {
+        host->params.massCenterOverride = static_cast<Vector *>(TokenToPtr(gMcoPtr));
+    } else {
+        memcpy(&host->massCenterOverride, M + gMcoPtr, sizeof(Vector));
+        host->params.massCenterOverride = &host->massCenterOverride;
+    }
     host->params.mass = *reinterpret_cast<const float *>(M + guestSolid + 1560);
     host->params.inertia = *reinterpret_cast<const float *>(M + guestSolid + 1564);
     host->params.damping = *reinterpret_cast<const float *>(M + guestSolid + 1568);
     host->params.rotdamping = *reinterpret_cast<const float *>(M + guestSolid + 1572);
     host->params.rotInertiaLimit = *reinterpret_cast<const float *>(M + guestSolid + 1576);
-    host->params.pName = nullptr;
+    uint32_t gNamePtr = R32(guestSolid + 1580);
+    if (gNamePtr == 0) {
+        host->params.pName = nullptr;
+    } else if (gNamePtr == guestSolid + 0) {
+        host->params.pName = host->name;
+    } else if ((gNamePtr & 1u) != 0) {
+        host->params.pName = static_cast<const char *>(TokenToPtr(gNamePtr));
+    } else {
+        const char *gn = reinterpret_cast<const char *>(M + gNamePtr);
+        size_t len = strnlen(gn, sizeof(host->name) - 1);
+        memcpy(host->name, gn, len);
+        host->name[len] = 0;
+        host->params.pName = host->name;
+    }
     host->params.pGameData = TokenToPtr(R32(guestSolid + 1584));
     host->params.volume = *reinterpret_cast<const float *>(M + guestSolid + 1588);
     host->params.dragCoefficient = *reinterpret_cast<const float *>(M + guestSolid + 1592);
@@ -234,6 +274,16 @@ void MarshalSolidToGuest(const solid_t *host, uint32_t guestSolid) {
     W32(guestSolid + 1548, static_cast<uint32_t>(host->index));
     W32(guestSolid + 1552, static_cast<uint32_t>(host->contents));
     MarshalObjectParamsToGuest(&host->params, guestSolid + 1556, 0, 0);
+    if (host->params.massCenterOverride == &host->massCenterOverride) {
+        W32(guestSolid + 1556, guestSolid + 1536);
+    } else if (host->params.massCenterOverride != nullptr) {
+        W32(guestSolid + 1556, PtrToToken(const_cast<Vector *>(host->params.massCenterOverride)));
+    }
+    if (host->params.pName == host->name) {
+        W32(guestSolid + 1580, guestSolid + 0);
+    } else if (host->params.pName != nullptr) {
+        W32(guestSolid + 1580, PtrToToken(const_cast<char *>(host->params.pName)));
+    }
 }
 
 void MarshalFluidFromGuest(uint32_t guestFluid, fluid_t *host) {
@@ -412,9 +462,48 @@ struct ProxyRecord {
     uint32_t guestProxy;
 };
 
-static std::unordered_map<void *, ProxyRecord> g_cbProxies;
+struct ProxyKey {
+    CallbackKind kind;
+    void *hostPtr;
+    bool operator==(const ProxyKey &o) const { return kind == o.kind && hostPtr == o.hostPtr; }
+};
+
+struct ProxyKeyHash {
+    size_t operator()(const ProxyKey &k) const {
+        return (static_cast<size_t>(k.kind) * 1315423911u) ^ reinterpret_cast<uintptr_t>(k.hostPtr);
+    }
+};
+
+struct EphemeralSlot {
+    ProxyRecord rec;
+    uint32_t addr;
+};
+
+struct VMBuf { uint32_t addr = 0; size_t cap = 0; };
+static std::unordered_map<uint32_t, VMBuf> g_vmVertBufs;
+static std::unordered_map<uint32_t, VMBuf> g_vmHullBufs;
+
+static std::unordered_map<ProxyKey, ProxyRecord, ProxyKeyHash> g_cbProxies;
 static std::unordered_map<uint32_t, ProxyRecord *> g_cbByProxyAddr;
 static uint32_t g_vtables[16] = {0};
+
+void PurgeGuestBridgeState() {
+    for (auto &kv : g_vmVertBufs) {
+        if (kv.second.addr) GuestFree(kv.second.addr);
+    }
+    g_vmVertBufs.clear();
+    for (auto &kv : g_vmHullBufs) {
+        if (kv.second.addr) GuestFree(kv.second.addr);
+    }
+    g_vmHullBufs.clear();
+    for (auto &kv : g_cbProxies) {
+        g_cbByProxyAddr.erase(kv.second.guestProxy);
+        if (kv.second.guestProxy) GuestFree(kv.second.guestProxy);
+    }
+    g_cbProxies.clear();
+    g_ptrToTok.clear();
+    g_tokToPtr.clear();
+}
 
 // Guest IPhysicsCollisionData wrapper for collision event callbacks.
 class GuestCollisionDataAdapter final : public IPhysicsCollisionData {
@@ -573,8 +662,8 @@ static int HandleCallback(CPU *c, const char *name) {
             switch (slot) {
                 case 0: { // ShouldCollide(obj0, obj1, gdata0, gdata1, cache0&, cache1&)
                     PhysicsCollisionRulesCache_t c0{}, c1{};
-                    memcpy(&c0, M + arg5, sizeof(c0));
-                    memcpy(&c1, M + arg6, sizeof(c1));
+                    if (arg5) memcpy(&c0, M + arg5, sizeof(c0));
+                    if (arg6) memcpy(&c1, M + arg6, sizeof(c1));
                     c->eax = static_cast<uint32_t>(sv->ShouldCollide(
                         WrapObject(arg1), WrapObject(arg2),
                         TokenToPtr(arg3), TokenToPtr(arg4), c0, c1));
@@ -674,8 +763,8 @@ static int HandleCallback(CPU *c, const char *name) {
                 if (k->guestData == arg1 && k->hostData) { match = k; break; }
             }
             void *hostData = match ? match->hostData : TokenToPtr(arg1);
-            if (match && match->syncFromGuest) match->syncFromGuest(arg1, hostData);
             if (slot == 0) {
+                if (match && match->syncFromGuest) match->syncFromGuest(arg1, hostData);
                 kh->ParseKeyValue(hostData,
                                   arg2 ? reinterpret_cast<const char *>(M + arg2) : nullptr,
                                   arg3 ? reinterpret_cast<const char *>(M + arg3) : nullptr);
@@ -698,9 +787,6 @@ static int HandleCallback(CPU *c, const char *name) {
                 list.vertexCount = static_cast<int>(R32(arg2 + 12));
                 list.surfacePropsIndex = static_cast<int>(R32(arg2 + 16));
                 vm->GetVirtualMesh(TokenToPtr(arg1), &list);
-                struct VMBuf { uint32_t addr = 0; size_t cap = 0; };
-                static std::unordered_map<uint32_t, VMBuf> s_vmVertBufs;
-                static std::unordered_map<uint32_t, VMBuf> s_vmHullBufs;
                 auto ensureBuf = [](std::unordered_map<uint32_t, VMBuf> &map, uint32_t key, size_t needed) -> uint32_t {
                     VMBuf &b = map[key];
                     if (needed > b.cap) {
@@ -714,7 +800,7 @@ static int HandleCallback(CPU *c, const char *name) {
                 uint32_t gVerts = 0, gHull = 0;
                 if (list.pVerts && list.vertexCount > 0) {
                     size_t vBytes = static_cast<size_t>(list.vertexCount) * sizeof(Vector);
-                    gVerts = ensureBuf(s_vmVertBufs, proxyAddr, vBytes);
+                    gVerts = ensureBuf(g_vmVertBufs, proxyAddr, vBytes);
                     memcpy(M + gVerts, list.pVerts, vBytes);
                 }
                 if (list.pHull) {
@@ -728,7 +814,7 @@ static int HandleCallback(CPU *c, const char *name) {
                         const byte *hdr = p + 4u + i * 5u;
                         hullBytes += static_cast<size_t>(hdr[0]) * 4u + static_cast<size_t>(hdr[2]) * 2u;
                     }
-                    gHull = ensureBuf(s_vmHullBufs, proxyAddr, hullBytes);
+                    gHull = ensureBuf(g_vmHullBufs, proxyAddr, hullBytes);
                     memcpy(M + gHull, list.pHull, hullBytes);
                 }
                 W32(arg2 + 0, gVerts);
@@ -777,8 +863,9 @@ RT_SHIM_PROVIDER(havok_callback_shim)
 
 static uint32_t EnsureProxy(CallbackKind kind, void *hostPtr, int numSlots, const char *prefix) {
     if (!hostPtr) return 0;
-    auto it = g_cbProxies.find(hostPtr);
-    if (it != g_cbProxies.end() && it->second.kind == kind) {
+    ProxyKey key{kind, hostPtr};
+    auto it = g_cbProxies.find(key);
+    if (it != g_cbProxies.end()) {
         return it->second.guestProxy;
     }
     if (!g_vtables[kind]) {
@@ -787,12 +874,47 @@ static uint32_t EnsureProxy(CallbackKind kind, void *hostPtr, int numSlots, cons
     uint32_t proxy = GuestAlloc(8);
     W32(proxy, g_vtables[kind]);
     W32(proxy + 4, 0);
-    auto &rec = g_cbProxies[hostPtr];
+    auto &rec = g_cbProxies[key];
     rec.kind = kind;
     rec.hostPtr = hostPtr;
     rec.guestProxy = proxy;
     g_cbByProxyAddr[proxy] = &rec;
     return proxy;
+}
+
+ScopedEphemeralProxy::~ScopedEphemeralProxy() {
+    if (m_addr) {
+        g_cbByProxyAddr.erase(m_addr);
+        GuestFree(m_addr);
+        m_addr = 0;
+    }
+    delete m_slot;
+    m_slot = nullptr;
+}
+
+static uint32_t BindEphemeral(ScopedEphemeralProxy *self, uint32_t &addrOut, EphemeralSlot *&slotOut,
+                              CallbackKind kind, void *hostPtr, int numSlots, const char *prefix) {
+    if (!hostPtr) return 0;
+    if (!g_vtables[kind]) {
+        g_vtables[kind] = MakeVTable(numSlots, prefix);
+    }
+    uint32_t proxy = GuestAlloc(8);
+    W32(proxy, g_vtables[kind]);
+    W32(proxy + 4, 0);
+    slotOut = new EphemeralSlot{{kind, hostPtr, proxy}, proxy};
+    addrOut = proxy;
+    g_cbByProxyAddr[proxy] = &slotOut->rec;
+    return proxy;
+}
+
+uint32_t ScopedEphemeralProxy::BindTraceFilter(IPhysicsTraceFilter *cb) {
+    return BindEphemeral(this, m_addr, m_slot, CB_TRACE_FILTER, cb, 2, "tracef");
+}
+uint32_t ScopedEphemeralProxy::BindConvexInfo(IConvexInfo *cb) {
+    return BindEphemeral(this, m_addr, m_slot, CB_CONVEX_INFO, cb, 1, "cvxinf");
+}
+uint32_t ScopedEphemeralProxy::BindKeyHandler(IVPhysicsKeyHandler *cb) {
+    return BindEphemeral(this, m_addr, m_slot, CB_KEY_HANDLER, cb, 2, "keyh");
 }
 
 uint32_t ProxyCollisionEvent(IPhysicsCollisionEvent *cb) { return EnsureProxy(CB_COLLISION_EVENT, cb, 10, "collev"); }

@@ -680,12 +680,24 @@ void CEngineVGui::Init()
 	VGui_InitMatSysInterfacesList( "BaseUI", &g_AppSystemFactory, 1 );
 
 #ifdef POSIX
-	if ( Steam3Client().SteamApps() )
 	{
-		// just follow the language steam wants you to be
-		const char *lang = Steam3Client().SteamApps()->GetCurrentGameLanguage();
-		if ( lang && Q_strlen(lang) )
-			vgui::system()->SetRegistryString( "HKEY_CURRENT_USER\\Software\\Valve\\Steam\\Language", lang );
+		char szSteamLang[64] = "";
+		if ( CommandLine()->CheckParm( "-language" ) )
+		{
+			Q_strncpy( szSteamLang, CommandLine()->ParmValue( "-language", "english" ), sizeof( szSteamLang ) );
+		}
+		else
+		{
+			Sys_GetRegKeyValue( "Software\\Valve\\Steam", "Language", szSteamLang, sizeof( szSteamLang ), "" );
+			if ( ( !szSteamLang[0] || !Q_stricmp( szSteamLang, "unknown" ) ) && Steam3Client().SteamApps() )
+			{
+				const char *lang = Steam3Client().SteamApps()->GetCurrentGameLanguage();
+				if ( lang && Q_strlen( lang ) )
+					Q_strncpy( szSteamLang, lang, sizeof( szSteamLang ) );
+			}
+		}
+		if ( szSteamLang[0] && Q_stricmp( szSteamLang, "unknown" ) )
+			vgui::system()->SetRegistryString( "HKEY_CURRENT_USER\\Software\\Valve\\Steam\\Language", szSteamLang );
 	}
 #endif
 	

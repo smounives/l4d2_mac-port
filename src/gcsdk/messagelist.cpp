@@ -132,11 +132,11 @@ void CMessageList::PrintStats( bool bShowZero )
 			continue;
 
 		DMsg( "console", 2,
-			"%5u %-46s %10u %14I64u %10u\n",
+			"%5u %-46s %10u %14llu %10u\n",
 			m_vecMsgInfo[n].eMsg,
 			m_vecMsgInfo[n].pchMsgName,
 			m_vecMsgInfo[n].nTimesSent,
-			m_vecMsgInfo[n].uBytesSent,
+			(unsigned long long)m_vecMsgInfo[n].uBytesSent,
 			uPerSend );
 	}
 

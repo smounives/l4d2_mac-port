@@ -3378,20 +3378,23 @@ void CL_InitLanguageCvar()
 		const char *lang = CommandLine()->ParmValue( "-language", "english" );
 		cl_language.SetValue( ( lang && Q_strlen( lang ) ) ? lang : "english" );
 	}
-	else if ( Steam3Client().SteamApps() )
+	else
 	{
-		// just follow the language steam wants you to be
-		const char *lang = Steam3Client().SteamApps()->GetCurrentGameLanguage();
-		if ( lang && Q_strlen(lang) )
+		char language[64] = "";
+		Sys_GetRegKeyValue( "Software\\Valve\\Steam", "Language", language, sizeof(language), "" );
+		if ( ( !language[0] || !Q_stricmp( language, "unknown" ) ) && Steam3Client().SteamApps() )
 		{
-			cl_language.SetValue( lang );
+			const char *lang = Steam3Client().SteamApps()->GetCurrentGameLanguage();
+			if ( lang && Q_strlen(lang) )
+			{
+				Q_strncpy( language, lang, sizeof(language) );
+			}
 		}
-		else 
-			cl_language.SetValue( "english" );
-	}
-	else 
-	{
-		cl_language.SetValue( "english" );		
+		if ( !language[0] || !Q_stricmp( language, "unknown" ) )
+		{
+			Q_strncpy( language, "english", sizeof(language) );
+		}
+		cl_language.SetValue( language );
 	}
 #else
 	cl_language.SetValue( "english" );	

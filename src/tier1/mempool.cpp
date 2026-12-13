@@ -43,6 +43,10 @@ CUtlMemoryPool::CUtlMemoryPool( int blockSize, int numElements, int growMode, co
 #endif
 
 	m_nAlignment = ( nAlignment != 0 ) ? nAlignment : 1;
+	if ( m_nAlignment < (int)sizeof(void*) )
+	{
+		m_nAlignment = sizeof(void*);
+	}
 	Assert( IsPowerOfTwo( m_nAlignment ) );
 	m_BlockSize = blockSize < sizeof(void*) ? sizeof(void*) : blockSize;
 	m_BlockSize = AlignValue( m_BlockSize, m_nAlignment );
@@ -125,8 +129,8 @@ void CUtlMemoryPool::ReportLeaks()
 	for( CBlob *pCur=m_BlobHead.m_pNext; pCur != &m_BlobHead; pCur=pCur->m_pNext )
 	{
 		// scan the memory block and dump the leaks
-		char *scanPoint = (char *)pCur->m_Data;
-		char *scanEnd = pCur->m_Data + pCur->m_NumBytes;
+		char *scanPoint = (char *)AlignValue( pCur->m_Data, m_nAlignment );
+		char *scanEnd = scanPoint + pCur->m_NumBytes;
 		bool needSpace = false;
 
 		while (scanPoint < scanEnd)
@@ -291,7 +295,8 @@ void CUtlMemoryPool::Free( void *memBlock )
 	bool bOK = false;
 	for( CBlob *pCur=m_BlobHead.m_pNext; pCur != &m_BlobHead; pCur=pCur->m_pNext )
 	{
-		if (memBlock >= pCur->m_Data && (char*)memBlock < (pCur->m_Data + pCur->m_NumBytes))
+		char *pBase = (char *)AlignValue( pCur->m_Data, m_nAlignment );
+		if (memBlock >= pBase && (char*)memBlock < (pBase + pCur->m_NumBytes))
 		{
 			bOK = true;
 		}

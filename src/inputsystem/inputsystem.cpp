@@ -1848,7 +1848,17 @@ void CInputSystem::PulseHapticOnSteamController( uint32 nControllerIndex, ESteam
 	ISteamInput006 *pSteamInput = GetSteamInputInterface();
 	if ( pSteamInput )
 	{
-		pSteamInput->Legacy_TriggerHapticPulse( (InputHandle_t)nControllerIndex, ePad, usDurationMicroSec );
+		if ( (uint64)nControllerIndex == STEAM_INPUT_HANDLE_ALL_CONTROLLERS )
+		{
+			pSteamInput->Legacy_TriggerHapticPulse( STEAM_INPUT_HANDLE_ALL_CONTROLLERS, ePad, usDurationMicroSec );
+			return;
+		}
+		InputHandle_t handles[STEAM_INPUT_MAX_COUNT];
+		int nConnected = pSteamInput->GetConnectedControllers( handles );
+		if ( nControllerIndex < (uint32)nConnected )
+		{
+			pSteamInput->Legacy_TriggerHapticPulse( handles[nControllerIndex], ePad, usDurationMicroSec );
+		}
 	}
 }
 

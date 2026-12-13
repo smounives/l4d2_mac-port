@@ -194,7 +194,10 @@ static SQInteger _g_blob_casti2f(HSQUIRRELVM v)
 {
 	SQInteger i;
 	sq_getinteger(v,2,&i);
-	sq_pushfloat(v,*((SQFloat *)&i));
+	int32 i32 = (int32)i;
+	SQFloat f = 0.0f;
+	memcpy(&f, &i32, sizeof(f));
+	sq_pushfloat(v,f);
 	return 1;
 }
 
@@ -202,7 +205,9 @@ static SQInteger _g_blob_castf2i(HSQUIRRELVM v)
 {
 	SQFloat f;
 	sq_getfloat(v,2,&f);
-	sq_pushinteger(v,*((SQInteger *)&f));
+	int32 i32 = 0;
+	memcpy(&i32, &f, sizeof(i32));
+	sq_pushinteger(v,(SQInteger)i32);
 	return 1;
 }
 

@@ -409,7 +409,7 @@ private:
 //---------------------------------------------------------
 // Append to a file
 //---------------------------------------------------------
-static int g_nAsyncWriteJobs;
+static CInterlockedInt g_nAsyncWriteJobs;
 
 class CFileAsyncWriteJob : public CFileAsyncJob
 {
@@ -870,7 +870,7 @@ static bool AsyncWriteJobFilter( CJob *pJob )
 
 void CBaseFileSystem::AsyncFinishAllWrites()
 {
-	if ( m_pThreadPool && g_nAsyncWriteJobs )
+	if ( m_pThreadPool && (int)g_nAsyncWriteJobs )
 	{
 		AUTO_LOCK( g_AsyncFinishMutex );
 		m_pThreadPool->ExecuteAll( AsyncWriteJobFilter );

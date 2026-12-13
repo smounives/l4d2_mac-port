@@ -813,6 +813,74 @@ int main(int argc, char **argv) {
         physcol->VPhysicsKeyParserDestroy(kpTest);
         assert(bkh.model == "props\\cs_office\\coffee_mug_p1");
         printf("[PASS] KeyParser Backslash Regression: model=\"%s\"\n", bkh.model.c_str());
+
+        // Regression test: ParseSolid with uninitialized stack solid_t and SetDefaults/override handlers
+        {
+            // 1) Uninitialized 0xAA-filled solid_t + null handler + masscenteroverride
+            solid_t s1;
+            memset(&s1, 0xAA, sizeof(s1));
+            IVPhysicsKeyParser *kp1 = physcol->VPhysicsKeyParserCreate(
+                "\"solid\" { \"index\" \"0\" \"mass\" \"42.5\" \"masscenteroverride\" \"1 2 3\" }");
+            assert(kp1 && !kp1->Finished() && strcasecmp(kp1->GetCurrentBlockName(), "solid") == 0);
+            kp1->ParseSolid(&s1, nullptr);
+            physcol->VPhysicsKeyParserDestroy(kp1);
+            assert(s1.params.massCenterOverride == &s1.massCenterOverride);
+            assert(fabsf(s1.massCenterOverride.x - 1.0f) < 1e-4f &&
+                   fabsf(s1.massCenterOverride.y - 2.0f) < 1e-4f &&
+                   fabsf(s1.massCenterOverride.z - 3.0f) < 1e-4f);
+            assert(fabsf(s1.params.mass - 42.5f) < 1e-4f);
+
+            // 2) Uninitialized 0xAA-filled solid_t (name/parent/surfaceprop[0]=0 like CStaticProp) + SetDefaults
+            struct SolidDefaultsHandler : public IVPhysicsKeyHandler {
+                void ParseKeyValue(void *, const char *, const char *) override {}
+                void SetDefaults(void *pData) override {
+                    auto *s = static_cast<solid_t *>(pData);
+                    memset(&s->params, 0, sizeof(s->params));
+                    s->params.mass = 1.0f;
+                    s->params.inertia = 1.0f;
+                    s->params.rotdamping = 1.0f;
+                    s->params.pName = "default";
+                    s->params.massCenterOverride = nullptr;
+                }
+            } sdh;
+            solid_t s2;
+            memset(&s2, 0xAA, sizeof(s2));
+            s2.name[0] = s2.parent[0] = s2.surfaceprop[0] = 0;
+            IVPhysicsKeyParser *kp2 = physcol->VPhysicsKeyParserCreate(
+                "\"solid\" { \"index\" \"0\" \"mass\" \"123.0\" \"surfaceprop\" \"metal\" }");
+            assert(kp2 && !kp2->Finished() && strcasecmp(kp2->GetCurrentBlockName(), "solid") == 0);
+            kp2->ParseSolid(&s2, &sdh);
+            physcol->VPhysicsKeyParserDestroy(kp2);
+            assert(s2.name[0] == '\0');
+            assert(s2.params.pName != nullptr && strcmp(s2.params.pName, "default") == 0);
+            assert(fabsf(s2.params.mass - 123.0f) < 1e-4f);
+            assert(strcmp(s2.surfaceprop, "metal") == 0);
+
+            // 3) Pre-populated solid_t + no-op SetDefaults (PhysSolidOverride / CSkipKeys pattern)
+            struct NoopHandler : public IVPhysicsKeyHandler {
+                void ParseKeyValue(void *, const char *, const char *) override {}
+                void SetDefaults(void *) override {}
+            } noopH;
+            static void *const kSentinelGameData = reinterpret_cast<void *>(0x1234);
+            solid_t s3{};
+            strcpy(s3.name, "bone0");
+            strcpy(s3.surfaceprop, "wood");
+            s3.params.mass = 50.0f;
+            s3.params.pName = "models/test.mdl";
+            s3.params.pGameData = kSentinelGameData;
+            IVPhysicsKeyParser *kp3 = physcol->VPhysicsKeyParserCreate(
+                "\"solid\" { \"mass\" \"200\" }");
+            assert(kp3 && !kp3->Finished() && strcasecmp(kp3->GetCurrentBlockName(), "solid") == 0);
+            kp3->ParseSolid(&s3, &noopH);
+            physcol->VPhysicsKeyParserDestroy(kp3);
+            assert(fabsf(s3.params.mass - 200.0f) < 1e-4f);
+            assert(strcmp(s3.name, "bone0") == 0);
+            assert(strcmp(s3.surfaceprop, "wood") == 0);
+            assert(s3.params.pName != nullptr && strcmp(s3.params.pName, "models/test.mdl") == 0);
+            assert(s3.params.pGameData == kSentinelGameData);
+
+            printf("[PASS] ParseSolid Uninitialized/SetDefaults/Override Regression\n");
+        }
     }
 
     physcol->VCollideUnload(&rampVCol);

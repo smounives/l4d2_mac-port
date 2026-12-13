@@ -368,7 +368,8 @@ public:
 	unsigned int operator()( const EntsByStringList_t &item ) const
 	{
 		COMPILE_TIME_ASSERT( sizeof(char *) == sizeof(intp) );
-		return HashInt( (int)(intp)item.iszStr.ToCStr() );
+		uintp p = (uintp)item.iszStr.ToCStr();
+		return HashInt( (int)( p ^ ( p >> 32 ) ) );
 	}
 };
 

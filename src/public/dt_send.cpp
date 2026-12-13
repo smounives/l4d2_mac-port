@@ -255,7 +255,7 @@ void SendProxy_UInt16ToInt32( const SendProp *pProp, const void *pStruct, const 
 
 void SendProxy_UInt32ToInt32( const SendProp *pProp, const void *pStruct, const void *pData, DVariant *pOut, int iElement, int objectID)
 {
-	*((uint32*)&pOut->m_Int) = *((const uint32*)pData);
+	pOut->m_Int = (int32)(*((const uint32*)pData));
 }
 
 void SendProxy_StringToString( const SendProp *pProp, const void *pStruct, const void *pData, DVariant *pOut, int iElement, int objectID)
@@ -286,7 +286,7 @@ float AssignRangeMultiplier( int nBits, double range )
 	if ( nBits == 32 )
 		iHighValue = 0xFFFFFFFE;
 	else
-		iHighValue = ((1 << (unsigned long)nBits) - 1);
+		iHighValue = ((1ULL << (unsigned long)nBits) - 1);
 
 	float fHighLowMul = iHighValue / range;
 	if ( CloseEnough( range, 0 ) )

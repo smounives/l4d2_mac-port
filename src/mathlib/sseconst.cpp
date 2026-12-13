@@ -63,7 +63,7 @@ const int32 ALIGN16 g_SIMD_SkipTailMask[4][4] ALIGN16_POST =
 	{ 0xffffffff, 0xffffffff, 0xffffffff, 0x00000000 },
 };
 
-const int32 ALIGN16 g_SIMD_EveryOtherMask[4] = { 0, ~0, 0, ~0 };
+const int32 ALIGN16 g_SIMD_EveryOtherMask[4] ALIGN16_POST = { 0, ~0, 0, ~0 };
 
 #ifdef _X360
 

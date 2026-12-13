@@ -517,7 +517,7 @@ void CHudWeaponSelection::Paint( void )
 				iPrimaryAmmo = iUpgradedAmmoCount;
 			}
 
-			V_snwprintf( wcAmmo, sizeof(wcAmmo), L"%d", iPrimaryAmmo );
+			V_snwprintf( wcAmmo, ARRAYSIZE(wcAmmo), L"%d", iPrimaryAmmo );
 			surface()->DrawSetTextFont( m_hPrimaryAmmoFont );
 			surface()->DrawSetTextColor( slotColor );
 			surface()->GetTextSize( m_hPrimaryAmmoFont, wcAmmo, wide, tall );
@@ -538,7 +538,7 @@ void CHudWeaponSelection::Paint( void )
 			int iReserveAmmo = pPlayer->GetAmmoCount( pPrimaryWeapon->GetPrimaryAmmoType() );
 			if ( iReserveAmmo > 0 && !pPrimaryWeapon->HasUpgrade( UPGRADE_WEAPON_INCENDIARY_AMMO ) && !pPrimaryWeapon->HasUpgrade( UPGRADE_WEAPON_EXPLOSIVE_AMMO ) )
 			{
-				V_snwprintf( wcAmmo, sizeof(wcAmmo), L"%d", iReserveAmmo );
+				V_snwprintf( wcAmmo, ARRAYSIZE(wcAmmo), L"%d", iReserveAmmo );
 				surface()->DrawSetTextFont( m_hReserveAmmoFont );
 				surface()->DrawSetTextColor( reserveAmmoColor );
 				surface()->GetTextSize( m_hReserveAmmoFont, wcAmmo, wide, tall );
@@ -661,7 +661,7 @@ void CHudWeaponSelection::Paint( void )
 		else if ( bUsesAmmo )
 		{
 			int iPistolAmmo = pSecondaryWeapon->Clip1();
-			V_snwprintf( wcAmmo, sizeof(wcAmmo), L"%d", iPistolAmmo );
+			V_snwprintf( wcAmmo, ARRAYSIZE(wcAmmo), L"%d", iPistolAmmo );
 			surface()->DrawSetTextFont( m_hPistolAmmoFont );
 			surface()->DrawSetTextColor( slotColor );
 			surface()->GetTextSize( m_hPistolAmmoFont, wcAmmo, wide, tall );

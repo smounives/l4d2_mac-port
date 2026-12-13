@@ -12,9 +12,9 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
-static unsigned long ReadDWord(FILE * fp) 
+static unsigned int ReadDWord(FILE * fp) 
 {
-	unsigned long ret;  
+	unsigned int ret = 0;
 	fread( &ret, 4, 1, fp );
 	return ret;
 }
@@ -26,7 +26,7 @@ static unsigned short ReadWord(FILE * fp)
 	return ret;
 }
 
-static void WriteDWord(FILE * fp, unsigned long val) 
+static void WriteDWord(FILE * fp, unsigned int val) 
 {
 	fwrite( &val, 4, 1, fp );
 }

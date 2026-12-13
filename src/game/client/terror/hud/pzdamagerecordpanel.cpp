@@ -535,7 +535,9 @@ void CHudPZDamageRecordPanel::ParseDmgMsg( hit_announcement_t iType, C_TerrorPla
 	// If we didn't put the extra num in, append it as a times
 	if ( !iExtraNum && m_pLines[iLine].m_iCurAmount > 1 && iType > LAST_DEATHMSG_ANNOUNCEMENT )
 	{
-		wcsncat( outputBuf, szBuf[2], sizeof(outputBuf)-1 );
+		size_t curLen = wcslen( outputBuf );
+		if ( curLen + 1 < ARRAYSIZE( outputBuf ) )
+			wcsncat( outputBuf, szBuf[2], ARRAYSIZE(outputBuf) - curLen - 1 );
 	}
 
 	m_pLines[iLine].m_pRecordLabel->SetText( outputBuf );

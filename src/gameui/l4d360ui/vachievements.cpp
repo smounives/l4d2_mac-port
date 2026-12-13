@@ -137,7 +137,7 @@ void AchievementListItem::SetGamerScore(int score)
 	wchar_t buffer[10];
 	wchar_t num[5];
 
-	V_snwprintf( num, sizeof(num), L"%d", m_GamerScore );
+	V_snwprintf( num, ARRAYSIZE(num), L"%d", m_GamerScore );
 	g_pVGuiLocalize->ConstructString( buffer, sizeof( buffer ), g_pVGuiLocalize->FindSafe( "#L4D360UI_Gamerscore_Progress" ), 1, num );
 
 	m_LblGamerscore->SetText( buffer );
@@ -836,8 +836,8 @@ void Achievements::ToggleDisplayType( bool bDisplayType )
 		}
 	}
 
-	_snwprintf( wTotalAchievements, sizeof(wTotalAchievements), L"%d", totalCount );
-	_snwprintf( wNumAchieved, sizeof(wTotalAchievements), L"%d",  m_bShowingAssets ? m_iAwardCompleteCount : m_iAchCompleteCount );
+	_snwprintf( wTotalAchievements, ARRAYSIZE(wTotalAchievements), L"%d", totalCount );
+	_snwprintf( wNumAchieved, ARRAYSIZE(wNumAchieved), L"%d",  m_bShowingAssets ? m_iAwardCompleteCount : m_iAchCompleteCount );
 	g_pVGuiLocalize->ConstructString( m_wAchievementsProgress, sizeof( m_wAchievementsProgress ), g_pVGuiLocalize->Find( "#L4D360UI_Achievement_Progress" ), 2, wNumAchieved, wTotalAchievements );
 	m_LblComplete->SetText( m_wAchievementsProgress );
 	m_flTotalProgress = static_cast<float>(m_bShowingAssets ? m_iAwardCompleteCount : m_iAchCompleteCount) / static_cast<float>(totalCount);

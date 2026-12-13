@@ -34,6 +34,8 @@
 #ifndef STACK_ALLOC_H
 #define STACK_ALLOC_H
 
+#include <stdint.h>
+
 #if 0
 
 /*Aligns the stack to a 'size' boundary */
@@ -48,7 +50,7 @@
 #else
 
 /*Aligns the stack to a 'size' boundary */
-#define ALIGN(stack, size) ((stack) += ((size) - (int)(stack)) & ((size) - 1))
+#define ALIGN(stack, size) ((stack) += ((size) - (intptr_t)(stack)) & ((size) - 1))
 
 /* Allocates 'size' elements of type 'type' on the stack */
 #define PUSH(stack, size, type) (ALIGN((stack),sizeof(type)),(stack)+=((size)*sizeof(type)),(type*)((stack)-((size)*sizeof(type))))

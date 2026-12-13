@@ -106,62 +106,65 @@ inline T *GuestToHostOpaque(uint32_t g) {
 }
 
 inline uint32_t HostOpaqueToGuest(const void *p) {
-    if (!p) return 0;
+    if (!p || !IsGuestAddress(p)) return 0;
     return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(M));
 }
 
 // Lossless 64-bit host void* <-> 32-bit guest token mapping (for pGameData, ObjectPairHash, etc.).
 uint32_t PtrToToken(void *hostPtr);
 void *TokenToPtr(uint32_t token);
+void PurgeGuestBridgeState();
 
 // Bidirectional wrapper tables for stateful Havok interfaces.
-IPhysicsObject *WrapObject(uint32_t guestObj);
-IPhysicsObject *WrapNewObject(uint32_t guestObj);
+IPhysicsObject *WrapObject(uint32_t guestObj, uint32_t ownerEnv = 0);
+IPhysicsObject *WrapNewObject(uint32_t guestObj, uint32_t ownerEnv = 0);
 uint32_t UnwrapObject(const IPhysicsObject *hostObj);
 void DropObjectWrapper(uint32_t guestObj);
 
 IPhysicsEnvironment *WrapEnvironment(uint32_t guestEnv);
 uint32_t UnwrapEnvironment(const IPhysicsEnvironment *hostEnv);
 void DropEnvironmentWrapper(uint32_t guestEnv);
+void PurgeEnvironmentWrappers(uint32_t guestEnv);
 
-IPhysicsConstraint *WrapConstraint(uint32_t guestPtr);
+IPhysicsConstraint *WrapConstraint(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapConstraint(const IPhysicsConstraint *hostPtr);
 void DropConstraintWrapper(uint32_t guestPtr);
 
-IPhysicsConstraintGroup *WrapConstraintGroup(uint32_t guestPtr);
+IPhysicsConstraintGroup *WrapConstraintGroup(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapConstraintGroup(const IPhysicsConstraintGroup *hostPtr);
 void DropConstraintGroupWrapper(uint32_t guestPtr);
 
-IPhysicsSpring *WrapSpring(uint32_t guestPtr);
+IPhysicsSpring *WrapSpring(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapSpring(const IPhysicsSpring *hostPtr);
 void DropSpringWrapper(uint32_t guestPtr);
 
-IPhysicsFluidController *WrapFluidController(uint32_t guestPtr);
+IPhysicsFluidController *WrapFluidController(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapFluidController(const IPhysicsFluidController *hostPtr);
 void DropFluidControllerWrapper(uint32_t guestPtr);
 
-IPhysicsFrictionSnapshot *WrapFrictionSnapshot(uint32_t guestPtr);
+IPhysicsFrictionSnapshot *WrapFrictionSnapshot(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapFrictionSnapshot(const IPhysicsFrictionSnapshot *hostPtr);
 void DropFrictionSnapshotWrapper(uint32_t guestPtr);
 
-IPhysicsMotionController *WrapMotionController(uint32_t guestPtr);
+IPhysicsMotionController *WrapMotionController(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapMotionController(const IPhysicsMotionController *hostPtr);
 void DropMotionControllerWrapper(uint32_t guestPtr);
 
-IPhysicsShadowController *WrapShadowController(uint32_t guestPtr);
+IPhysicsShadowController *WrapShadowController(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapShadowController(const IPhysicsShadowController *hostPtr);
 void DropShadowControllerWrapper(uint32_t guestPtr);
 
-IPhysicsPlayerController *WrapPlayerController(uint32_t guestPtr);
+IPhysicsPlayerController *WrapPlayerController(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapPlayerController(const IPhysicsPlayerController *hostPtr);
 void DropPlayerControllerWrapper(uint32_t guestPtr);
 
-IPhysicsVehicleController *WrapVehicleController(uint32_t guestPtr);
+IPhysicsVehicleController *WrapVehicleController(uint32_t guestPtr, uint32_t ownerEnv = 0);
 uint32_t UnwrapVehicleController(const IPhysicsVehicleController *hostPtr);
 void DropVehicleControllerWrapper(uint32_t guestPtr);
 
 IPhysicsCollisionSet *WrapCollisionSet(uint32_t guestPtr);
 uint32_t UnwrapCollisionSet(const IPhysicsCollisionSet *hostPtr);
+void DropAllCollisionSetWrappers();
 
 IPhysicsObjectPairHash *WrapObjectPairHash(uint32_t guestPtr);
 uint32_t UnwrapObjectPairHash(const IPhysicsObjectPairHash *hostPtr);
@@ -171,9 +174,24 @@ ICollisionQuery *WrapCollisionQuery(uint32_t guestPtr);
 uint32_t UnwrapCollisionQuery(const ICollisionQuery *hostPtr);
 void DropCollisionQueryWrapper(uint32_t guestPtr);
 
-IVPhysicsKeyParser *WrapKeyParser(uint32_t guestPtr);
+IVPhysicsKeyParser *WrapKeyParser(uint32_t guestPtr, uint32_t ownedKeyBuf = 0);
 uint32_t UnwrapKeyParser(const IVPhysicsKeyParser *hostPtr);
 void DropKeyParserWrapper(uint32_t guestPtr);
+
+// Scoped ephemeral proxy for synchronous host callbacks (trace filter, convex info, key handler).
+class ScopedEphemeralProxy {
+public:
+    ScopedEphemeralProxy() = default;
+    ~ScopedEphemeralProxy();
+    uint32_t BindTraceFilter(IPhysicsTraceFilter *cb);
+    uint32_t BindConvexInfo(IConvexInfo *cb);
+    uint32_t BindKeyHandler(IVPhysicsKeyHandler *cb);
+private:
+    ScopedEphemeralProxy(const ScopedEphemeralProxy &) = delete;
+    ScopedEphemeralProxy &operator=(const ScopedEphemeralProxy &) = delete;
+    uint32_t m_addr = 0;
+    struct EphemeralSlot *m_slot = nullptr;
+};
 
 // Host callback -> guest proxy registration (cached by host callback pointer).
 uint32_t ProxyCollisionEvent(IPhysicsCollisionEvent *cb);

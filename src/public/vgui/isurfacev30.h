@@ -43,9 +43,9 @@ namespace vgui
 	class Point;
 
 	// handles
-	typedef unsigned long HCursor;
-	typedef unsigned long HTexture;
-	typedef unsigned long HFont;
+	typedef unsigned int HCursor;
+	typedef unsigned int HTexture;
+	typedef unsigned int HFont;
 }
 
 

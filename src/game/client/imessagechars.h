@@ -21,7 +21,7 @@
 namespace vgui
 {
 class Panel;
-typedef unsigned long HFont;
+typedef unsigned int HFont;
 }
 
 abstract_class IMessageChars

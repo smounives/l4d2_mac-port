@@ -313,14 +313,14 @@ void CScavengeModeScoreboard::Init( void )
 
 	// "Current Round: X"
 #ifdef WIN32
-	V_snwprintf( text, sizeof(text), L"%s: %d", g_pVGuiLocalize->Find( "#L4D_Scavenge_Round_Current" ), iRoundNumber );
+	V_snwprintf( text, ARRAYSIZE(text), L"%s: %d", g_pVGuiLocalize->Find( "#L4D_Scavenge_Round_Current" ), iRoundNumber );
 #else
-	V_snwprintf( text, sizeof(text), L"%S: %d", g_pVGuiLocalize->Find( "#L4D_Scavenge_Round_Current" ), iRoundNumber );
+	V_snwprintf( text, ARRAYSIZE(text), L"%S: %d", g_pVGuiLocalize->Find( "#L4D_Scavenge_Round_Current" ), iRoundNumber );
 #endif
 	SetControlString( "RoundLabel", text );
 
 	// "Playing Best of Y"
-	V_snwprintf( num, sizeof(num), L"%d", iRoundLimit );
+	V_snwprintf( num, ARRAYSIZE(num), L"%d", iRoundLimit );
 	g_pVGuiLocalize->ConstructString( text, sizeof( text ), g_pVGuiLocalize->Find( "#L4D_Scavenge_RoundLimit" ), 1, num );
 	SetControlString( "RoundLimitLabel", text );	
 
@@ -399,7 +399,7 @@ void CScavengeModeScoreboard::Init( void )
 				}
 				else
 				{
-					V_snwprintf( num, sizeof(num), L"%d", iSurvivorScore );
+					V_snwprintf( num, ARRAYSIZE(num), L"%d", iSurvivorScore );
 					g_pVGuiLocalize->ConstructString( text, sizeof( text ), g_pVGuiLocalize->Find( "#L4D_Scavenge_TieBreaker_Description" ), 1, num );
 					m_pTieBreakerPanel->SetControlString( "TieBreakerMethodLabel", text );	
 				}
@@ -420,7 +420,7 @@ void CScavengeModeScoreboard::Init( void )
 				pNextRoundTip = "#L4D_Scavenge_YouFirst";
 			}
 
-			V_snwprintf( num, sizeof(num), L"%d", iRoundNumber + 1 );
+			V_snwprintf( num, ARRAYSIZE(num), L"%d", iRoundNumber + 1 );
 			g_pVGuiLocalize->ConstructString( text, sizeof( text ), g_pVGuiLocalize->Find( pNextRoundTip ), 1, num );
 			SetControlString( "RoundTipMessage", text );
 		}
@@ -908,14 +908,14 @@ void CScavengeModeEmbeddedScoreboard::Init( void )
 
 	// "Current Round: X"
 #ifdef WIN32
-	V_snwprintf( text, sizeof(text), L"%s: %d", g_pVGuiLocalize->Find( "#L4D_Scavenge_Round_Current" ), iRoundNumber );
+	V_snwprintf( text, ARRAYSIZE(text), L"%s: %d", g_pVGuiLocalize->Find( "#L4D_Scavenge_Round_Current" ), iRoundNumber );
 #else
-	V_snwprintf( text, sizeof(text), L"%S: %d", g_pVGuiLocalize->Find( "#L4D_Scavenge_Round_Current" ), iRoundNumber );
+	V_snwprintf( text, ARRAYSIZE(text), L"%S: %d", g_pVGuiLocalize->Find( "#L4D_Scavenge_Round_Current" ), iRoundNumber );
 #endif
 	SetControlString( "RoundLabel", text );
 
 	// "Playing Best of Y"
-	V_snwprintf( num, sizeof(num), L"%d", iRoundLimit );
+	V_snwprintf( num, ARRAYSIZE(num), L"%d", iRoundLimit );
 	g_pVGuiLocalize->ConstructString( text, sizeof( text ), g_pVGuiLocalize->Find( "#L4D_Scavenge_RoundLimit" ), 1, num );
 	SetControlString( "RoundLimitLabel", text );	
 

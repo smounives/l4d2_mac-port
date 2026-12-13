@@ -1818,10 +1818,9 @@ struct OneWayLink_t
 
 	static int Compare(const OneWayLink_t *lhs, const OneWayLink_t *rhs )
 	{
-		int result = ( lhs->destArea - rhs->destArea );
-		if ( result != 0 )
+		if ( lhs->destArea != rhs->destArea )
 		{
-			return result;
+			return ( lhs->destArea < rhs->destArea ) ? -1 : 1;
 		}
 		return ( lhs->backD - rhs->backD );
 	}

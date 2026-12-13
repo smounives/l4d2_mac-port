@@ -1480,9 +1480,9 @@ int CUIGameData::PrepareDlcRequiredMessageData( GenericConfirmation *confirmatio
 	int numBytesTwoLines = ( Q_wcslen( wszLine1 ) + Q_wcslen( wszLine2 ) + 4 ) * sizeof( wchar_t );
 	wchar_t *pwszTwoLines = ( wchar_t * ) stackalloc( numBytesTwoLines );
 #ifdef WIN32
-	Q_snwprintf( pwszTwoLines, numBytesTwoLines, L"%s%s", wszLine1, wszLine2 );
+	Q_snwprintf( pwszTwoLines, numBytesTwoLines / sizeof( wchar_t ), L"%s%s", wszLine1, wszLine2 );
 #else
-	Q_snwprintf( pwszTwoLines, numBytesTwoLines, L"%S%S", wszLine1, wszLine2 );
+	Q_snwprintf( pwszTwoLines, numBytesTwoLines / sizeof( wchar_t ), L"%S%S", wszLine1, wszLine2 );
 #endif
 	data.pMessageTextW = pwszTwoLines;
 	data.pMessageText = NULL;

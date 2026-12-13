@@ -7080,7 +7080,7 @@ void S_Update_Thread()
 	float frameTime = THREADED_MIX_TIME * 0.001f;
 	double lastFrameTime = Plat_FloatTime();
 
-	while ( !g_bMixThreadExit )
+	while ( !__atomic_load_n( &g_bMixThreadExit, __ATOMIC_ACQUIRE ) )
 	{
 		// mixing (for 360) needs to be updated at a steady rate
 		// large update times causes the mixer to demand more audio data
@@ -7112,7 +7112,7 @@ void S_ShutdownMixThread()
 {
 	if ( g_hMixThread )
 	{
-		g_bMixThreadExit = true;
+		__atomic_store_n( &g_bMixThreadExit, true, __ATOMIC_RELEASE );
 		ThreadJoin( g_hMixThread );
 		ReleaseThreadHandle( g_hMixThread );
 		g_hMixThread = NULL;

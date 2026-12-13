@@ -35,6 +35,7 @@ public:
     void Shutdown() override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         VCallU32(Guest(), 4);
+        PurgeGuestBridgeState();
     }
 
     // IPhysics (slots 5..12)
@@ -48,6 +49,7 @@ public:
         uint32_t ge = UnwrapEnvironment(pEnvironment);
         uint32_t a[1] = {ge};
         VCallU32(Guest(), 6, a, 1);
+        PurgeEnvironmentWrappers(ge);
         DropEnvironmentWrapper(ge);
     }
     IPhysicsEnvironment *GetActiveEnvironmentByIndex(int index) override {
@@ -80,6 +82,7 @@ public:
     void DestroyAllCollisionSets() override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
         VCallU32(Guest(), 12);
+        DropAllCollisionSetWrappers();
     }
 
 private:

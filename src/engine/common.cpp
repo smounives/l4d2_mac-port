@@ -878,18 +878,23 @@ void COM_InitFilesystem( const char *pFullModPath )
 	language[0] = 0;
 
 #if defined(POSIX)
-	if ( Steam3Client().SteamApps() )
+	if ( CommandLine()->CheckParm( "-language" ) )
 	{
-		// just follow the language steam wants you to be
-		const char *lang = Steam3Client().SteamApps()->GetCurrentGameLanguage();
-		if ( lang && Q_strlen(lang) )
-		{
-			Q_strncpy( language, lang, sizeof(language) );
-		}
-		else 
-			Q_strncpy( language, "english", sizeof(language) );
+		Q_strncpy( language, CommandLine()->ParmValue( "-language", "english" ), sizeof(language) );
 	}
-	else 
+	else
+	{
+		Sys_GetRegKeyValue( "Software\\Valve\\Steam", "Language", language, sizeof(language), "" );
+		if ( ( !language[0] || !Q_stricmp( language, "unknown" ) ) && Steam3Client().SteamApps() )
+		{
+			const char *lang = Steam3Client().SteamApps()->GetCurrentGameLanguage();
+			if ( lang && Q_strlen(lang) )
+			{
+				Q_strncpy( language, lang, sizeof(language) );
+			}
+		}
+	}
+	if ( !language[0] || !Q_stricmp( language, "unknown" ) )
 	{
 		Q_strncpy( language, "english", sizeof(language) );
 	}

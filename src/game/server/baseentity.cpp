@@ -2023,12 +2023,12 @@ class CThinkContextsSaveDataOps : public CDefSaveRestoreOps
 		// Now write out all the functions
 		for ( int i = 0; i < pUtlVector->Size(); i++ )
 		{
-			inputfunc_t **ppV = (inputfunc_t **)&((*pUtlVector)[i].m_pfnThink);
-			bool bHasFunc = (*ppV != NULL);
+			inputfunc_t fn = (inputfunc_t)((*pUtlVector)[i].m_pfnThink);
+			bool bHasFunc = (fn != NULL);
 			pSave->WriteBool( &bHasFunc, 1 );
 			if ( bHasFunc )
 			{
-				pSave->WriteFunction( pOwner->GetDataDescMap(), "m_pfnThink", ppV, 1 );
+				pSave->WriteFunction( pOwner->GetDataDescMap(), "m_pfnThink", &fn, 1 );
 			}
 		}
 		pSave->EndBlock();
@@ -2051,16 +2051,17 @@ class CThinkContextsSaveDataOps : public CDefSaveRestoreOps
 		{
 			bool bHasFunc;
 			pRestore->ReadBool( &bHasFunc, 1 );
-			inputfunc_t **ppV = (inputfunc_t **)&((*pUtlVector)[i].m_pfnThink);
 			if ( bHasFunc )
 			{
 				SaveRestoreRecordHeader_t header;
 				pRestore->ReadHeader( &header );
-				pRestore->ReadFunction( pOwner->GetDataDescMap(), ppV, 1, header.size );
+				inputfunc_t fn = NULL;
+				pRestore->ReadFunction( pOwner->GetDataDescMap(), &fn, 1, header.size );
+				(*pUtlVector)[i].m_pfnThink = (BASEPTR)fn;
 			}
 			else
 			{
-				*ppV = NULL;
+				(*pUtlVector)[i].m_pfnThink = NULL;
 			}
 		}
 		pRestore->EndBlock();
@@ -3890,7 +3891,7 @@ void CBaseEntity::operator delete( void *pMem )
 
 
 #ifdef _DEBUG
-void CBaseEntity::FunctionCheck( void *pFunction, const char *name )
+void CBaseEntity::FunctionCheck( inputfunc_t pFunction, const char *name )
 { 
 #ifdef USES_SAVERESTORE
 	// Note, if you crash here and your class is using multiple inheritance, it is
@@ -3898,7 +3899,7 @@ void CBaseEntity::FunctionCheck( void *pFunction, const char *name )
 	// class in your list of ancestors, which it must be.
 	if (pFunction && !UTIL_FunctionToName( GetDataDescMap(), pFunction ) )
 	{
-		Warning( "FUNCTION NOT IN TABLE!: %s:%s (%08lx)\n", STRING(m_iClassname), name, (unsigned long)pFunction );
+		Warning( "FUNCTION NOT IN TABLE!: %s:%s (%p)\n", STRING(m_iClassname), name, *(reinterpret_cast<void **>(&pFunction)) );
 		Assert(0);
 	}
 #endif

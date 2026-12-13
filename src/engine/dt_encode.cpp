@@ -96,7 +96,7 @@ static inline void EncodeFloat( const SendProp *pProp, float fVal, bf_write *pOu
 	else if( fVal > pProp->m_fHighValue )
 	{
 		// clamp > 1
-		ulVal = ((1 << pProp->m_nBits) - 1);
+		ulVal = (unsigned long)((1ULL << pProp->m_nBits) - 1);
 
 		if(!(pProp->GetFlags() & SPROP_ROUNDDOWN))
 		{
@@ -181,7 +181,7 @@ static float DecodeFloat(SendProp const *pProp, bf_read *pIn)
 	}
 
 	dwInterp = pIn->ReadUBitLong(pProp->m_nBits);
-	fVal = (float)dwInterp / ((1 << pProp->m_nBits) - 1);
+	fVal = (float)dwInterp / (float)((1ULL << pProp->m_nBits) - 1);
 	fVal = pProp->m_fLowValue + (pProp->m_fHighValue - pProp->m_fLowValue) * fVal;
 	return fVal;
 }

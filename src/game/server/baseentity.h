@@ -1188,39 +1188,39 @@ public:
 
 	// Ugly code to lookup all functions to make sure they are in the table when set.
 #ifdef _DEBUG
-	void FunctionCheck( void *pFunction, const char *name );
+	void FunctionCheck( inputfunc_t pFunction, const char *name );
 
 	ENTITYFUNCPTR TouchSet( ENTITYFUNCPTR func, char *name ) 
 	{ 
 #ifdef GNUC
-		COMPILE_TIME_ASSERT( sizeof(func) == 8 );
+		COMPILE_TIME_ASSERT( sizeof(func) == FIELD_SIZE( FIELD_FUNCTION ) );
 #else
 		COMPILE_TIME_ASSERT( sizeof(func) == 4 );
 #endif
 		m_pfnTouch = func; 
-		FunctionCheck( *(reinterpret_cast<void **>(&m_pfnTouch)), name ); 
+		FunctionCheck( (inputfunc_t)m_pfnTouch, name ); 
 		return func;
 	}
 	USEPTR	UseSet( USEPTR func, char *name ) 
 	{ 
 #ifdef GNUC
-		COMPILE_TIME_ASSERT( sizeof(func) == 8 );
+		COMPILE_TIME_ASSERT( sizeof(func) == FIELD_SIZE( FIELD_FUNCTION ) );
 #else
 		COMPILE_TIME_ASSERT( sizeof(func) == 4 );
 #endif
 		m_pfnUse = func; 
-		FunctionCheck( *(reinterpret_cast<void **>(&m_pfnUse)), name ); 
+		FunctionCheck( (inputfunc_t)m_pfnUse, name ); 
 		return func;
 	}
 	ENTITYFUNCPTR	BlockedSet( ENTITYFUNCPTR func, char *name ) 
 	{ 
 #ifdef GNUC
-		COMPILE_TIME_ASSERT( sizeof(func) == 8 );
+		COMPILE_TIME_ASSERT( sizeof(func) == FIELD_SIZE( FIELD_FUNCTION ) );
 #else
 		COMPILE_TIME_ASSERT( sizeof(func) == 4 );
 #endif
 		m_pfnBlocked = func; 
-		FunctionCheck( *(reinterpret_cast<void **>(&m_pfnBlocked)), name ); 
+		FunctionCheck( (inputfunc_t)m_pfnBlocked, name ); 
 		return func;
 	}
 
@@ -3005,7 +3005,7 @@ inline const ResponseContext_t	*CBaseEntity::GetContextData( int index ) const
 	do \
 	{ \
 		m_pfnMoveDone = static_cast <void (CBaseEntity::*)(void)> (a); \
-		FunctionCheck( (void *)*((int *)((char *)this + ( offsetof(CBaseEntity,m_pfnMoveDone)))), "BaseMoveFunc" ); \
+		FunctionCheck( (inputfunc_t)m_pfnMoveDone, "BaseMoveFunc" ); \
 	} while ( 0 )
 #else
 #define SetMoveDone( a ) \

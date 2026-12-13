@@ -525,9 +525,9 @@ int NET_OpenSocket ( const char *net_interface, int& port, int protocol )
 	}
 
 	
-	opt =  1; // make it non-blocking
+	int iOpt = 1; // make it non-blocking
 	int ret;
-	VCR_NONPLAYBACKFN( ioctlsocket (newsocket, FIONBIO, (unsigned long*)&opt), ret, "ioctlsocket" );
+	VCR_NONPLAYBACKFN( ioctlsocket (newsocket, FIONBIO, &iOpt), ret, "ioctlsocket" );
 	if ( ret == -1 )
 	{
 		NET_GetLastError();
@@ -1402,7 +1402,7 @@ bool NET_ReceiveDatagram ( const int sock, netpacket_t * packet )
 #ifdef _DEBUG
 	if ( recvpackets.GetInt() >= 0 )
 	{
-		unsigned long bytes;
+		int bytes = 0;
 
 		ioctlsocket( net_socket, FIONREAD, &bytes );
 
@@ -1701,7 +1701,7 @@ void NET_ProcessPending( void )
 		bf_read		header( headerBuf, sizeof(headerBuf) );
 
 		int cmd = header.ReadByte();
-		unsigned long challengeNr = header.ReadLong();
+		uint32 challengeNr = (uint32)header.ReadLong();
 		bool bOK = false;	
 
 		if ( cmd == STREAM_CMD_ACKN )

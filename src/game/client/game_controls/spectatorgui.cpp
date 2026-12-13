@@ -564,7 +564,7 @@ void CSpectatorGUI::UpdatePlayerLabel( int playerNum, vgui::Label *label )
 	int iHealth = gr->GetHealth( playerNum );
 	if ( iHealth > 0  && gr->IsAlive(playerNum) )
 	{
-		_snwprintf( health, sizeof( health ), L"%i", iHealth );
+		_snwprintf( health, ARRAYSIZE( health ), L"%i", iHealth );
 		g_pVGuiLocalize->ConstructString( playerText, sizeof( playerText ), g_pVGuiLocalize->Find( "#Spec_PlayerItem_Team" ), 2, playerName,  health );
 	}
 	else
@@ -667,7 +667,7 @@ void CSpectatorGUI::UpdateTimer()
 
 	int timer = 0;
 
-	_snwprintf ( szText, sizeof( szText ), L"%d:%02d\n", (timer / 60), (timer % 60) );
+	_snwprintf ( szText, ARRAYSIZE( szText ), L"%d:%02d\n", (timer / 60), (timer % 60) );
 
 	szText[62] = 0;
 

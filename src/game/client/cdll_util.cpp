@@ -806,7 +806,7 @@ void UTIL_ReplaceKeyBindings( const wchar_t *inbuf, int inbufsizebytes, wchar_t 
 	const wchar_t *inbufend = NULL;
 	if ( inbufsizebytes > 0 )
 	{
-		inbufend = inbuf + ( inbufsizebytes / 2 );
+		inbufend = inbuf + ( inbufsizebytes / sizeof( wchar_t ) );
 	}
 
 	while( inbuf != inbufend && *inbuf != 0 )
