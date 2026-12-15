@@ -1,5 +1,7 @@
 #include "havok_vm.h"
+#include <algorithm>
 #include <unordered_set>
+#include <vector>
 
 namespace havok_bridge {
 
@@ -745,35 +747,86 @@ private:
 template <typename Wrapper, typename Iface>
 struct WrapperTable {
     std::unordered_map<uint32_t, Wrapper *> byGuest;
+    std::unordered_set<const Wrapper *> liveHosts;
+    std::vector<Wrapper *> retiredHosts;
+
     Iface *Wrap(uint32_t g, uint32_t ownerEnv = 0) {
         if (!g) return nullptr;
         auto it = byGuest.find(g);
         if (it != byGuest.end()) {
-            it->second->SetOwnerEnv(ownerEnv);
+            if (ownerEnv) it->second->SetOwnerEnv(ownerEnv);
             return it->second;
         }
         auto *w = new Wrapper(g);
         w->SetOwnerEnv(ownerEnv);
         byGuest[g] = w;
+        liveHosts.insert(w);
+        return w;
+    }
+    Iface *WrapNew(uint32_t g, uint32_t ownerEnv = 0) {
+        if (!g) return nullptr;
+        auto it = byGuest.find(g);
+        if (it != byGuest.end()) {
+            // Guest reused this address before the old host wrapper was dropped.
+            // Keep the old wrapper alive in retiredHosts until its own DropExact/DropByEnv.
+            retiredHosts.push_back(it->second);
+            byGuest.erase(it);
+        }
+        auto *w = new Wrapper(g);
+        w->SetOwnerEnv(ownerEnv);
+        byGuest[g] = w;
+        liveHosts.insert(w);
         return w;
     }
     uint32_t Unwrap(const Iface *h) {
         return h ? static_cast<const Wrapper *>(h)->Guest() : 0;
     }
+    bool IsLive(const Iface *h) const {
+        return h && liveHosts.find(static_cast<const Wrapper *>(h)) != liveHosts.end();
+    }
+    void DropExact(uint32_t g, const Iface *h) {
+        if (!h) return;
+        Wrapper *w = const_cast<Wrapper *>(static_cast<const Wrapper *>(h));
+        if (liveHosts.erase(w) == 0) return;
+        if (g) {
+            auto it = byGuest.find(g);
+            if (it != byGuest.end() && it->second == w) {
+                byGuest.erase(it);
+            }
+        }
+        auto rit = std::find(retiredHosts.begin(), retiredHosts.end(), w);
+        if (rit != retiredHosts.end()) {
+            *rit = retiredHosts.back();
+            retiredHosts.pop_back();
+        }
+        delete w;
+    }
     void Drop(uint32_t g) {
         auto it = byGuest.find(g);
         if (it != byGuest.end()) {
-            delete it->second;
-            byGuest.erase(it);
+            DropExact(g, it->second);
         }
     }
     void DropByEnv(uint32_t env) {
         for (auto it = byGuest.begin(); it != byGuest.end(); ) {
             if (it->second->OwnerEnv() == env) {
-                delete it->second;
+                Wrapper *w = it->second;
+                liveHosts.erase(w);
+                delete w;
                 it = byGuest.erase(it);
             } else {
                 ++it;
+            }
+        }
+        for (size_t i = 0; i < retiredHosts.size(); ) {
+            Wrapper *w = retiredHosts[i];
+            if (w->OwnerEnv() == env) {
+                liveHosts.erase(w);
+                delete w;
+                retiredHosts[i] = retiredHosts.back();
+                retiredHosts.pop_back();
+            } else {
+                ++i;
             }
         }
     }
@@ -793,22 +846,30 @@ static WrapperTable<CHavokVehicleController, IPhysicsVehicleController> g_vehTab
 } // namespace
 
 IPhysicsObject *WrapObject(uint32_t g, uint32_t ownerEnv) { return g_objTab.Wrap(g, ownerEnv); }
-IPhysicsObject *WrapNewObject(uint32_t g, uint32_t ownerEnv) { return g_objTab.Wrap(g, ownerEnv); }
+IPhysicsObject *WrapNewObject(uint32_t g, uint32_t ownerEnv) { return g_objTab.WrapNew(g, ownerEnv); }
 uint32_t UnwrapObject(const IPhysicsObject *h) { return g_objTab.Unwrap(h); }
-void DropObjectWrapper(uint32_t g) {
+bool IsLiveObjectWrapper(const IPhysicsObject *h) { return g_objTab.IsLive(h); }
+void DropObjectWrapperExact(uint32_t g, IPhysicsObject *h) {
+    if (!g_objTab.IsLive(h)) return;
     if (g) {
-        uint32_t ownerEnv = 0;
         auto it = g_objTab.byGuest.find(g);
-        if (it != g_objTab.byGuest.end()) {
-            ownerEnv = it->second->OwnerEnv();
-        }
-        for (auto &kv : g_plrTab.byGuest) {
-            if (!ownerEnv || !kv.second->OwnerEnv() || kv.second->OwnerEnv() == ownerEnv) {
-                kv.second->NotifyObjectDeleted(g);
+        if (it != g_objTab.byGuest.end() && it->second == h) {
+            uint32_t ownerEnv = it->second->OwnerEnv();
+            for (auto &kv : g_plrTab.byGuest) {
+                if (!ownerEnv || !kv.second->OwnerEnv() || kv.second->OwnerEnv() == ownerEnv) {
+                    kv.second->NotifyObjectDeleted(g);
+                }
             }
         }
     }
-    g_objTab.Drop(g);
+    g_objTab.DropExact(g, h);
+}
+void DropObjectWrapper(uint32_t g) {
+    if (!g) return;
+    auto it = g_objTab.byGuest.find(g);
+    if (it != g_objTab.byGuest.end()) {
+        DropObjectWrapperExact(g, it->second);
+    }
 }
 
 void PurgeEnvironmentWrappers(uint32_t guestEnv) {

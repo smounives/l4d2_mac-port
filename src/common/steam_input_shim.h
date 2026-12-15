@@ -17,6 +17,7 @@
 #include "steam/steamclientpublic.h"
 #include "steam/isteamclient.h"
 #include "inputsystem/inputenums.h"
+#include <time.h>
 
 #define STEAMINPUT_INTERFACE_VERSION_006 "SteamInput006"
 
@@ -111,9 +112,25 @@ extern "C" void *SteamInternal_FindOrCreateUserInterface( HSteamUser hSteamUser,
 
 inline ISteamInput006 *GetSteamInputInterface()
 {
+	static ISteamInput006 *s_pCached = NULL;
+	if ( s_pCached )
+		return s_pCached;
+
+	static double s_flLastCheckTime = -100.0;
+	double now = 0.0;
+#if defined( POSIX )
+	struct timespec ts;
+	if ( clock_gettime( CLOCK_MONOTONIC, &ts ) == 0 )
+		now = (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+#endif
+	if ( now > 0.0 && ( now - s_flLastCheckTime ) < 5.0 )
+		return NULL;
+	s_flLastCheckTime = now;
+
 	if ( !SteamAPI_IsSteamRunning() )
 		return NULL;
-	return (ISteamInput006 *)SteamInternal_FindOrCreateUserInterface( SteamAPI_GetHSteamUser(), STEAMINPUT_INTERFACE_VERSION_006 );
+	s_pCached = (ISteamInput006 *)SteamInternal_FindOrCreateUserInterface( SteamAPI_GetHSteamUser(), STEAMINPUT_INTERFACE_VERSION_006 );
+	return s_pCached;
 }
 
 #endif // STEAM_INPUT_SHIM_H

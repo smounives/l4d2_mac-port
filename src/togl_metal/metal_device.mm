@@ -9,11 +9,18 @@ typedef int BOOL;
 #include "metal_backend.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <pthread.h>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -880,9 +887,157 @@ struct MetalBufferImpl
 	}
 };
 
+enum ShaderJobState : int
+{
+	SHADER_JOB_PENDING = 0,
+	SHADER_JOB_COMPILING = 1,
+	SHADER_JOB_DONE = 2
+};
+
+struct MetalShaderJob
+{
+	togl_metal::BackendDevice *backend = nullptr;
+	DX9ShaderMetadata meta;
+	std::string mslSource;
+	std::string name;
+	bool isVertex = false;
+	std::atomic<bool> cancelled{ false };
+	std::atomic<int> state{ SHADER_JOB_PENDING };
+	std::mutex mtx;
+	std::condition_variable cv;
+	togl_metal::BackendShader *compiledShader = nullptr;
+	std::string compileError;
+
+	~MetalShaderJob()
+	{
+		if ( compiledShader )
+		{
+			togl_metal::DestroyBackendShader( compiledShader );
+			compiledShader = nullptr;
+		}
+	}
+};
+
+static void ExecuteShaderJob( const std::shared_ptr<MetalShaderJob> &job, bool waitIfInFlight )
+{
+	if ( !job || !job->backend )
+		return;
+
+	int expected = SHADER_JOB_PENDING;
+	if ( job->state.compare_exchange_strong( expected, SHADER_JOB_COMPILING, std::memory_order_acq_rel ) )
+	{
+		if ( !waitIfInFlight && job->cancelled.load( std::memory_order_acquire ) )
+		{
+			std::lock_guard<std::mutex> lk( job->mtx );
+			std::string().swap( job->mslSource );
+			job->state.store( SHADER_JOB_DONE, std::memory_order_release );
+			job->cv.notify_all();
+			return;
+		}
+
+		char compileErr[512] = {};
+		const char *entry = job->isVertex ? "vs_main" : "ps_main";
+		togl_metal::BackendShader *bs = togl_metal::CreateBackendShader(
+			job->backend, job->meta, job->mslSource.c_str(), entry, compileErr, sizeof( compileErr ) );
+
+		{
+			std::lock_guard<std::mutex> lk( job->mtx );
+			job->compiledShader = bs;
+			if ( !bs && compileErr[0] )
+				job->compileError = compileErr;
+			std::string().swap( job->mslSource );
+			job->state.store( SHADER_JOB_DONE, std::memory_order_release );
+		}
+		job->cv.notify_all();
+		return;
+	}
+
+	if ( waitIfInFlight && job->state.load( std::memory_order_acquire ) != SHADER_JOB_DONE )
+	{
+		std::unique_lock<std::mutex> lk( job->mtx );
+		job->cv.wait( lk, [&]() {
+			return job->state.load( std::memory_order_acquire ) == SHADER_JOB_DONE;
+		} );
+	}
+}
+
+struct MetalShaderCompilePool
+{
+	std::mutex mtx;
+	std::condition_variable cv;
+	std::deque<std::shared_ptr<MetalShaderJob>> queue;
+	bool stop = false;
+	std::vector<std::thread> workers;
+
+	void Start()
+	{
+		if ( !workers.empty() )
+			return;
+		stop = false;
+		unsigned hw = std::thread::hardware_concurrency();
+		unsigned n = std::max( 2u, std::min( 4u, hw > 2 ? ( hw / 2 ) : 2u ) );
+		workers.reserve( n );
+		for ( unsigned i = 0; i < n; ++i )
+		{
+			workers.emplace_back( [this]() {
+				pthread_set_qos_class_self_np( QOS_CLASS_UTILITY, 0 );
+				for ( ;; )
+				{
+					std::shared_ptr<MetalShaderJob> job;
+					{
+						std::unique_lock<std::mutex> lk( mtx );
+						cv.wait( lk, [this]() { return stop || !queue.empty(); } );
+						if ( stop )
+							return;
+						job = std::move( queue.front() );
+						queue.pop_front();
+					}
+					if ( job && !job->cancelled.load( std::memory_order_acquire ) )
+					{
+						@autoreleasepool
+						{
+							ExecuteShaderJob( job, false );
+						}
+					}
+				}
+			} );
+		}
+	}
+
+	void Enqueue( const std::shared_ptr<MetalShaderJob> &job )
+	{
+		if ( !job )
+			return;
+		{
+			std::lock_guard<std::mutex> lk( mtx );
+			if ( stop )
+				return;
+			queue.push_back( job );
+		}
+		cv.notify_one();
+	}
+
+	void Stop()
+	{
+		{
+			std::lock_guard<std::mutex> lk( mtx );
+			stop = true;
+			queue.clear();
+		}
+		cv.notify_all();
+		for ( std::thread &t : workers )
+		{
+			if ( t.joinable() )
+				t.join();
+		}
+		workers.clear();
+	}
+};
+
 struct MetalShaderImpl
 {
-	togl_metal::BackendShader *backendShader = nullptr;
+	togl_metal::BackendShader *backendShader = nullptr; // non-owning fast cache (owned by job)
+	std::shared_ptr<MetalShaderJob> job;
 	DX9ShaderMetadata meta;
 	std::string name;
 	std::string debugLabel;
@@ -891,11 +1046,12 @@ struct MetalShaderImpl
 
 	~MetalShaderImpl()
 	{
-		if ( backendShader )
+		if ( job )
 		{
-			togl_metal::DestroyBackendShader( backendShader );
-			backendShader = nullptr;
+			job->cancelled.store( true, std::memory_order_release );
+			job.reset();
 		}
+		backendShader = nullptr;
 	}
 };
 
@@ -953,9 +1109,11 @@ struct MetalDeviceImpl
 
 	alignas(16) uint8_t glmContextStorage[sizeof(GLMContext)];
 	GLMContext *dummyCtx = nullptr;
+	MetalShaderCompilePool shaderPool;
 
 	~MetalDeviceImpl()
 	{
+		shaderPool.Stop();
 		if ( backend )
 		{
 			togl_metal::DestroyBackendDevice( backend );
@@ -1046,20 +1204,18 @@ static bool EnsureBackendShaderCompiled( MetalDeviceImpl *impl, MetalShaderImpl 
 	if ( sImpl->compileAttempted )
 		return false;
 	sImpl->compileAttempted = true;
-	char compileErr[512] = {};
-	const char *entry = sImpl->isVertex ? "vs_main" : "ps_main";
-	sImpl->backendShader = togl_metal::CreateBackendShader(
-		impl->backend, sImpl->meta, sImpl->meta.mslSource.c_str(), entry, compileErr, sizeof( compileErr ) );
+	if ( !sImpl->job )
+		return false;
+	ExecuteShaderJob( sImpl->job, true );
+	sImpl->backendShader = sImpl->job->compiledShader;
 	if ( !sImpl->backendShader )
 	{
 		Warning( "Metal %s compile failed (%s): %s\n",
 			sImpl->isVertex ? "VS" : "PS",
 			sImpl->name.empty() ? "?" : sImpl->name.c_str(),
-			compileErr );
+			sImpl->job->compileError.empty() ? "unknown" : sImpl->job->compileError.c_str() );
 		return false;
 	}
-	// Release MSL source text once compiled into a Metal pipeline function.
-	std::string().swap( sImpl->meta.mslSource );
 	return true;
 }
 
@@ -2139,6 +2295,7 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::Create( IDirect3DDevice9Params *par
 	impl->backend = togl_metal::CreateBackendDevice( impl->sdlWindow, w, h, vsync );
 	if ( !impl->backend )
 		return E_FAIL;
+	impl->shaderPool.Start();
 
 	memset( impl->glmContextStorage, 0, sizeof( impl->glmContextStorage ) );
 	impl->dummyCtx = reinterpret_cast<GLMContext *>( impl->glmContextStorage );
@@ -2703,15 +2860,24 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::CreatePixelShader( CONST DWORD *pFu
 		return E_FAIL;
 	}
 
-	// Defer Metal library compilation until first draw (avoids multi-minute hangs
-	// compiling 1,200+ unused dynamic shader combos on map load).
+	// Pre-compile Metal library asynchronously in background worker threads so
+	// first-draw combos are ready without stalling the render thread.
+	auto job = std::make_shared<MetalShaderJob>();
+	job->backend = impl->backend;
+	job->mslSource = std::move( meta.mslSource );
+	job->meta = meta;
+	job->isVertex = false;
+	if ( pShaderName ) job->name = pShaderName;
+
 	MetalShaderImpl *sImpl = new MetalShaderImpl();
 	sImpl->backendShader = nullptr;
+	sImpl->job = job;
 	sImpl->isVertex = false;
 	sImpl->compileAttempted = false;
 	sImpl->meta = std::move( meta );
 	if ( pShaderName ) sImpl->name = pShaderName;
 	if ( debugLabel ) sImpl->debugLabel = debugLabel;
+	impl->shaderPool.Enqueue( job );
 
 	MetalPSWrapper *wrap = new MetalPSWrapper();
 	wrap->m_device = this;
@@ -2780,14 +2946,23 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::CreateVertexShader( CONST DWORD *pF
 		return E_FAIL;
 	}
 
-	// Defer Metal library compilation until first draw to avoid compiling unused combos.
+	// Pre-compile Metal library asynchronously in background worker threads.
+	auto job = std::make_shared<MetalShaderJob>();
+	job->backend = impl->backend;
+	job->mslSource = std::move( meta.mslSource );
+	job->meta = meta;
+	job->isVertex = true;
+	if ( pShaderName ) job->name = pShaderName;
+
 	MetalShaderImpl *sImpl = new MetalShaderImpl();
 	sImpl->backendShader = nullptr;
+	sImpl->job = job;
 	sImpl->isVertex = true;
 	sImpl->compileAttempted = false;
 	sImpl->meta = std::move( meta );
 	if ( pShaderName ) sImpl->name = pShaderName;
 	if ( debugLabel ) sImpl->debugLabel = debugLabel;
+	impl->shaderPool.Enqueue( job );
 
 	MetalVSWrapper *wrap = new MetalVSWrapper();
 	wrap->m_device = this;

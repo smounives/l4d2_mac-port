@@ -786,12 +786,11 @@ bool TranslateDX9ToMSL(
 	outMeta->maxConstI = maxConstI;
 	outMeta->constBoolMask = constBoolMask;
 
-	// Pass 2: Emit MSL
+	// Pass 2: Emit MSL (omit debugName comments so identical DX9 bytecode yields identical MSL for caching)
+	(void)debugName;
 	std::ostringstream ss;
 	ss << "#include <metal_stdlib>\n";
 	ss << "using namespace metal;\n\n";
-	if ( debugName && debugName[0] )
-		ss << "// " << debugName << "\n";
 	ss << "// DX9 " << ( isPS ? "ps_" : "vs_" ) << verMaj << "_" << verMin << "\n\n";
 
 	if ( !isPS )

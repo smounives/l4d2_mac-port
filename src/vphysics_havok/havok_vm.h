@@ -119,7 +119,9 @@ void PurgeGuestBridgeState();
 IPhysicsObject *WrapObject(uint32_t guestObj, uint32_t ownerEnv = 0);
 IPhysicsObject *WrapNewObject(uint32_t guestObj, uint32_t ownerEnv = 0);
 uint32_t UnwrapObject(const IPhysicsObject *hostObj);
+bool IsLiveObjectWrapper(const IPhysicsObject *hostObj);
 void DropObjectWrapper(uint32_t guestObj);
+void DropObjectWrapperExact(uint32_t guestObj, IPhysicsObject *hostObj);
 
 IPhysicsEnvironment *WrapEnvironment(uint32_t guestEnv);
 uint32_t UnwrapEnvironment(const IPhysicsEnvironment *hostEnv);

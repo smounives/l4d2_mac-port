@@ -2,10 +2,11 @@
 """Build a self-contained macOS .pkg installer for Left 4 Dead 2 Apple Silicon (arm64).
 
 The generated .pkg automatically locates Steam's Left 4 Dead 2 installation
-(including custom Steam Library folders defined in libraryfolders.vdf), merges
-the ARM64 Metal + Havok binaries without overwriting original game assets or
-Valve's universal libsteam_api.dylib, clears quarantine attributes, registers
-Left 4 Dead 2.app, and cleans up temporary staging files.
+(including custom Steam Library folders defined in libraryfolders.vdf), backs up
+original overwritten files into <GAMEROOT>/_backup_left4dead2_arm/ (with manifest.txt
+and restore.sh), merges the ARM64 Metal + Havok binaries without overwriting
+original game assets or Valve's universal libsteam_api.dylib, clears quarantine
+attributes, registers Left 4 Dead 2.app, and cleans up temporary staging files.
 """
 
 import argparse
@@ -205,6 +206,146 @@ if [[ -z "$GAME_DIR" ]]; then
     exit 1
 fi
 
+BACKUP_DIR="$GAME_DIR/_backup_left4dead2_arm"
+ENGINE_ARCHS="$(lipo -archs "$GAME_DIR/bin/engine.dylib" 2>/dev/null || echo unknown)"
+
+write_restore_script() {
+    local dst_dir="$1"
+    cat > "$dst_dir/restore.sh" <<'RESTORE_EOF'
+#!/bin/bash
+set -euo pipefail
+
+BACKUP_DIR="$(cd "$(dirname "$0")" && pwd)"
+GAME_DIR="$(dirname "$BACKUP_DIR")"
+MANIFEST="$BACKUP_DIR/manifest.txt"
+
+if [[ ! -f "$MANIFEST" ]]; then
+    echo "ERROR: Missing manifest: $MANIFEST" >&2
+    exit 1
+fi
+
+restored_cnt=0
+removed_files=0
+removed_dirs=0
+
+while IFS= read -r line; do
+    case "$line" in
+        "OVERWRITTEN: "*)
+            rel="${line#OVERWRITTEN: }"
+            [[ -n "$rel" && "$rel" != *".."* && "$rel" != /* ]] || continue
+            [[ "$rel" == "bin/libsteam_api.dylib" || "$rel" == _backup_* ]] && continue
+            src="$BACKUP_DIR/$rel"
+            dst="$GAME_DIR/$rel"
+            mkdir -p "$(dirname "$dst")"
+            if [[ -L "$src" ]]; then
+                ln -sfn "$(readlink "$src")" "$dst"
+                restored_cnt=$((restored_cnt + 1))
+            elif [[ -e "$src" ]]; then
+                cp -pf "$src" "$dst"
+                restored_cnt=$((restored_cnt + 1))
+            fi
+            ;;
+        "ADDED: "*)
+            rel="${line#ADDED: }"
+            [[ -n "$rel" && "$rel" != *".."* && "$rel" != /* ]] || continue
+            [[ "$rel" == "bin/libsteam_api.dylib" || "$rel" == _backup_* ]] && continue
+            if [[ -e "$GAME_DIR/$rel" || -L "$GAME_DIR/$rel" ]]; then
+                rm -f "$GAME_DIR/$rel"
+                removed_files=$((removed_files + 1))
+            fi
+            ;;
+        "ADDED_DIR: "*)
+            rel="${line#ADDED_DIR: }"
+            [[ -n "$rel" && "$rel" != *".."* && "$rel" != /* ]] || continue
+            [[ "$rel" == _backup_* ]] && continue
+            if [[ -d "$GAME_DIR/$rel" ]]; then
+                rm -rf "$GAME_DIR/$rel"
+                removed_dirs=$((removed_dirs + 1))
+            fi
+            ;;
+    esac
+done < "$MANIFEST"
+
+echo "[restore] Restored $restored_cnt file(s), removed $removed_files added file(s) and $removed_dirs added dir(s) in: $GAME_DIR"
+echo "[restore] Backup preserved at: $BACKUP_DIR"
+RESTORE_EOF
+    chmod 755 "$dst_dir/restore.sh"
+}
+
+if [[ ! -d "$BACKUP_DIR" ]] || [[ "$ENGINE_ARCHS" != *"arm64"* && "$ENGINE_ARCHS" != "unknown" ]]; then
+    log_msg "Creating backup of original files at: $BACKUP_DIR"
+    TMP_BACKUP="${BACKUP_DIR}.tmp.$$"
+    rm -rf "$TMP_BACKUP"
+    mkdir -p "$TMP_BACKUP"
+    MANIFEST="$TMP_BACKUP/manifest.txt"
+    {
+        printf '# Left 4 Dead 2 original files backup created %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+        printf '# GameDir: %s\n' "$GAME_DIR"
+    } > "$MANIFEST"
+
+    if [[ ! -d "$GAME_DIR/Left 4 Dead 2.app" ]]; then
+        printf 'ADDED_DIR: Left 4 Dead 2.app\n' >> "$MANIFEST"
+    fi
+
+    backed_cnt=0
+    added_cnt=0
+    while IFS= read -r item; do
+        rel="${item#./}"
+        [[ -n "$rel" ]] || continue
+        [[ "$rel" == "bin/libsteam_api.dylib" ]] && continue
+        if [[ -e "$GAME_DIR/$rel" || -L "$GAME_DIR/$rel" ]]; then
+            mkdir -p "$TMP_BACKUP/$(dirname "$rel")"
+            if [[ -L "$GAME_DIR/$rel" ]]; then
+                ln -sfn "$(readlink "$GAME_DIR/$rel")" "$TMP_BACKUP/$rel"
+            else
+                cp -pf "$GAME_DIR/$rel" "$TMP_BACKUP/$rel"
+            fi
+            printf 'OVERWRITTEN: %s\n' "$rel" >> "$MANIFEST"
+            backed_cnt=$((backed_cnt + 1))
+        else
+            printf 'ADDED: %s\n' "$rel" >> "$MANIFEST"
+            added_cnt=$((added_cnt + 1))
+        fi
+    done < <(cd "$STAGE_DIR" && find . \( -type f -o -type l \) | LC_ALL=C sort)
+
+    write_restore_script "$TMP_BACKUP"
+    rm -rf "$BACKUP_DIR"
+    mv "$TMP_BACKUP" "$BACKUP_DIR"
+    log_msg "Backup complete: $backed_cnt backed up, $added_cnt added entries recorded in $BACKUP_DIR"
+else
+    log_msg "Preserving existing backup at: $BACKUP_DIR (bin/engine.dylib arch: $ENGINE_ARCHS)"
+    if [[ ! -f "$BACKUP_DIR/manifest.txt" ]]; then
+        printf '# Left 4 Dead 2 backup manifest initialized %s\n# GameDir: %s\n' \
+            "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$GAME_DIR" > "$BACKUP_DIR/manifest.txt"
+    fi
+    if [[ ! -x "$BACKUP_DIR/restore.sh" ]]; then
+        write_restore_script "$BACKUP_DIR"
+    fi
+    while IFS= read -r item; do
+        rel="${item#./}"
+        [[ -n "$rel" ]] || continue
+        [[ "$rel" == "bin/libsteam_api.dylib" ]] && continue
+        if grep -Fqx "OVERWRITTEN: $rel" "$BACKUP_DIR/manifest.txt" 2>/dev/null || \
+           grep -Fqx "ADDED: $rel" "$BACKUP_DIR/manifest.txt" 2>/dev/null; then
+            continue
+        fi
+        if [[ -e "$GAME_DIR/$rel" || -L "$GAME_DIR/$rel" ]]; then
+            farchs="$(lipo -archs "$GAME_DIR/$rel" 2>/dev/null || echo non-macho)"
+            if [[ "$farchs" != *"arm64"* ]]; then
+                mkdir -p "$BACKUP_DIR/$(dirname "$rel")"
+                if [[ -L "$GAME_DIR/$rel" ]]; then
+                    ln -sfn "$(readlink "$GAME_DIR/$rel")" "$BACKUP_DIR/$rel"
+                else
+                    cp -pf "$GAME_DIR/$rel" "$BACKUP_DIR/$rel"
+                fi
+                printf 'OVERWRITTEN: %s\n' "$rel" >> "$BACKUP_DIR/manifest.txt"
+            fi
+        else
+            printf 'ADDED: %s\n' "$rel" >> "$BACKUP_DIR/manifest.txt"
+        fi
+    done < <(cd "$STAGE_DIR" && find . \( -type f -o -type l \) | LC_ALL=C sort)
+fi
+
 log_msg "Merging patch $STAGE_DIR -> $GAME_DIR"
 ditto "$STAGE_DIR" "$GAME_DIR"
 
@@ -229,7 +370,8 @@ if [[ "$(id -u)" -eq 0 && -n "$CONSOLE_USER" && "$CONSOLE_USER" != "root" ]]; th
         "$GAME_DIR/hl2_osx" \
         "$GAME_DIR/hl2.sh" \
         "$GAME_DIR/bin" \
-        "$GAME_DIR/left4dead2/bin" 2>/dev/null || true
+        "$GAME_DIR/left4dead2/bin" \
+        "$BACKUP_DIR" 2>/dev/null || true
 fi
 
 rm -rf "$STAGE_ROOT" 2>/dev/null || true

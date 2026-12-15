@@ -798,6 +798,37 @@ int main(int argc, char **argv) {
         physcol->DestroyCollide(lifeBox);
         printf("[PASS] VPhysics031 Lifetime Regression: object-before-controller & DestroyEnvironment teardown ok\n");
 
+        // Regression test: delete queue + guest address reuse + SetQuickDelete(true) level shutdown
+        IPhysicsEnvironment *qEnv = physics->CreateEnvironment();
+        CPhysCollide *qBox = physcol->BBoxToCollide(Vector(-8, -8, -8), Vector(8, 8, 8));
+        qEnv->EnableDeleteQueue(true);
+        std::vector<IPhysicsObject *> queuedDead;
+        for (int i = 0; i < 64; ++i) {
+            IPhysicsObject *obj = qEnv->CreatePolyObject(qBox, 0, Vector(i * 20.0f, 0, 10), QAngle(0, 0, 0), &lp);
+            assert(obj != nullptr);
+            queuedDead.push_back(obj);
+        }
+        for (IPhysicsObject *obj : queuedDead) {
+            qEnv->DestroyObject(obj);
+        }
+        std::vector<IPhysicsObject *> survivors;
+        for (int i = 0; i < 64; ++i) {
+            IPhysicsObject *obj = qEnv->CreatePolyObject(qBox, 0, Vector(i * 20.0f, 50, 10), QAngle(0, 0, 0), &lp);
+            assert(obj != nullptr);
+            obj->SetGameData(reinterpret_cast<void *>(static_cast<uintptr_t>(0x1000 + i)));
+            survivors.push_back(obj);
+        }
+        qEnv->CleanupDeleteList();
+        qEnv->SetQuickDelete(true);
+        for (size_t i = 0; i < survivors.size(); ++i) {
+            assert(survivors[i]->GetGameData() == reinterpret_cast<void *>(static_cast<uintptr_t>(0x1000 + i)));
+            survivors[i]->SetGameData(nullptr);
+            qEnv->DestroyObject(survivors[i]);
+        }
+        physics->DestroyEnvironment(qEnv);
+        physcol->DestroyCollide(qBox);
+        printf("[PASS] VPhysics031 DeleteQueue Guest-Reuse & SetQuickDelete Regression ok\n");
+
         // Regression test (#136): KeyParser preserves Windows backslashes inside quoted strings
         struct BreakKeyHandler : public IVPhysicsKeyHandler {
             std::string model;

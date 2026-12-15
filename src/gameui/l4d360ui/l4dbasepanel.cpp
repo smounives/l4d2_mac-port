@@ -1240,23 +1240,20 @@ void CL4DBasePanel::RunFrame()
 
 	// FIXME: Loading directly into a map will skip this step until it's unsafe to do this work. We need to find an earlier place to do this.
 	// See if we've loaded our addon directory yet or if we're waiting for the Workshop to finish
-	if ( SteamAPI_IsSteamRunning() )
+	if ( CL4DBasePanel::GetSingleton().AddOnsLoaded() == false && SteamAPI_IsSteamRunning() )
 	{
-		if ( CL4DBasePanel::GetSingleton().AddOnsLoaded() == false )
+		// If we haven't started to monitor the addons for completion state, and we're able to start doing so...
+		if ( m_bAddOnsCollected == false && workshop->AddOnQueryComplete() )
 		{
-			// If we haven't started to monitor the addons for completion state, and we're able to start doing so...
-			if ( m_bAddOnsCollected == false && workshop->AddOnQueryComplete() )
-			{
-				m_bAddOnsCollected = true;
-				workshop->GetAddOnFiles( &m_PendingAddOnDownloads );
-				m_nNumDownloadsTotal = m_PendingAddOnDownloads.Count();
-			}
+			m_bAddOnsCollected = true;
+			workshop->GetAddOnFiles( &m_PendingAddOnDownloads );
+			m_nNumDownloadsTotal = m_PendingAddOnDownloads.Count();
+		}
 
-			// Now, see if we need to monitor the state
-			if ( m_bAddOnsCollected )
-			{
-				UpdateAddOnState();
-			}
+		// Now, see if we need to monitor the state
+		if ( m_bAddOnsCollected )
+		{
+			UpdateAddOnState();
 		}
 	}
 #endif // !NO_STEAM

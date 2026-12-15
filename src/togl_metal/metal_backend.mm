@@ -236,6 +236,7 @@ struct ClearDSPSOKey
 		return std::memcmp( this, &o, sizeof( ClearDSPSOKey ) ) == 0;
 	}
 };
+static_assert( sizeof( ClearDSPSOKey ) == 24, "ClearDSPSOKey must have no implicit padding" );
 
 struct ClearDSPSOKeyHash
 {
@@ -264,11 +265,62 @@ struct PSOKey
 	uint8_t blendOpAlpha = 0;
 	uint8_t alphaToCoverage = 0;
 	uint8_t sampleCount = 1;
+	uint8_t pad[6] = {};
 
 	bool operator==( const PSOKey &o ) const
 	{
 		return std::memcmp( this, &o, sizeof( PSOKey ) ) == 0;
 	}
+};
+static_assert( sizeof( PSOKey ) == 72, "PSOKey must have no implicit padding" );
+
+struct ShaderSourceKey
+{
+	uint64_t h1 = 0;
+	uint64_t h2 = 0;
+	uint32_t srcLen = 0;
+	uint32_t isPixel = 0;
+
+	bool operator==( const ShaderSourceKey &o ) const
+	{
+		return std::memcmp( this, &o, sizeof( ShaderSourceKey ) ) == 0;
+	}
+};
+static_assert( sizeof( ShaderSourceKey ) == 24, "ShaderSourceKey must have no implicit padding" );
+
+struct ShaderSourceKeyHash
+{
+	size_t operator()( const ShaderSourceKey &k ) const
+	{
+		return (size_t)( k.h1 ^ ( k.h2 * 0x9e3779b97f4a7c15ULL ) );
+	}
+};
+
+static ShaderSourceKey MakeShaderSourceKey( const char *mslSource, size_t len, bool isPixel )
+{
+	uint64_t h1 = HashBytes( mslSource, len, 14695981039346656037ULL );
+	uint64_t h2 = 0x9e3779b97f4a7c15ULL;
+	const uint8_t *p = (const uint8_t *)mslSource;
+	for ( size_t i = 0; i < len; ++i )
+	{
+		h2 ^= p[i];
+		h2 *= 0xbf58476d1ce4e5b9ULL;
+		h2 ^= ( h2 >> 31 );
+	}
+	ShaderSourceKey key;
+	std::memset( &key, 0, sizeof( key ) );
+	key.h1 = h1;
+	key.h2 = h2;
+	key.srcLen = (uint32_t)len;
+	key.isPixel = isPixel ? 1u : 0u;
+	return key;
+}
+
+struct CachedMetalShader
+{
+	id<MTLLibrary> library = nil;
+	id<MTLFunction> function = nil;
+	uint64_t shaderId = 0;
 };
 
 struct PSOKeyHash
@@ -393,8 +445,10 @@ struct BackendDevice
 	std::vector<BackendQuery *> pendingVisQueries[kMaxFramesInFlight];
 	int32_t activeOcclusionSlot = -1;
 
-	uint64_t nextShaderId = 1;
+	std::atomic<uint64_t> nextShaderId{ 1 };
 	uint64_t nextTexId = 1;
+	std::mutex shaderCacheMutex;
+	std::unordered_map<ShaderSourceKey, CachedMetalShader, ShaderSourceKeyHash> shaderLibCache;
 	std::unordered_map<PSOKey, id<MTLRenderPipelineState>, PSOKeyHash> psoCache;
 	std::unordered_map<uint64_t, id<MTLDepthStencilState>> dsCache;
 	std::unordered_map<uint64_t, id<MTLSamplerState>> samplerCache;
@@ -1379,6 +1433,7 @@ static id<MTLRenderPipelineState> GetClearDSPSO( BackendDevice *dev, bool writeC
 		return nil;
 
 	ClearDSPSOKey key;
+	std::memset( &key, 0, sizeof( key ) );
 	for ( int i = 0; i < 4; ++i )
 		key.rtFormats[i] = dev->encHasColor[i] ? (uint32_t)dev->encRTFmt[i] : 0u;
 	key.dsFormat = dev->encHasDepth ? (uint32_t)dev->encDSFmt : 0u;
@@ -1490,6 +1545,7 @@ static id<MTLRenderPipelineState> GetOrCreatePSO( BackendDevice *dev, const Pipe
 		return nil;
 
 	PSOKey key;
+	std::memset( &key, 0, sizeof( key ) );
 	key.vsId = d.vs->shaderId;
 	key.psId = d.ps->shaderId;
 	key.declHash = d.declHash;
@@ -2333,6 +2389,17 @@ void DestroyBackendDevice( BackendDevice *dev )
 		dev->lastDSS = nil;
 		for ( auto &kv : dev->psoCache ) { id<MTLRenderPipelineState> p = kv.second; MTL_RELEASE( p ); }
 		dev->psoCache.clear();
+		{
+			std::lock_guard<std::mutex> lock( dev->shaderCacheMutex );
+			for ( auto &kv : dev->shaderLibCache )
+			{
+				id<MTLFunction> fn = kv.second.function;
+				id<MTLLibrary> lib = kv.second.library;
+				if ( fn ) MTL_RELEASE( fn );
+				if ( lib ) MTL_RELEASE( lib );
+			}
+			dev->shaderLibCache.clear();
+		}
 		for ( auto &kv : dev->dsCache ) { id<MTLDepthStencilState> d = kv.second; MTL_RELEASE( d ); }
 		dev->dsCache.clear();
 		for ( auto &kv : dev->samplerCache ) { id<MTLSamplerState> s = kv.second; MTL_RELEASE( s ); }
@@ -2876,6 +2943,23 @@ BackendShader *CreateBackendShader( BackendDevice *dev, const DX9ShaderMetadata 
 	if ( !dev || !dev->device || !mslSource )
 		return nullptr;
 
+	size_t srcLen = std::strlen( mslSource );
+	ShaderSourceKey skey = MakeShaderSourceKey( mslSource, srcLen, meta.isPixelShader );
+
+	{
+		std::lock_guard<std::mutex> lock( dev->shaderCacheMutex );
+		auto it = dev->shaderLibCache.find( skey );
+		if ( it != dev->shaderLibCache.end() && it->second.library && it->second.function )
+		{
+			BackendShader *sh = new BackendShader();
+			sh->meta = meta;
+			sh->library = MTL_RETAIN( it->second.library );
+			sh->function = MTL_RETAIN( it->second.function );
+			sh->shaderId = it->second.shaderId;
+			return sh;
+		}
+	}
+
 	@autoreleasepool
 	{
 		NSError *err = nil;
@@ -2907,11 +2991,37 @@ BackendShader *CreateBackendShader( BackendDevice *dev, const DX9ShaderMetadata 
 			return nullptr;
 		}
 
+		id<MTLLibrary> outLib = lib;
+		id<MTLFunction> outFn = fn;
+		uint64_t sid = 0;
+
+		{
+			std::lock_guard<std::mutex> lock( dev->shaderCacheMutex );
+			auto it = dev->shaderLibCache.find( skey );
+			if ( it != dev->shaderLibCache.end() && it->second.library && it->second.function )
+			{
+				outLib = MTL_RETAIN( it->second.library );
+				outFn = MTL_RETAIN( it->second.function );
+				sid = it->second.shaderId;
+				MTL_RELEASE( fn );
+				MTL_RELEASE( lib );
+			}
+			else
+			{
+				sid = dev->nextShaderId.fetch_add( 1, std::memory_order_relaxed );
+				CachedMetalShader entry;
+				entry.library = MTL_RETAIN( lib );
+				entry.function = MTL_RETAIN( fn );
+				entry.shaderId = sid;
+				dev->shaderLibCache[skey] = entry;
+			}
+		}
+
 		BackendShader *sh = new BackendShader();
 		sh->meta = meta;
-		sh->library = lib;  // owns +1
-		sh->function = fn;  // owns +1
-		sh->shaderId = dev->nextShaderId++;
+		sh->library = outLib;  // owns +1
+		sh->function = outFn;  // owns +1
+		sh->shaderId = sid;
 		return sh;
 	}
 }

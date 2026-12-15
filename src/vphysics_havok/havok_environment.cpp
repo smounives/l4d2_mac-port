@@ -82,7 +82,9 @@ class CHavokPhysicsEnvironment final : public IPhysicsEnvironment {
 public:
     explicit CHavokPhysicsEnvironment(uint32_t g) : m_g(g) {}
     uint32_t Guest() const { return m_g; }
-    ~CHavokPhysicsEnvironment() override = default;
+    ~CHavokPhysicsEnvironment() override {
+        FlushPendingDeletes();
+    }
 
     void SetDebugOverlay(CreateInterfaceFn) override {}
     IVPhysicsDebugOverlay *GetDebugOverlay() override { return nullptr; }
@@ -141,14 +143,14 @@ public:
     }
     void DestroyObject(IPhysicsObject *pObject) override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
-        if (!pObject) return;
+        if (!pObject || !IsLiveObjectWrapper(pObject)) return;
         uint32_t go = UnwrapObject(pObject);
         if (!go) return;
         uint32_t a[1] = {go}; VCallU32(m_g, 11, a, 1);
-        if (m_deleteQueueEnabled) {
-            m_pendingDeletes.push_back(go);
+        if (m_deleteQueueEnabled && !m_quickDelete && IsInSimulation()) {
+            m_pendingDeletes.push_back({go, pObject});
         } else {
-            DropObjectWrapper(go);
+            DropObjectWrapperExact(go, pObject);
         }
     }
     IPhysicsFluidController *CreateFluidController(IPhysicsObject *pFluidObject, fluidparams_t *pParams) override {
@@ -322,7 +324,12 @@ public:
         uint32_t a[1] = {ProxyConstraintEvent(pConstraintEvents)};
         VCallU32(m_g, 44, a, 1);
     }
-    void SetQuickDelete(bool bQuick) override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); uint32_t a[1] = {bQuick ? 1u : 0u}; VCallU32(m_g, 45, a, 1); }
+    void SetQuickDelete(bool bQuick) override {
+        std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
+        m_quickDelete = bQuick;
+        uint32_t a[1] = {bQuick ? 1u : 0u}; VCallU32(m_g, 45, a, 1);
+        if (bQuick) FlushPendingDeletes();
+    }
     int GetActiveObjectCount() const override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); return static_cast<int>(VCallU32(m_g, 46)); }
     void GetActiveObjects(IPhysicsObject **pOutputObjectList) const override {
         std::lock_guard<std::recursive_mutex> lk(g_havokMutex);
@@ -474,15 +481,22 @@ public:
     }
     void SimulateAsyncEnd() override { std::lock_guard<std::recursive_mutex> lk(g_havokMutex); VCallU32(m_g, 74); }
 private:
+    struct PendingDeleteObj {
+        uint32_t guest;
+        IPhysicsObject *host;
+    };
     void FlushPendingDeletes() {
-        for (uint32_t go : m_pendingDeletes) {
-            DropObjectWrapper(go);
+        if (m_pendingDeletes.empty()) return;
+        std::vector<PendingDeleteObj> pending;
+        pending.swap(m_pendingDeletes);
+        for (const PendingDeleteObj &item : pending) {
+            DropObjectWrapperExact(item.guest, item.host);
         }
-        m_pendingDeletes.clear();
     }
     uint32_t m_g;
     bool m_deleteQueueEnabled = false;
-    std::vector<uint32_t> m_pendingDeletes;
+    bool m_quickDelete = false;
+    std::vector<PendingDeleteObj> m_pendingDeletes;
     static constexpr int kObjListSlots = 8;
     mutable std::vector<const IPhysicsObject *> m_objListSlots[kObjListSlots];
     mutable int m_objListNext = 0;
