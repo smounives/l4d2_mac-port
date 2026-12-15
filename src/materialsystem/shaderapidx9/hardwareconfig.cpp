@@ -263,9 +263,12 @@ void CHardwareConfig::ForceCapsToDXLevel( HardwareCaps_t *pCaps, int nDxLevel, c
 		break;
 
 	case 92:
-		pCaps->m_nVertexTextureCount = 0;
-		pCaps->m_nMaxVertexTextureDimension = 0;
-		pCaps->m_bSupportsVertexTextures = false;
+		if ( !IsOpenGL() )
+		{
+			pCaps->m_nVertexTextureCount = 0;
+			pCaps->m_nMaxVertexTextureDimension = 0;
+			pCaps->m_bSupportsVertexTextures = false;
+		}
 		pCaps->m_bSupportsNormalMapCompression = false;
 		pCaps->m_bSupportsBorderColor = false;
 
@@ -292,8 +295,11 @@ void CHardwareConfig::ForceCapsToDXLevel( HardwareCaps_t *pCaps, int nDxLevel, c
 		}
 
 		pCaps->m_nMaxViewports = 1;
-		pCaps->m_NumPixelShaderConstants = 32;
-		pCaps->m_nMaxVertexTextureDimension = 0;
+		pCaps->m_NumPixelShaderConstants = IsOpenGL() ? 224 : 32;
+		if ( !IsOpenGL() )
+		{
+			pCaps->m_nMaxVertexTextureDimension = 0;
+		}
 		pCaps->m_bDX10Card = false;
 		pCaps->m_bDX10Blending = false;
 		pCaps->m_MaxVertexShader30InstructionSlots = 0;

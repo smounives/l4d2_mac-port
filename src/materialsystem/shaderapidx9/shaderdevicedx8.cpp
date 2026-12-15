@@ -790,7 +790,7 @@ bool CShaderDeviceMgrDx8::ComputeCapsFromD3D( HardwareCaps_t *pCaps, int nAdapte
 	}
 	else
 	{
-		if ( pCaps->m_SupportsShaderModel_3_0 )
+		if ( pCaps->m_SupportsShaderModel_3_0 || IsOpenGL() )
 		{
 			pCaps->m_NumPixelShaderConstants = 224;
 		}
@@ -892,21 +892,12 @@ bool CShaderDeviceMgrDx8::ComputeCapsFromD3D( HardwareCaps_t *pCaps, int nAdapte
 		pCaps->m_SupportsSRGB = false;
 	}
 		
-	if ( IsOpenGL() )
-	{
-		// HACK HACK: A lot of code in various branches assumes vertex texture support == SM3, so we're going to set that to true in GL mode and just set m_nVertexTextureCount to 0.
-		pCaps->m_bSupportsVertexTextures = false;
-		pCaps->m_nVertexTextureCount = 0;
-	}
-	else
-	{
-		pCaps->m_bSupportsVertexTextures = ( D3D()->CheckDeviceFormat( nAdapter, DX8_DEVTYPE, D3DFMT_X8R8G8B8,
-			D3DUSAGE_QUERY_VERTEXTEXTURE, D3DRTYPE_TEXTURE, D3DFMT_R32F ) == S_OK );
+	pCaps->m_bSupportsVertexTextures = ( D3D()->CheckDeviceFormat( nAdapter, DX8_DEVTYPE, D3DFMT_X8R8G8B8,
+		D3DUSAGE_QUERY_VERTEXTEXTURE, D3DRTYPE_TEXTURE, D3DFMT_R32F ) == S_OK );
 
-		// FIXME: vs30 has a fixed setting here at 4.
-		// Future hardware will need some other way of computing this.
-		pCaps->m_nVertexTextureCount = pCaps->m_bSupportsVertexTextures ? 4 : 0;
-	}
+	// FIXME: vs30 has a fixed setting here at 4.
+	// Future hardware will need some other way of computing this.
+	pCaps->m_nVertexTextureCount = pCaps->m_bSupportsVertexTextures ? 4 : 0;
 
 	// FIXME: How do I actually compute this?
 	pCaps->m_nMaxVertexTextureDimension = pCaps->m_bSupportsVertexTextures ? 4096 : 0;
@@ -943,9 +934,10 @@ bool CShaderDeviceMgrDx8::ComputeCapsFromD3D( HardwareCaps_t *pCaps, int nAdapte
 		
 	if ( IsOpenGL() )
 	{
-		if  ( pCaps->m_VendorID <= 1 )
+		if  ( pCaps->m_VendorID <= 1 || pCaps->m_VendorID == 0x106B )
 		{
-			// HACK HACK - need to fix this once we get proper vendor/device ID's
+			// Apple Silicon Metal (0x106B) and fallback vendor IDs perform hardware sRGB blending parity with DX10+ GPUs
+			pCaps->m_bFogColorSpecifiedInLinearSpace = true;
 			pCaps->m_bFogColorAlwaysLinearSpace = true;
 			pCaps->m_bDX10Card = true;
 			pCaps->m_bDX10Blending = true;

@@ -664,6 +664,10 @@ static MetalFormatInfo GetMetalFormatInfo( D3DFORMAT fmt, bool wantSRGB )
 			return { togl_metal::PF_BGRA8, 4, 1, false, false, false };
 		if ( fmt == (D3DFORMAT)MAKEFOURCC( 'I', 'N', 'T', 'Z' ) )
 			return { togl_metal::PF_D32F, 4, 1, true, false, false };
+		if ( fmt == (D3DFORMAT)MAKEFOURCC( 'A', 'T', 'I', '1' ) )
+			return { togl_metal::PF_BC4, 8, 4, false, false, false };
+		if ( fmt == (D3DFORMAT)MAKEFOURCC( 'A', 'T', 'I', '2' ) )
+			return { togl_metal::PF_BC5, 16, 4, false, false, false };
 		return { wantSRGB ? togl_metal::PF_BGRA8_SRGB : togl_metal::PF_BGRA8, 4, 1, false, false, false };
 	}
 }
@@ -709,6 +713,10 @@ static bool IsSupportedD3DFormat( D3DFORMAT fmt, DWORD usage )
 		if ( fmt == (D3DFORMAT)MAKEFOURCC( 'N', 'U', 'L', 'L' ) )
 			return true;
 		if ( fmt == (D3DFORMAT)MAKEFOURCC( 'I', 'N', 'T', 'Z' ) )
+			return true;
+		if ( fmt == (D3DFORMAT)MAKEFOURCC( 'A', 'T', 'I', '1' ) )
+			return true;
+		if ( fmt == (D3DFORMAT)MAKEFOURCC( 'A', 'T', 'I', '2' ) )
 			return true;
 		return false;
 	}
@@ -878,6 +886,8 @@ struct MetalShaderImpl
 	DX9ShaderMetadata meta;
 	std::string name;
 	std::string debugLabel;
+	bool isVertex = false;
+	bool compileAttempted = false;
 
 	~MetalShaderImpl()
 	{
@@ -916,10 +926,13 @@ struct MetalDeviceImpl
 	IDirect3DIndexBuffer9 *indexBuf = nullptr;
 	IDirect3DVertexShader9 *vs = nullptr;
 	IDirect3DPixelShader9 *ps = nullptr;
+	static constexpr int kMaxVertexSamplers = 4;
 	IDirect3DBaseTexture9 *textures[GLM_SAMPLER_COUNT] = {};
+	IDirect3DBaseTexture9 *vertexTextures[kMaxVertexSamplers] = {};
 
 	DWORD rs[256] = {};
 	togl_metal::SamplerBindingDesc samplers[GLM_SAMPLER_COUNT] = {};
+	togl_metal::SamplerBindingDesc vertexSamplers[kMaxVertexSamplers] = {};
 
 	togl_metal::BackendVSUniforms vsUniforms = {};
 	togl_metal::BackendPSUniforms psUniforms = {};
@@ -1024,6 +1037,32 @@ static void SyncBackendScissor( MetalDeviceImpl *impl )
 		impl->scissorRect.bottom );
 }
 
+static bool EnsureBackendShaderCompiled( MetalDeviceImpl *impl, MetalShaderImpl *sImpl )
+{
+	if ( !impl || !impl->backend || !sImpl )
+		return false;
+	if ( sImpl->backendShader )
+		return true;
+	if ( sImpl->compileAttempted )
+		return false;
+	sImpl->compileAttempted = true;
+	char compileErr[512] = {};
+	const char *entry = sImpl->isVertex ? "vs_main" : "ps_main";
+	sImpl->backendShader = togl_metal::CreateBackendShader(
+		impl->backend, sImpl->meta, sImpl->meta.mslSource.c_str(), entry, compileErr, sizeof( compileErr ) );
+	if ( !sImpl->backendShader )
+	{
+		Warning( "Metal %s compile failed (%s): %s\n",
+			sImpl->isVertex ? "VS" : "PS",
+			sImpl->name.empty() ? "?" : sImpl->name.c_str(),
+			compileErr );
+		return false;
+	}
+	// Release MSL source text once compiled into a Metal pipeline function.
+	std::string().swap( sImpl->meta.mslSource );
+	return true;
+}
+
 static bool BuildDrawState(
 	MetalDeviceImpl *impl,
 	togl_metal::PipelineStateDesc &psoDesc,
@@ -1035,7 +1074,9 @@ static bool BuildDrawState(
 
 	MetalShaderImpl *vsi = static_cast<MetalVSWrapper *>( impl->vs )->impl;
 	MetalShaderImpl *psi = static_cast<MetalPSWrapper *>( impl->ps )->impl;
-	if ( !vsi || !psi || !vsi->backendShader || !psi->backendShader )
+	if ( !vsi || !psi )
+		return false;
+	if ( !EnsureBackendShaderCompiled( impl, vsi ) || !EnsureBackendShaderCompiled( impl, psi ) )
 		return false;
 
 	memset( &psoDesc, 0, sizeof( psoDesc ) );
@@ -1107,6 +1148,7 @@ static bool BuildDrawState(
 	psoDesc.alphaToCoverage = ( impl->rs[D3DRS_ADAPTIVETESS_Y] != 0 )
 		&& ( impl->rs[D3DRS_ALPHATESTENABLE] != 0 )
 		&& ( impl->rs[D3DRS_ALPHABLENDENABLE] == 0 );
+	psoDesc.srgbWriteEnable = ( impl->rs[D3DRS_SRGBWRITEENABLE] != 0 );
 
 	psoDesc.zEnable = ( impl->rs[D3DRS_ZENABLE] != D3DZB_FALSE );
 	psoDesc.zWriteEnable = ( impl->rs[D3DRS_ZWRITEENABLE] != 0 );
@@ -2056,19 +2098,22 @@ static void InitDefaultRenderStates( MetalDeviceImpl *impl )
 	impl->rs[D3DRS_BLENDOPALPHA] = D3DBLENDOP_ADD;
 	impl->rs[D3DRS_CLIPPLANEENABLE] = 0;
 
+	auto initSamplerDefaults = []( togl_metal::SamplerBindingDesc &s ) {
+		s.addressU = D3DTADDRESS_WRAP;
+		s.addressV = D3DTADDRESS_WRAP;
+		s.addressW = D3DTADDRESS_WRAP;
+		s.minFilter = D3DTEXF_POINT;
+		s.magFilter = D3DTEXF_POINT;
+		s.mipFilter = D3DTEXF_NONE;
+		s.borderColor = 0;
+		s.maxMipLevel = 0;
+		s.maxAniso = 1;
+		s.srgb = false;
+	};
 	for ( int i = 0; i < GLM_SAMPLER_COUNT; ++i )
-	{
-		impl->samplers[i].addressU = D3DTADDRESS_WRAP;
-		impl->samplers[i].addressV = D3DTADDRESS_WRAP;
-		impl->samplers[i].addressW = D3DTADDRESS_WRAP;
-		impl->samplers[i].minFilter = D3DTEXF_POINT;
-		impl->samplers[i].magFilter = D3DTEXF_POINT;
-		impl->samplers[i].mipFilter = D3DTEXF_NONE;
-		impl->samplers[i].borderColor = 0;
-		impl->samplers[i].maxMipLevel = 0;
-		impl->samplers[i].maxAniso = 1;
-		impl->samplers[i].srgb = false;
-	}
+		initSamplerDefaults( impl->samplers[i] );
+	for ( int i = 0; i < MetalDeviceImpl::kMaxVertexSamplers; ++i )
+		initSamplerDefaults( impl->vertexSamplers[i] );
 }
 
 HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
@@ -2197,7 +2242,6 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::EndScene() { return S_OK; }
 
 HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::Clear( DWORD Count, CONST D3DRECT *pRects, DWORD Flags, D3DCOLOR Color, float Z, DWORD Stencil )
 {
-	(void)Count; (void)pRects;
 	MetalDeviceImpl *impl = GetDevImpl( this );
 	if ( !impl || !impl->backend ) return D3DERR_INVALIDCALL;
 
@@ -2206,14 +2250,35 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::Clear( DWORD Count, CONST D3DRECT *
 	float g = ( ( Color >>  8 ) & 0xFF ) / 255.0f;
 	float b = ( ( Color       ) & 0xFF ) / 255.0f;
 
-	togl_metal::ClearBackend(
-		impl->backend,
-		( Flags & D3DCLEAR_TARGET ) != 0,
-		r, g, b, a,
-		( Flags & D3DCLEAR_ZBUFFER ) != 0,
-		Z,
-		( Flags & D3DCLEAR_STENCIL ) != 0,
-		Stencil );
+	const bool doColor = ( Flags & D3DCLEAR_TARGET ) != 0;
+	const bool doDepth = ( Flags & D3DCLEAR_ZBUFFER ) != 0;
+	const bool doStencil = ( Flags & D3DCLEAR_STENCIL ) != 0;
+
+	if ( Count > 0 && pRects != nullptr )
+	{
+		for ( DWORD i = 0; i < Count; ++i )
+		{
+			int l = pRects[i].x1;
+			int t = pRects[i].y1;
+			int rr = pRects[i].x2;
+			int bb = pRects[i].y2;
+			if ( impl->scissorEnabled )
+			{
+				l = std::max( l, (int)impl->scissorRect.left );
+				t = std::max( t, (int)impl->scissorRect.top );
+				rr = std::min( rr, (int)impl->scissorRect.right );
+				bb = std::min( bb, (int)impl->scissorRect.bottom );
+			}
+			if ( rr <= l || bb <= t )
+				continue;
+			togl_metal::SetBackendScissor( impl->backend, true, l, t, rr, bb );
+			togl_metal::ClearBackend( impl->backend, doColor, r, g, b, a, doDepth, Z, doStencil, Stencil );
+		}
+		SyncBackendScissor( impl );
+		return S_OK;
+	}
+
+	togl_metal::ClearBackend( impl->backend, doColor, r, g, b, a, doDepth, Z, doStencil, Stencil );
 	return S_OK;
 }
 
@@ -2412,7 +2477,13 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::CreateVolumeTexture( UINT Width, UI
 HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetTextureNonInline( DWORD Stage, IDirect3DBaseTexture9 *pTexture )
 {
 	MetalDeviceImpl *impl = GetDevImpl( this );
-	if ( !impl || Stage >= GLM_SAMPLER_COUNT ) return D3DERR_INVALIDCALL;
+	if ( !impl ) return D3DERR_INVALIDCALL;
+	if ( Stage >= D3DVERTEXTEXTURESAMPLER0 && Stage < D3DVERTEXTEXTURESAMPLER0 + MetalDeviceImpl::kMaxVertexSamplers )
+	{
+		impl->vertexTextures[Stage - D3DVERTEXTEXTURESAMPLER0] = pTexture;
+		return S_OK;
+	}
+	if ( Stage >= GLM_SAMPLER_COUNT ) return D3DERR_INVALIDCALL;
 	impl->textures[Stage] = pTexture;
 	m_textures[Stage] = pTexture;
 	return S_OK;
@@ -2421,7 +2492,14 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetTextureNonInline( DWORD Stage, I
 HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::GetTexture( DWORD Stage, IDirect3DBaseTexture9 **ppTexture )
 {
 	MetalDeviceImpl *impl = GetDevImpl( this );
-	if ( !impl || !ppTexture || Stage >= GLM_SAMPLER_COUNT ) return D3DERR_INVALIDCALL;
+	if ( !impl || !ppTexture ) return D3DERR_INVALIDCALL;
+	if ( Stage >= D3DVERTEXTEXTURESAMPLER0 && Stage < D3DVERTEXTEXTURESAMPLER0 + MetalDeviceImpl::kMaxVertexSamplers )
+	{
+		*ppTexture = impl->vertexTextures[Stage - D3DVERTEXTEXTURESAMPLER0];
+		if ( *ppTexture ) (*ppTexture)->AddRef();
+		return S_OK;
+	}
+	if ( Stage >= GLM_SAMPLER_COUNT ) return D3DERR_INVALIDCALL;
 	*ppTexture = impl->textures[Stage];
 	if ( *ppTexture ) (*ppTexture)->AddRef();
 	return S_OK;
@@ -2625,17 +2703,12 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::CreatePixelShader( CONST DWORD *pFu
 		return E_FAIL;
 	}
 
-	char compileErr[512] = {};
-	togl_metal::BackendShader *bs = togl_metal::CreateBackendShader(
-		impl->backend, meta, meta.mslSource.c_str(), "ps_main", compileErr, sizeof( compileErr ) );
-	if ( !bs )
-	{
-		Warning( "Metal PS compile failed (%s): %s\n", pShaderName ? pShaderName : "?", compileErr );
-		return E_FAIL;
-	}
-
+	// Defer Metal library compilation until first draw (avoids multi-minute hangs
+	// compiling 1,200+ unused dynamic shader combos on map load).
 	MetalShaderImpl *sImpl = new MetalShaderImpl();
-	sImpl->backendShader = bs;
+	sImpl->backendShader = nullptr;
+	sImpl->isVertex = false;
+	sImpl->compileAttempted = false;
 	sImpl->meta = std::move( meta );
 	if ( pShaderName ) sImpl->name = pShaderName;
 	if ( debugLabel ) sImpl->debugLabel = debugLabel;
@@ -2707,17 +2780,11 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::CreateVertexShader( CONST DWORD *pF
 		return E_FAIL;
 	}
 
-	char compileErr[512] = {};
-	togl_metal::BackendShader *bs = togl_metal::CreateBackendShader(
-		impl->backend, meta, meta.mslSource.c_str(), "vs_main", compileErr, sizeof( compileErr ) );
-	if ( !bs )
-	{
-		Warning( "Metal VS compile failed (%s): %s\n", pShaderName ? pShaderName : "?", compileErr );
-		return E_FAIL;
-	}
-
+	// Defer Metal library compilation until first draw to avoid compiling unused combos.
 	MetalShaderImpl *sImpl = new MetalShaderImpl();
-	sImpl->backendShader = bs;
+	sImpl->backendShader = nullptr;
+	sImpl->isVertex = true;
+	sImpl->compileAttempted = false;
 	sImpl->meta = std::move( meta );
 	if ( pShaderName ) sImpl->name = pShaderName;
 	if ( debugLabel ) sImpl->debugLabel = debugLabel;
@@ -2977,8 +3044,9 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetRenderState( D3DRENDERSTATETYPE 
 HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStateNonInline( DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value )
 {
 	MetalDeviceImpl *impl = GetDevImpl( this );
-	if ( !impl || Sampler >= GLM_SAMPLER_COUNT ) return D3DERR_INVALIDCALL;
-	auto &s = impl->samplers[Sampler];
+	bool isVS = ( Sampler >= D3DVERTEXTEXTURESAMPLER0 && Sampler < D3DVERTEXTEXTURESAMPLER0 + MetalDeviceImpl::kMaxVertexSamplers );
+	if ( !impl || ( !isVS && Sampler >= GLM_SAMPLER_COUNT ) ) return D3DERR_INVALIDCALL;
+	auto &s = isVS ? impl->vertexSamplers[Sampler - D3DVERTEXTEXTURESAMPLER0] : impl->samplers[Sampler];
 	switch ( Type )
 	{
 	case D3DSAMP_ADDRESSU:      s.addressU = Value; break;
@@ -2993,9 +3061,12 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStateNonInline( DWORD Sam
 	case D3DSAMP_SRGBTEXTURE:   s.srgb = ( Value != 0 ); break;
 	case D3DSAMP_SHADOWFILTER:
 	{
-		uint32_t bit = 1u << Sampler;
-		if ( Value ) impl->psUniforms.shadowSamplerMask |= bit;
-		else impl->psUniforms.shadowSamplerMask &= ~bit;
+		if ( !isVS )
+		{
+			uint32_t bit = 1u << Sampler;
+			if ( Value ) impl->psUniforms.shadowSamplerMask |= bit;
+			else impl->psUniforms.shadowSamplerMask &= ~bit;
+		}
 		break;
 	}
 	default: break;
@@ -3006,8 +3077,9 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStateNonInline( DWORD Sam
 void TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStatesNonInline( DWORD Sampler, DWORD AddressU, DWORD AddressV, DWORD AddressW, DWORD MinFilter, DWORD MagFilter, DWORD MipFilter )
 {
 	MetalDeviceImpl *impl = GetDevImpl( this );
-	if ( !impl || Sampler >= GLM_SAMPLER_COUNT ) return;
-	auto &s = impl->samplers[Sampler];
+	bool isVS = ( Sampler >= D3DVERTEXTEXTURESAMPLER0 && Sampler < D3DVERTEXTEXTURESAMPLER0 + MetalDeviceImpl::kMaxVertexSamplers );
+	if ( !impl || ( !isVS && Sampler >= GLM_SAMPLER_COUNT ) ) return;
+	auto &s = isVS ? impl->vertexSamplers[Sampler - D3DVERTEXTEXTURESAMPLER0] : impl->samplers[Sampler];
 	s.addressU = AddressU;
 	s.addressV = AddressV;
 	s.addressW = AddressW;
@@ -3019,6 +3091,20 @@ void TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStatesNonInline( DWORD Sampl
 // -----------------------------------------------------------------------------
 // Drawing
 // -----------------------------------------------------------------------------
+
+static void GatherBoundTextures( MetalDeviceImpl *impl, togl_metal::BackendTexture *texs[16], togl_metal::BackendTexture *vtexs[MetalDeviceImpl::kMaxVertexSamplers] )
+{
+	for ( int i = 0; i < 16; ++i )
+	{
+		MetalTexImpl *ti = GetTexImpl( impl->textures[i] );
+		texs[i] = ti ? ti->backendTex : nullptr;
+	}
+	for ( int i = 0; i < MetalDeviceImpl::kMaxVertexSamplers; ++i )
+	{
+		MetalTexImpl *ti = GetTexImpl( impl->vertexTextures[i] );
+		vtexs[i] = ti ? ti->backendTex : nullptr;
+	}
+}
 
 HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::DrawPrimitive( D3DPRIMITIVETYPE PrimitiveType, UINT StartVertex, UINT PrimitiveCount )
 {
@@ -3044,15 +3130,12 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::DrawPrimitive( D3DPRIMITIVETYPE Pri
 	}
 
 	togl_metal::BackendTexture *texs[16] = {};
-	for ( int i = 0; i < 16; ++i )
-	{
-		MetalTexImpl *ti = GetTexImpl( impl->textures[i] );
-		texs[i] = ti ? ti->backendTex : nullptr;
-	}
+	togl_metal::BackendTexture *vtexs[MetalDeviceImpl::kMaxVertexSamplers] = {};
+	GatherBoundTextures( impl, texs, vtexs );
 
 	togl_metal::DrawBackendPrimitive(
 		impl->backend, psoDesc, impl->vsUniforms, impl->psUniforms,
-		vbs, vbOffs, texs, impl->samplers, (uint32_t)PrimitiveType, StartVertex, PrimitiveCount );
+		vbs, vbOffs, texs, impl->samplers, vtexs, impl->vertexSamplers, (uint32_t)PrimitiveType, StartVertex, PrimitiveCount );
 	return S_OK;
 }
 
@@ -3084,16 +3167,13 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::DrawIndexedPrimitive( D3DPRIMITIVET
 	}
 
 	togl_metal::BackendTexture *texs[16] = {};
-	for ( int i = 0; i < 16; ++i )
-	{
-		MetalTexImpl *ti = GetTexImpl( impl->textures[i] );
-		texs[i] = ti ? ti->backendTex : nullptr;
-	}
+	togl_metal::BackendTexture *vtexs[MetalDeviceImpl::kMaxVertexSamplers] = {};
+	GatherBoundTextures( impl, texs, vtexs );
 
 	bool index32 = ( impl->indexBuf->m_idxDesc.Format == D3DFMT_INDEX32 );
 	togl_metal::DrawBackendIndexedPrimitive(
 		impl->backend, psoDesc, impl->vsUniforms, impl->psUniforms,
-		vbs, vbOffs, ibImpl->backendBuf, index32, texs, impl->samplers,
+		vbs, vbOffs, ibImpl->backendBuf, index32, texs, impl->samplers, vtexs, impl->vertexSamplers,
 		(uint32_t)PrimitiveType, BaseVertexIndex, startIndex, primCount );
 	return S_OK;
 }
@@ -3118,17 +3198,14 @@ HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::DrawIndexedPrimitiveUP( D3DPRIMITIV
 		return S_OK;
 
 	togl_metal::BackendTexture *texs[16] = {};
-	for ( int i = 0; i < 16; ++i )
-	{
-		MetalTexImpl *ti = GetTexImpl( impl->textures[i] );
-		texs[i] = ti ? ti->backendTex : nullptr;
-	}
+	togl_metal::BackendTexture *vtexs[MetalDeviceImpl::kMaxVertexSamplers] = {};
+	GatherBoundTextures( impl, texs, vtexs );
 
 	bool index32 = ( IndexDataFormat == D3DFMT_INDEX32 );
 	togl_metal::DrawBackendIndexedPrimitiveUP(
 		impl->backend, psoDesc, impl->vsUniforms, impl->psUniforms,
 		pVertexStreamZeroData, NumVertices, VertexStreamZeroStride, pIndexData, index32,
-		texs, impl->samplers, (uint32_t)PrimitiveType, PrimitiveCount );
+		texs, impl->samplers, vtexs, impl->vertexSamplers, (uint32_t)PrimitiveType, PrimitiveCount );
 	return S_OK;
 }
 

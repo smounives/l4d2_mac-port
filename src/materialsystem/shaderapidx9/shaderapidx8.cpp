@@ -3388,7 +3388,7 @@ static void CommitVertexTextures( IDirect3DDevice9 *pDevice, const DynamicState_
 // 			RECORD_INT( pTexture ? pTexture->GetUniqueID() : 0xFFFF );
 // 			RECORD_INT( 0 );
 
-			IDirect3DBaseTexture *pD3DTexture = ( textureHandle >= 0 ) ? g_ShaderAPIDX8.GetD3DTexture( textureHandle ) : NULL;
+			IDirect3DBaseTexture *pD3DTexture = ( textureHandle != INVALID_SHADERAPI_TEXTURE_HANDLE ) ? g_ShaderAPIDX8.GetD3DTexture( textureHandle ) : NULL;
 
 			pDevice->SetTexture( D3DVERTEXTEXTURESAMPLER0 + i, pD3DTexture );
 		}

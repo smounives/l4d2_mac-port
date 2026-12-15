@@ -1366,9 +1366,12 @@ void CStudioRender::AddDecal( StudioDecalHandle_t hDecal, const StudioRenderCont
 
 		// Check to see if we should retire the decal
 		DecalMaterial_t *pDecalMaterial = &m_DecalMaterial[materialIdx];
-		while ( pDecalMaterial->m_Indices.Count() > MAX_DECAL_INDICES_PER_MODEL )
+		while ( pDecalMaterial->m_Indices.Count() > MAX_DECAL_INDICES_PER_MODEL ||
+		        pDecalMaterial->m_Vertices.Count() > MAX_DECAL_INDICES_PER_MODEL )
 		{
 			DecalHistoryList_t *pHistoryList = &list.m_pLod[i].m_DecalHistory;
+			if ( pHistoryList->Count() == 0 )
+				break;
 			DecalHistory_t *pDecalHistory = &pHistoryList->Element( pHistoryList->Head() );
 			RetireDecal( list, pDecalHistory->m_nId, nRootLOD, nFinalLOD );
 		}
@@ -1895,8 +1898,15 @@ void CStudioRender::DrawModelArrayDecals( IMatRenderContext *pRenderContext,
 			int nVertexCount = decalMaterial.m_Vertices.Count();
 			int nIndexCount = decalMaterial.m_Indices.Count();
 
-			CMeshBuilder meshBuilder;
 			IMesh* pMesh = pRenderContext->GetDynamicMesh();
+			int nMaxVerts = 0, nMaxIndices = 0;
+			pRenderContext->GetMaxToRender( pMesh, false, &nMaxVerts, &nMaxIndices );
+			if ( nMaxVerts <= 0 ) nMaxVerts = 32768;
+			if ( nMaxIndices <= 0 ) nMaxIndices = 32768;
+			if ( nVertexCount <= 0 || nIndexCount <= 0 || nVertexCount > nMaxVerts || nIndexCount > nMaxIndices )
+				continue;
+
+			CMeshBuilder meshBuilder;
 			meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, nVertexCount, nIndexCount );
 			DrawSingleBoneDecals( meshBuilder, decalMaterial );
 			BuildDecalIndices( meshBuilder, decalMaterial );
@@ -1935,8 +1945,15 @@ void CStudioRender::DrawModelArrayDecals( IMatRenderContext *pRenderContext,
 			int nVertexCount = decalMaterial.m_Vertices.Count();
 			int nIndexCount = decalMaterial.m_Indices.Count();
 
-			CMeshBuilder meshBuilder;
 			IMesh* pMesh = pRenderContext->GetDynamicMesh();
+			int nMaxVerts = 0, nMaxIndices = 0;
+			pRenderContext->GetMaxToRender( pMesh, false, &nMaxVerts, &nMaxIndices );
+			if ( nMaxVerts <= 0 ) nMaxVerts = 32768;
+			if ( nMaxIndices <= 0 ) nMaxIndices = 32768;
+			if ( nVertexCount <= 0 || nIndexCount <= 0 || nVertexCount > nMaxVerts || nIndexCount > nMaxIndices )
+				continue;
+
+			CMeshBuilder meshBuilder;
 			meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, nVertexCount, nIndexCount );
 			DrawInstancedMultiBoneDecals( meshBuilder, decalMaterial, pStudioHdr, pCurrInstance->m_pPoseToWorld );
 			BuildDecalIndices( meshBuilder, decalMaterial );
@@ -1985,6 +2002,25 @@ void CStudioRender::DrawDecalMaterial( IMatRenderContext *pRenderContext, DecalM
 	IMesh* pMesh = pRenderContext->GetDynamicMesh();
 
 	int vertexCount = decalMaterial.m_Vertices.Count();
+	int nMaxVerts = 0, nMaxIndices = 0;
+	pRenderContext->GetMaxToRender( pMesh, false, &nMaxVerts, &nMaxIndices );
+	if ( nMaxVerts <= 0 ) nMaxVerts = 32768;
+	if ( nMaxIndices <= 0 ) nMaxIndices = 32768;
+	if ( vertexCount <= 0 || indexCount <= 0 || vertexCount > nMaxVerts || indexCount > nMaxIndices )
+	{
+		static int s_nOversizeDecalWarns = 0;
+		if ( s_nOversizeDecalWarns < 5 )
+		{
+			++s_nOversizeDecalWarns;
+			Warning( "CStudioRender::DrawDecalMaterial: skipping oversized decal mesh (%d verts/%d max, %d indices/%d max)\n",
+			         vertexCount, nMaxVerts, indexCount, nMaxIndices );
+		}
+		if ( bUseHWMorphing )
+		{
+			pRenderContext->BindMorph( NULL );
+		}
+		return;
+	}
 
 	CMeshBuilder meshBuilder;
 	meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, vertexCount, indexCount );

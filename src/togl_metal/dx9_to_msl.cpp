@@ -623,7 +623,7 @@ bool TranslateDX9ToMSL(
 			if ( isPS ) psOutDepthUsed = true;
 			break;
 		case REG_SAMPLER:
-			if ( isPS && rn < 16 )
+			if ( rn < 16 )
 			{
 				outMeta->samplerMask |= ( 1u << rn );
 				if ( outMeta->samplerTypes[rn] == 3 )
@@ -670,6 +670,14 @@ bool TranslateDX9ToMSL(
 					vsInDecl[rn].writeMask = wm;
 					outMeta->vtxAttribMap[rn] = (uint8_t)( ( (usage & 0xFu) << 4 ) | ( usageIdx & 0xFu ) );
 					outMeta->vtxAttribMask |= ( 1u << rn );
+				}
+				else if ( rt == REG_SAMPLER && rn < 16 )
+				{
+					uint32_t texType = ( inst.dclToken >> 27 ) & 0xFu;
+					outMeta->samplerMask |= ( 1u << rn );
+					if ( texType == 3 ) outMeta->samplerTypes[rn] = 1; // CUBE
+					else if ( texType == 4 ) outMeta->samplerTypes[rn] = 2; // 3D
+					else outMeta->samplerTypes[rn] = 0; // 2D
 				}
 				else if ( rt == REG_TEXCRDOUT && rn < 16 ) // VS3 output
 				{
@@ -845,7 +853,17 @@ bool TranslateDX9ToMSL(
 		ss << "};\n\n";
 
 		// Function signature
-		ss << "vertex VSOut vs_main(VSIn in [[stage_in]], constant VSUniforms &u [[buffer(8)]]) {\n";
+		ss << "vertex VSOut vs_main(VSIn in [[stage_in]], constant VSUniforms &u [[buffer(8)]]";
+		for ( int k = 0; k < 16; ++k )
+		{
+			if ( !( outMeta->samplerMask & ( 1u << k ) ) ) continue;
+			const char *texTypeStr = "texture2d<float>";
+			if ( outMeta->samplerTypes[k] == 1 ) texTypeStr = "texturecube<float>";
+			else if ( outMeta->samplerTypes[k] == 2 ) texTypeStr = "texture3d<float>";
+			ss << ", " << texTypeStr << " tex_" << k << " [[texture(" << k << ")]]"
+			   << ", sampler samp_" << k << " [[sampler(" << k << ")]]";
+		}
+		ss << ") {\n";
 		ss << "    VSOut out = {};\n";
 		for ( int k = 0; k < 6; ++k )
 			ss << "    out.clipDist[" << k << "] = 1.0f;\n";
@@ -1190,11 +1208,16 @@ bool TranslateDX9ToMSL(
 			outSS << indent << "    }\n";
 			outSS << indent << "    if (!_pass) discard_fragment();\n";
 			outSS << indent << "}\n";
-			outSS << indent << "if (u.srgbWriteEnable != 0u) {\n";
+			outSS << indent << "if (u.srgbWriteEnable == 1u) {\n";
 			outSS << indent << "    float3 _lin = max(out.oC0.rgb, float3(0.0f));\n";
 			outSS << indent << "    float3 _lo = _lin * 12.92f;\n";
 			outSS << indent << "    float3 _hi = 1.055f * pow(_lin, float3(1.0f / 2.4f)) - 0.055f;\n";
 			outSS << indent << "    out.oC0.rgb = select(_hi, _lo, _lin <= 0.0031308f);\n";
+			outSS << indent << "} else if (u.srgbWriteEnable == 2u) {\n";
+			outSS << indent << "    float3 _s = max(out.oC0.rgb, float3(0.0f));\n";
+			outSS << indent << "    float3 _lo = _s * (1.0f / 12.92f);\n";
+			outSS << indent << "    float3 _hi = pow((_s + 0.055f) * (1.0f / 1.055f), float3(2.4f));\n";
+			outSS << indent << "    out.oC0.rgb = select(_hi, _lo, _s <= 0.04045f);\n";
 			outSS << indent << "}\n";
 		}
 	};

@@ -2069,24 +2069,38 @@ bool CMaterial::NeedsSoftwareLighting( void )
 void CMaterial::AlphaModulate( float alpha )
 {
 	PrecacheVars();
+	if ( !m_pShaderParams )
+		return;
 	m_pShaderParams[ALPHA]->SetFloatValue(alpha);
 }
 
 void CMaterial::ColorModulate( float r, float g, float b )
 {
 	PrecacheVars();
+	if ( !m_pShaderParams )
+		return;
 	m_pShaderParams[COLOR]->SetVecValue( r, g, b );
 }
 
 float CMaterial::GetAlphaModulation()
 {
 	PrecacheVars();
+	if ( !m_pShaderParams )
+		return 1.0f;
 	return m_pShaderParams[ALPHA]->GetFloatValue();
 }
 
 void CMaterial::GetColorModulation( float *r, float *g, float *b )
 {
 	PrecacheVars();
+
+	if ( !m_pShaderParams )
+	{
+		*r = 1.0f;
+		*g = 1.0f;
+		*b = 1.0f;
+		return;
+	}
 
 	float pColor[3];
 	m_pShaderParams[COLOR]->GetVecValue( pColor, 3 );
@@ -2242,7 +2256,16 @@ bool CMaterial::PrecacheVars( KeyValues *pVMTKeyValues, KeyValues *pPatchKeyValu
 		if( !LoadVMTFile( *vmtKeyValues, *patchKeyValues, GetName(), UsesUNCFileName(), &m_VMTIncludes ) )
 		{
 			Warning( "CMaterial::PrecacheVars: error loading vmt file for %s\n", GetName() );
-			bError = true;
+			extern IMaterialInternal *g_pErrorMaterial;
+			CMaterial *pErrorMat = (CMaterial *)g_pErrorMaterial;
+			if ( pErrorMat && this != pErrorMat && pErrorMat->m_pVMTKeyValues )
+			{
+				*vmtKeyValues = *(pErrorMat->m_pVMTKeyValues);
+			}
+			else
+			{
+				bError = true;
+			}
 		}
 	}
 

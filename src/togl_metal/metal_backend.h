@@ -27,6 +27,8 @@ enum PixelFmt
 	PF_BC2_SRGB,
 	PF_BC3,
 	PF_BC3_SRGB,
+	PF_BC4,
+	PF_BC5,
 	PF_RGBA16F,
 	PF_RGBA16,
 	PF_R16F,
@@ -117,6 +119,7 @@ struct PipelineStateDesc
 	uint32_t dstBlendAlpha;
 	uint32_t blendOpAlpha;
 	bool alphaToCoverage;
+	bool srgbWriteEnable;
 
 	bool zEnable;
 	bool zWriteEnable;
@@ -195,6 +198,8 @@ void DrawBackendPrimitive(
 	const uint32_t vbOffsets[4],
 	BackendTexture *const textures[16],
 	const SamplerBindingDesc samplers[16],
+	BackendTexture *const vertexTextures[4],
+	const SamplerBindingDesc vertexSamplers[4],
 	uint32_t primType, // D3DPRIMITIVETYPE
 	uint32_t startVertex,
 	uint32_t primCount );
@@ -210,6 +215,8 @@ void DrawBackendIndexedPrimitive(
 	bool index32,
 	BackendTexture *const textures[16],
 	const SamplerBindingDesc samplers[16],
+	BackendTexture *const vertexTextures[4],
+	const SamplerBindingDesc vertexSamplers[4],
 	uint32_t primType,
 	int32_t baseVertex,
 	uint32_t startIndex,
@@ -227,6 +234,8 @@ void DrawBackendIndexedPrimitiveUP(
 	bool index32,
 	BackendTexture *const textures[16],
 	const SamplerBindingDesc samplers[16],
+	BackendTexture *const vertexTextures[4],
+	const SamplerBindingDesc vertexSamplers[4],
 	uint32_t primType,
 	uint32_t primCount );
 

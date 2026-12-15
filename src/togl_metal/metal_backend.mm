@@ -57,6 +57,8 @@ static MTLPixelFormat ToMTLPixelFormat( PixelFmt fmt )
 	case PF_BC2_SRGB:    return MTLPixelFormatBC2_RGBA_sRGB;
 	case PF_BC3:         return MTLPixelFormatBC3_RGBA;
 	case PF_BC3_SRGB:    return MTLPixelFormatBC3_RGBA_sRGB;
+	case PF_BC4:         return MTLPixelFormatBC4_RUnorm;
+	case PF_BC5:         return MTLPixelFormatBC5_RGUnorm;
 	case PF_RGBA16F:     return MTLPixelFormatRGBA16Float;
 	case PF_RGBA16:      return MTLPixelFormatRGBA16Unorm;
 	case PF_R16F:        return MTLPixelFormatR16Float;
@@ -113,7 +115,7 @@ static bool IsStencilFmt( PixelFmt fmt )
 
 static bool IsCompressedFmt( PixelFmt fmt )
 {
-	return fmt >= PF_BC1 && fmt <= PF_BC3_SRGB;
+	return fmt >= PF_BC1 && fmt <= PF_BC5;
 }
 
 static uint32_t BytesPerPixelOrBlock( PixelFmt fmt )
@@ -132,11 +134,13 @@ static uint32_t BytesPerPixelOrBlock( PixelFmt fmt )
 	case PF_R32F:
 	case PF_D32F:        return 4;
 	case PF_BC1:
-	case PF_BC1_SRGB:    return 8;
+	case PF_BC1_SRGB:
+	case PF_BC4:         return 8;
 	case PF_BC2:
 	case PF_BC2_SRGB:
 	case PF_BC3:
-	case PF_BC3_SRGB:    return 16;
+	case PF_BC3_SRGB:
+	case PF_BC5:         return 16;
 	case PF_RGBA16F:
 	case PF_RGBA16:
 	case PF_RG32F:
@@ -162,8 +166,18 @@ struct BackendTexture
 	BackendDevice *dev = nullptr;
 	id<MTLTexture> mtlTex = nil;
 	id<MTLTexture> srgbTex = nil;
+	id<MTLTexture> linearTex = nil;
 	id<MTLTexture> resolveTex = nil;
 	bool resolveTexValid = false;
+	uint64_t texId = 0;
+	uint64_t writeSeq = 1;
+	uint64_t copiedFromTexId = 0;
+	uint64_t copiedFromWriteSeq = 0;
+	uint32_t copiedSrcFace = 0;
+	uint32_t copiedSrcMip = 0;
+	uint32_t copiedDstFace = 0;
+	uint32_t copiedDstMip = 0;
+	int copiedRect[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	uint64_t lastGpuCmdSeq = 0;
 	int kind = 0; // 0=2D, 1=Cube, 2=3D
 	uint32_t width = 1;
@@ -175,6 +189,8 @@ struct BackendTexture
 	MTLPixelFormat mtlFormat = MTLPixelFormatBGRA8Unorm;
 	bool isRT = false;
 	bool isDS = false;
+	bool isSrgbPrimary = false;
+	char debugLabel[64] = {};
 };
 
 struct BackendBuffer
@@ -212,7 +228,8 @@ struct ClearDSPSOKey
 	uint32_t dsFormat = 0;
 	uint8_t hasStencil = 0;
 	uint8_t sampleCount = 1;
-	uint8_t pad[2] = {};
+	uint8_t writeColor = 0;
+	uint8_t pad[1] = {};
 
 	bool operator==( const ClearDSPSOKey &o ) const
 	{
@@ -325,6 +342,8 @@ struct BackendDevice
 	bool encHasColor[4] = { false, false, false, false };
 	bool encHasResolve[4] = { false, false, false, false };
 	BackendTexture *encRT[4] = { nullptr, nullptr, nullptr, nullptr };
+	uint32_t encRTFace[4] = { 0, 0, 0, 0 };
+	uint32_t encRTMip[4] = { 0, 0, 0, 0 };
 	MTLPixelFormat encRTFmt[4] = { MTLPixelFormatInvalid, MTLPixelFormatInvalid, MTLPixelFormatInvalid, MTLPixelFormatInvalid };
 	bool encHasDepth = false;
 	bool encHasStencil = false;
@@ -333,6 +352,36 @@ struct BackendDevice
 	uint32_t encPassSamples = 1;
 	uint32_t encRTW = 0;
 	uint32_t encRTH = 0;
+	bool encSRGBWrite = false;
+	bool vpScissorDirty = false;
+	uint32_t encDrawCount = 0;
+	uint32_t frameDrawCount = 0;
+
+	id<MTLRenderPipelineState> encBoundPSO = nil;
+	id<MTLDepthStencilState> encBoundDSS = nil;
+	uint32_t encBoundStencilRef = 0xFFFFFFFFu;
+	uint32_t encBoundCull = 0;
+	uint32_t encBoundFill = 0;
+	float encBoundDepthBias = 0.0f;
+	float encBoundSlopeBias = 0.0f;
+	bool encHasDepthBias = false;
+	id<MTLBuffer> encBoundVB[4] = { nil, nil, nil, nil };
+	uint32_t encBoundVBOff[4] = { 0, 0, 0, 0 };
+	id<MTLTexture> encBoundPSTex[16] = {};
+	id<MTLSamplerState> encBoundPSSamp[16] = {};
+	id<MTLTexture> encBoundVSTex[4] = {};
+	id<MTLSamplerState> encBoundVSSamp[4] = {};
+	bool encHasLastVS = false;
+	bool encHasLastPS = false;
+	BackendVSUniforms encLastVS = {};
+	BackendPSUniforms encLastPS = {};
+
+	bool hasLastPSOKey = false;
+	PSOKey lastPSOKey = {};
+	id<MTLRenderPipelineState> lastPSO = nil;
+	bool hasLastDSSKey = false;
+	uint64_t lastDSSKey = 0;
+	id<MTLDepthStencilState> lastDSS = nil;
 
 	uint32_t vpX = 0, vpY = 0, vpW = 1, vpH = 1;
 	float vpMinZ = 0.0f, vpMaxZ = 1.0f;
@@ -345,6 +394,7 @@ struct BackendDevice
 	int32_t activeOcclusionSlot = -1;
 
 	uint64_t nextShaderId = 1;
+	uint64_t nextTexId = 1;
 	std::unordered_map<PSOKey, id<MTLRenderPipelineState>, PSOKeyHash> psoCache;
 	std::unordered_map<uint64_t, id<MTLDepthStencilState>> dsCache;
 	std::unordered_map<uint64_t, id<MTLSamplerState>> samplerCache;
@@ -355,12 +405,17 @@ struct BackendDevice
 	id<MTLFunction> stretchMSPS = nil;
 	id<MTLFunction> presentPS = nil;
 	id<MTLFunction> presentMSPS = nil;
+	id<MTLFunction> presentSrgbPS = nil;
+	id<MTLFunction> presentSrgbIdPS = nil;
+	id<MTLFunction> presentIdPS = nil;
 	id<MTLFunction> clearDSVS = nil;
+	id<MTLFunction> clearColorPS = nil;
 	std::unordered_map<uint64_t, id<MTLRenderPipelineState>> stretchPSOCache;
 	std::unordered_map<ClearDSPSOKey, id<MTLRenderPipelineState>, ClearDSPSOKeyHash> clearDSPSOCache;
 	id<MTLDepthStencilState> clearDSS[4] = { nil, nil, nil, nil };
 	id<MTLSamplerState> stretchSamplers[2] = { nil, nil };
 	id<MTLTexture> gammaTex = nil;
+	bool gammaIsIdentity = true;
 	bool currentVSync = false;
 	bool isFullscreen = false;
 	uint32_t desiredDrawableW = 0;
@@ -376,6 +431,10 @@ struct BackendDevice
 	id winScreenObserverToken = nil;
 
 	bool statsEnabled = false;
+	bool dumpPassesEnabled = false;
+	bool dumpPassesDone = false;
+	bool dumpPassesActive = false;
+	uint32_t dumpPassIdx = 0;
 	std::shared_ptr<std::atomic<uint64_t>> statsGpuNs;
 	std::shared_ptr<std::atomic<uint64_t>> statsGpuSamples;
 	uint64_t statsWindowStartNs = 0;
@@ -726,10 +785,46 @@ static void AdvanceCompletedSeq( std::atomic<uint64_t> *target, uint64_t seq )
 	}
 }
 
+static void ResetEncoderStateCache( BackendDevice *dev )
+{
+	dev->encBoundPSO = nil;
+	dev->encBoundDSS = nil;
+	dev->encBoundStencilRef = 0xFFFFFFFFu;
+	dev->encBoundCull = 0;
+	dev->encBoundFill = 0;
+	dev->encBoundDepthBias = 0.0f;
+	dev->encBoundSlopeBias = 0.0f;
+	dev->encHasDepthBias = false;
+	for ( int i = 0; i < 4; ++i )
+	{
+		dev->encBoundVB[i] = nil;
+		dev->encBoundVBOff[i] = 0;
+		dev->encBoundVSTex[i] = nil;
+		dev->encBoundVSSamp[i] = nil;
+	}
+	for ( int i = 0; i < 16; ++i )
+	{
+		dev->encBoundPSTex[i] = nil;
+		dev->encBoundPSSamp[i] = nil;
+	}
+	dev->encHasLastVS = false;
+	dev->encHasLastPS = false;
+}
+
 static void EndRenderEncoder( BackendDevice *dev, bool discardColor = false, bool discardDepth = false, bool discardStencil = false, PassBreakReason reason = BRK_FLUSH )
 {
 	if ( dev && dev->renderEnc )
 	{
+		if ( dev->dumpPassesActive )
+		{
+			const char *rtLbl = ( dev->encRT[0] && dev->encRT[0]->debugLabel[0] ) ? dev->encRT[0]->debugLabel : "(none)";
+			const char *dsLbl = ( dev->encDS && dev->encDS->debugLabel[0] ) ? dev->encDS->debugLabel : "(none)";
+			std::fprintf( stderr,
+				"[TOGL_METAL_PASSES] pass #%u brk=%d rt=%s(%ux%u %ux) ds=%s draws=%u res=%d discC=%d discD=%d\n",
+				dev->dumpPassIdx++, (int)reason, rtLbl, dev->encRTW, dev->encRTH, dev->encPassSamples,
+				dsLbl, dev->encDrawCount, dev->encHasResolve[0] ? 1 : 0,
+				discardColor ? 1 : 0, discardDepth ? 1 : 0 );
+		}
 		if ( dev->statsEnabled && reason < BRK_COUNT )
 			dev->statsBreaks[reason]++;
 		if ( dev->activeOcclusionSlot >= 0 )
@@ -769,6 +864,8 @@ static void EndRenderEncoder( BackendDevice *dev, bool discardColor = false, boo
 			dev->encHasColor[i] = false;
 			dev->encHasResolve[i] = false;
 			dev->encRT[i] = nullptr;
+			dev->encRTFace[i] = 0;
+			dev->encRTMip[i] = 0;
 			dev->encRTFmt[i] = MTLPixelFormatInvalid;
 		}
 		dev->encHasDepth = false;
@@ -778,7 +875,65 @@ static void EndRenderEncoder( BackendDevice *dev, bool discardColor = false, boo
 		dev->encPassSamples = 1;
 		dev->encRTW = 0;
 		dev->encRTH = 0;
+		dev->encSRGBWrite = false;
+		dev->encDrawCount = 0;
+		ResetEncoderStateCache( dev );
 	}
+}
+
+static bool RenderEncoderMatchesBoundTargets( BackendDevice *dev )
+{
+	if ( !dev || !dev->renderEnc )
+		return false;
+
+	uint32_t rtW = 0, rtH = 0;
+	uint32_t passSamples = 1;
+	if ( dev->boundRT[0] && dev->boundRT[0]->mtlTex )
+		passSamples = std::max( 1u, dev->boundRT[0]->sampleCount );
+	else if ( dev->boundDS && dev->boundDS->mtlTex )
+		passSamples = std::max( 1u, dev->boundDS->sampleCount );
+
+	for ( int i = 0; i < 4; ++i )
+	{
+		BackendTexture *rt = dev->boundRT[i];
+		BackendTexture *expRT = nullptr;
+		uint32_t expMip = 0;
+		uint32_t expFace = 0;
+		if ( rt && rt->mtlTex )
+		{
+			uint32_t mip = std::min( dev->boundRTMip[i], rt->levels - 1 );
+			uint32_t mw = std::max( 1u, rt->width >> mip );
+			uint32_t mh = std::max( 1u, rt->height >> mip );
+			if ( i == 0 )
+			{
+				rtW = mw;
+				rtH = mh;
+				expRT = rt;
+				expMip = mip;
+				expFace = ( rt->kind == 1 ) ? ( dev->boundRTFace[i] % 6 ) : ( rt->kind == 2 ? dev->boundRTFace[i] : 0 );
+			}
+			else if ( mw == rtW && mh == rtH && rt->sampleCount == passSamples )
+			{
+				expRT = rt;
+				expMip = mip;
+				expFace = ( rt->kind == 1 ) ? ( dev->boundRTFace[i] % 6 ) : ( rt->kind == 2 ? dev->boundRTFace[i] : 0 );
+			}
+		}
+		if ( dev->encRT[i] != expRT )
+			return false;
+		if ( expRT && ( dev->encRTMip[i] != expMip || dev->encRTFace[i] != expFace ) )
+			return false;
+	}
+
+	BackendTexture *expDS = nullptr;
+	if ( dev->boundDS && dev->boundDS->mtlTex )
+	{
+		BackendTexture *ds = dev->boundDS;
+		bool sizeOk = ( ( rtW == 0 && rtH == 0 ) || ( ds->width == rtW && ds->height == rtH ) ) && ( ds->sampleCount == passSamples );
+		if ( sizeOk )
+			expDS = ds;
+	}
+	return dev->encDS == expDS;
 }
 
 static void EnsureCommandBuffer( BackendDevice *dev )
@@ -892,8 +1047,9 @@ static id<MTLBuffer> AllocUpload( BackendDevice *dev, uint32_t size, uint32_t &o
 
 static void ApplyViewportAndScissor( BackendDevice *dev )
 {
-	if ( !dev->renderEnc )
+	if ( !dev->renderEnc || !RenderEncoderMatchesBoundTargets( dev ) )
 		return;
+	dev->vpScissorDirty = false;
 
 	uint32_t rtW = dev->boundRT[0] ? std::max( 1u, dev->boundRT[0]->width >> dev->boundRTMip[0] )
 		: ( dev->boundDS ? dev->boundDS->width : std::max( 1u, dev->vpW ) );
@@ -933,6 +1089,11 @@ static void ApplyViewportAndScissor( BackendDevice *dev )
 	}
 }
 
+static inline float SrgbToLinearScalar( float c )
+{
+	return ( c <= 0.04045f ) ? ( c / 12.92f ) : powf( ( c + 0.055f ) / 1.055f, 2.4f );
+}
+
 static void BeginRenderEncoder(
 	BackendDevice *dev,
 	bool clearColor, float r, float g, float b, float a,
@@ -950,6 +1111,8 @@ static void BeginRenderEncoder(
 			passSamples = std::max( 1u, dev->boundRT[0]->sampleCount );
 		else if ( dev->boundDS && dev->boundDS->mtlTex )
 			passSamples = std::max( 1u, dev->boundDS->sampleCount );
+
+		dev->encSRGBWrite = ( dev->boundRT[0] && dev->boundRT[0]->isSrgbPrimary );
 
 		for ( int i = 0; i < 4; ++i )
 		{
@@ -971,12 +1134,21 @@ static void BeginRenderEncoder(
 			MTLRenderPassColorAttachmentDescriptor *ca = rpd.colorAttachments[i];
 			ca.texture = rt->mtlTex;
 			ca.level = mip;
+			uint32_t effFace = 0;
 			if ( rt->kind == 1 )
-				ca.slice = dev->boundRTFace[i] % 6;
+			{
+				effFace = dev->boundRTFace[i] % 6;
+				ca.slice = effFace;
+			}
 			else if ( rt->kind == 2 )
-				ca.depthPlane = dev->boundRTFace[i];
+			{
+				effFace = dev->boundRTFace[i];
+				ca.depthPlane = effFace;
+			}
 			else
+			{
 				ca.slice = 0;
+			}
 
 			ca.loadAction = clearColor ? MTLLoadActionClear : MTLLoadActionLoad;
 			ca.storeAction = MTLStoreActionUnknown;
@@ -988,14 +1160,23 @@ static void BeginRenderEncoder(
 				dev->encHasResolve[i] = true;
 			}
 			rt->resolveTexValid = false;
+			rt->writeSeq++;
+			rt->copiedFromTexId = 0;
 			rt->lastGpuCmdSeq = dev->currentCmdSeq;
 
 			dev->encHasColor[i] = true;
 			dev->encRT[i] = rt;
+			dev->encRTFace[i] = effFace;
+			dev->encRTMip[i] = mip;
 			dev->encRTFmt[i] = rt->mtlFormat;
 
 			if ( clearColor )
-				ca.clearColor = MTLClearColorMake( r, g, b, a );
+			{
+				if ( rt->isSrgbPrimary )
+					ca.clearColor = MTLClearColorMake( SrgbToLinearScalar( r ), SrgbToLinearScalar( g ), SrgbToLinearScalar( b ), a );
+				else
+					ca.clearColor = MTLClearColorMake( r, g, b, a );
+			}
 		}
 
 		dev->encHasDepth = false;
@@ -1050,6 +1231,9 @@ static void BeginRenderEncoder(
 			return;
 
 		dev->renderEnc = MTL_RETAIN( enc );
+		ResetEncoderStateCache( dev );
+		[dev->renderEnc setFrontFacingWinding:MTLWindingClockwise];
+		[dev->renderEnc setVertexBuffer:dev->dummyZeroVB offset:0 atIndex:4];
 		if ( dev->statsEnabled )
 		{
 			dev->statsRenderPasses++;
@@ -1067,8 +1251,12 @@ static void BeginRenderEncoder(
 
 static void EnsureRenderEncoder( BackendDevice *dev )
 {
+	if ( dev->renderEnc && !RenderEncoderMatchesBoundTargets( dev ) )
+		EndRenderEncoder( dev, false, false, false, BRK_SETRT );
 	if ( !dev->renderEnc )
 		BeginRenderEncoder( dev, false, 0, 0, 0, 0, false, 1.0f, false, 0 );
+	else if ( dev->vpScissorDirty )
+		ApplyViewportAndScissor( dev );
 }
 
 // -----------------------------------------------------------------------------
@@ -1077,7 +1265,8 @@ static void EnsureRenderEncoder( BackendDevice *dev )
 
 static bool EnsureStretchShader( BackendDevice *dev )
 {
-	if ( dev->stretchVS && dev->stretchPS && dev->stretchMSPS && dev->presentPS && dev->presentMSPS && dev->clearDSVS )
+	if ( dev->stretchVS && dev->stretchPS && dev->stretchMSPS && dev->presentPS && dev->presentMSPS &&
+	     dev->presentSrgbPS && dev->presentSrgbIdPS && dev->presentIdPS && dev->clearDSVS && dev->clearColorPS )
 		return true;
 
 	@autoreleasepool
@@ -1099,6 +1288,12 @@ static bool EnsureStretchShader( BackendDevice *dev )
 			"    float2 pos[3] = { float2(-1.0f, -1.0f), float2(3.0f, -1.0f), float2(-1.0f, 3.0f) };\n"
 			"    return float4(pos[vid], clearZ, 1.0f);\n"
 			"}\n"
+			"struct ClearColorOut { float4 c0 [[color(0)]]; float4 c1 [[color(1)]]; float4 c2 [[color(2)]]; float4 c3 [[color(3)]]; };\n"
+			"fragment ClearColorOut clear_color_ps(constant float4 &col [[buffer(0)]]) {\n"
+			"    ClearColorOut o;\n"
+			"    o.c0 = col; o.c1 = col; o.c2 = col; o.c3 = col;\n"
+			"    return o;\n"
+			"}\n"
 			"static inline float4 sample_ms(texture2d_ms<float> tex, float2 uv) {\n"
 			"    uint w = max(1u, tex.get_width());\n"
 			"    uint h = max(1u, tex.get_height());\n"
@@ -1107,6 +1302,12 @@ static bool EnsureStretchShader( BackendDevice *dev )
 			"    float4 acc = float4(0.0f);\n"
 			"    for (uint s = 0; s < n; ++s) acc += tex.read(coord, s);\n"
 			"    return acc / float(n);\n"
+			"}\n"
+			"static inline float3 linear_to_srgb3(float3 c) {\n"
+			"    float3 x = clamp(c, 0.0f, 1.0f);\n"
+			"    float3 lo = x * 12.92f;\n"
+			"    float3 hi = 1.055f * pow(x, float3(1.0f / 2.4f)) - 0.055f;\n"
+			"    return select(hi, lo, x <= float3(0.0031308f));\n"
 			"}\n"
 			"static inline float4 apply_gamma(float4 c, texture2d<float> lut, sampler lutSamp) {\n"
 			"    float3 sc = (clamp(c.rgb, 0.0f, 1.0f) * 255.0f + 0.5f) * (1.0f / 256.0f);\n"
@@ -1126,6 +1327,17 @@ static bool EnsureStretchShader( BackendDevice *dev )
 			"}\n"
 			"fragment float4 present_ms_ps(StretchOut in [[stage_in]], texture2d_ms<float> tex [[texture(0)]], texture2d<float> lut [[texture(1)]], sampler lutSamp [[sampler(1)]]) {\n"
 			"    return apply_gamma(sample_ms(tex, in.uv), lut, lutSamp);\n"
+			"}\n"
+			"fragment float4 present_srgb_ps(StretchOut in [[stage_in]], texture2d<float> tex [[texture(0)]], sampler samp [[sampler(0)]], texture2d<float> lut [[texture(1)]], sampler lutSamp [[sampler(1)]]) {\n"
+			"    float4 c = tex.sample(samp, in.uv);\n"
+			"    return apply_gamma(float4(linear_to_srgb3(c.rgb), c.a), lut, lutSamp);\n"
+			"}\n"
+			"fragment float4 present_srgb_id_ps(StretchOut in [[stage_in]], texture2d<float> tex [[texture(0)]], sampler samp [[sampler(0)]]) {\n"
+			"    float4 c = tex.sample(samp, in.uv);\n"
+			"    return float4(linear_to_srgb3(c.rgb), c.a);\n"
+			"}\n"
+			"fragment float4 present_id_ps(StretchOut in [[stage_in]], texture2d<float> tex [[texture(0)]], sampler samp [[sampler(0)]]) {\n"
+			"    return tex.sample(samp, in.uv);\n"
 			"}\n";
 
 		NSError *err = nil;
@@ -1140,7 +1352,11 @@ static bool EnsureStretchShader( BackendDevice *dev )
 		dev->stretchMSPS = [lib newFunctionWithName:@"stretch_ms_ps"];
 		dev->presentPS = [lib newFunctionWithName:@"present_ps"];
 		dev->presentMSPS = [lib newFunctionWithName:@"present_ms_ps"];
+		dev->presentSrgbPS = [lib newFunctionWithName:@"present_srgb_ps"];
+		dev->presentSrgbIdPS = [lib newFunctionWithName:@"present_srgb_id_ps"];
+		dev->presentIdPS = [lib newFunctionWithName:@"present_id_ps"];
 		dev->clearDSVS = [lib newFunctionWithName:@"clear_ds_vs"];
+		dev->clearColorPS = [lib newFunctionWithName:@"clear_color_ps"];
 
 		for ( int i = 0; i < 2; ++i )
 		{
@@ -1152,21 +1368,23 @@ static bool EnsureStretchShader( BackendDevice *dev )
 			sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
 			dev->stretchSamplers[i] = [dev->device newSamplerStateWithDescriptor:sd];
 		}
-		return dev->stretchVS && dev->stretchPS && dev->stretchMSPS && dev->presentPS && dev->presentMSPS && dev->clearDSVS;
+		return dev->stretchVS && dev->stretchPS && dev->stretchMSPS && dev->presentPS && dev->presentMSPS &&
+		       dev->presentSrgbPS && dev->presentSrgbIdPS && dev->presentIdPS && dev->clearDSVS && dev->clearColorPS;
 	}
 }
 
-static id<MTLRenderPipelineState> GetClearDSPSO( BackendDevice *dev )
+static id<MTLRenderPipelineState> GetClearDSPSO( BackendDevice *dev, bool writeColor = false )
 {
-	if ( !dev || !dev->encHasDepth )
+	if ( !dev )
 		return nil;
 
 	ClearDSPSOKey key;
 	for ( int i = 0; i < 4; ++i )
 		key.rtFormats[i] = dev->encHasColor[i] ? (uint32_t)dev->encRTFmt[i] : 0u;
-	key.dsFormat = (uint32_t)dev->encDSFmt;
-	key.hasStencil = dev->encHasStencil ? 1u : 0u;
+	key.dsFormat = dev->encHasDepth ? (uint32_t)dev->encDSFmt : 0u;
+	key.hasStencil = ( dev->encHasDepth && dev->encHasStencil ) ? 1u : 0u;
 	key.sampleCount = (uint8_t)std::max( 1u, dev->encPassSamples );
+	key.writeColor = writeColor ? 1u : 0u;
 
 	auto it = dev->clearDSPSOCache.find( key );
 	if ( it != dev->clearDSPSOCache.end() )
@@ -1179,19 +1397,18 @@ static id<MTLRenderPipelineState> GetClearDSPSO( BackendDevice *dev )
 	{
 		MTLRenderPipelineDescriptor *desc = [[[MTLRenderPipelineDescriptor alloc] init] autorelease];
 		desc.vertexFunction = dev->clearDSVS;
-		desc.fragmentFunction = nil;
+		desc.fragmentFunction = writeColor ? dev->clearColorPS : nil;
 		desc.rasterSampleCount = key.sampleCount;
 		for ( int i = 0; i < 4; ++i )
 		{
 			if ( key.rtFormats[i] != 0 )
 			{
 				desc.colorAttachments[i].pixelFormat = (MTLPixelFormat)key.rtFormats[i];
-				desc.colorAttachments[i].writeMask = MTLColorWriteMaskNone;
+				desc.colorAttachments[i].writeMask = writeColor ? MTLColorWriteMaskAll : MTLColorWriteMaskNone;
 			}
 		}
-		desc.depthAttachmentPixelFormat = (MTLPixelFormat)key.dsFormat;
-		if ( key.hasStencil )
-			desc.stencilAttachmentPixelFormat = (MTLPixelFormat)key.dsFormat;
+		desc.depthAttachmentPixelFormat = ( key.dsFormat != 0 ) ? (MTLPixelFormat)key.dsFormat : MTLPixelFormatInvalid;
+		desc.stencilAttachmentPixelFormat = ( key.hasStencil && key.dsFormat != 0 ) ? (MTLPixelFormat)key.dsFormat : MTLPixelFormatInvalid;
 
 		NSError *err = nil;
 		id<MTLRenderPipelineState> pso = [dev->device newRenderPipelineStateWithDescriptor:desc error:&err];
@@ -1244,6 +1461,9 @@ static id<MTLRenderPipelineState> GetStretchPSO( BackendDevice *dev, MTLPixelFor
 	if ( mode == 1 ) fs = dev->stretchMSPS;
 	else if ( mode == 2 ) fs = dev->presentPS;
 	else if ( mode == 3 ) fs = dev->presentMSPS;
+	else if ( mode == 4 ) fs = dev->presentSrgbPS;
+	else if ( mode == 5 ) fs = dev->presentSrgbIdPS;
+	else if ( mode == 6 ) fs = dev->presentIdPS;
 
 	@autoreleasepool
 	{
@@ -1323,9 +1543,17 @@ static id<MTLRenderPipelineState> GetOrCreatePSO( BackendDevice *dev, const Pipe
 	key.alphaToCoverage = effectiveATOC ? 1 : 0;
 	key.sampleCount = (uint8_t)passSamples;
 
+	if ( dev->hasLastPSOKey && key == dev->lastPSOKey )
+		return dev->lastPSO;
+
 	auto it = dev->psoCache.find( key );
 	if ( it != dev->psoCache.end() )
+	{
+		dev->hasLastPSOKey = true;
+		dev->lastPSOKey = key;
+		dev->lastPSO = it->second;
 		return it->second;
+	}
 
 	@autoreleasepool
 	{
@@ -1442,6 +1670,9 @@ static id<MTLRenderPipelineState> GetOrCreatePSO( BackendDevice *dev, const Pipe
 			return nil;
 		}
 		dev->psoCache[key] = pso; // owns +1 ref
+		dev->hasLastPSOKey = true;
+		dev->lastPSOKey = key;
+		dev->lastPSO = pso;
 		return pso;
 	}
 }
@@ -1469,9 +1700,17 @@ static id<MTLDepthStencilState> GetOrCreateDepthStencil( BackendDevice *dev, con
 		| ( (uint64_t)( d.ccwStencilZFail & 0xFu ) << 48 )
 		| ( (uint64_t)( d.ccwStencilPass & 0xFu ) << 52 );
 
+	if ( dev->hasLastDSSKey && key == dev->lastDSSKey )
+		return dev->lastDSS;
+
 	auto it = dev->dsCache.find( key );
 	if ( it != dev->dsCache.end() )
+	{
+		dev->hasLastDSSKey = true;
+		dev->lastDSSKey = key;
+		dev->lastDSS = it->second;
 		return it->second;
+	}
 
 	@autoreleasepool
 	{
@@ -1509,6 +1748,9 @@ static id<MTLDepthStencilState> GetOrCreateDepthStencil( BackendDevice *dev, con
 
 		id<MTLDepthStencilState> dss = [dev->device newDepthStencilStateWithDescriptor:desc];
 		dev->dsCache[key] = dss; // owns +1 ref
+		dev->hasLastDSSKey = true;
+		dev->lastDSSKey = key;
+		dev->lastDSS = dss;
 		return dss;
 	}
 }
@@ -1553,6 +1795,86 @@ static id<MTLSamplerState> GetOrCreateSampler( BackendDevice *dev, const Sampler
 	}
 }
 
+static void BindStageTextureAndSampler(
+	BackendDevice *dev,
+	id<MTLRenderCommandEncoder> enc,
+	bool isVertexStage,
+	uint32_t slot,
+	uint8_t samplerType,
+	BackendTexture *t,
+	const SamplerBindingDesc &sampDesc )
+{
+	id<MTLTexture> mtlTex = nil;
+	if ( t )
+	{
+		if ( t->sampleCount > 1 && t->resolveTex )
+		{
+			mtlTex = t->resolveTex;
+		}
+		else if ( t->isSrgbPrimary )
+		{
+			mtlTex = sampDesc.srgb ? t->mtlTex : ( t->linearTex ? t->linearTex : t->mtlTex );
+		}
+		else
+		{
+			mtlTex = ( sampDesc.srgb && t->srgbTex ) ? t->srgbTex : t->mtlTex;
+		}
+		t->lastGpuCmdSeq = dev->currentCmdSeq;
+	}
+	else
+	{
+		if ( samplerType == 1 ) mtlTex = dev->dummyTexCube;
+		else if ( samplerType == 2 ) mtlTex = dev->dummyTex3D;
+		else mtlTex = dev->dummyTex2D;
+	}
+
+	if ( mtlTex )
+	{
+		if ( samplerType == 1 && mtlTex.textureType != MTLTextureTypeCube )
+			mtlTex = dev->dummyTexCube;
+		else if ( samplerType == 2 && mtlTex.textureType != MTLTextureType3D )
+			mtlTex = dev->dummyTex3D;
+		else if ( samplerType == 0 && mtlTex.textureType != MTLTextureType2D )
+			mtlTex = dev->dummyTex2D;
+	}
+
+	SamplerBindingDesc effSamp = sampDesc;
+	if ( t && t->isDS )
+	{
+		effSamp.minFilter = 1;
+		effSamp.magFilter = 1;
+		effSamp.mipFilter = 0;
+	}
+	id<MTLSamplerState> mtlSamp = GetOrCreateSampler( dev, effSamp );
+
+	if ( isVertexStage )
+	{
+		if ( mtlTex != dev->encBoundVSTex[slot] )
+		{
+			[enc setVertexTexture:mtlTex atIndex:(NSUInteger)slot];
+			dev->encBoundVSTex[slot] = mtlTex;
+		}
+		if ( mtlSamp != dev->encBoundVSSamp[slot] )
+		{
+			[enc setVertexSamplerState:mtlSamp atIndex:(NSUInteger)slot];
+			dev->encBoundVSSamp[slot] = mtlSamp;
+		}
+	}
+	else
+	{
+		if ( mtlTex != dev->encBoundPSTex[slot] )
+		{
+			[enc setFragmentTexture:mtlTex atIndex:(NSUInteger)slot];
+			dev->encBoundPSTex[slot] = mtlTex;
+		}
+		if ( mtlSamp != dev->encBoundPSSamp[slot] )
+		{
+			[enc setFragmentSamplerState:mtlSamp atIndex:(NSUInteger)slot];
+			dev->encBoundPSSamp[slot] = mtlSamp;
+		}
+	}
+}
+
 static bool BindCommonDrawState(
 	BackendDevice *dev,
 	const PipelineStateDesc &psoDesc,
@@ -1562,6 +1884,8 @@ static bool BindCommonDrawState(
 	const uint32_t vbOffsets[4],
 	BackendTexture *const textures[16],
 	const SamplerBindingDesc samplers[16],
+	BackendTexture *const vertexTextures[4],
+	const SamplerBindingDesc vertexSamplers[4],
 	bool bindStreamBuffers )
 {
 	if ( !psoDesc.vs || !psoDesc.ps )
@@ -1576,46 +1900,118 @@ static bool BindCommonDrawState(
 		return false;
 
 	id<MTLRenderCommandEncoder> enc = dev->renderEnc;
-	[enc setRenderPipelineState:pso];
+	if ( pso != dev->encBoundPSO )
+	{
+		[enc setRenderPipelineState:pso];
+		dev->encBoundPSO = pso;
+	}
 
 	id<MTLDepthStencilState> dss = GetOrCreateDepthStencil( dev, psoDesc );
-	if ( dss )
+	if ( dss && dss != dev->encBoundDSS )
+	{
 		[enc setDepthStencilState:dss];
-	[enc setStencilReferenceValue:psoDesc.stencilRef & 0xFFu];
+		dev->encBoundDSS = dss;
+	}
+	uint32_t sRef = psoDesc.stencilRef & 0xFFu;
+	if ( sRef != dev->encBoundStencilRef )
+	{
+		[enc setStencilReferenceValue:sRef];
+		dev->encBoundStencilRef = sRef;
+	}
 
-	if ( psoDesc.cullMode == 1 )      [enc setCullMode:MTLCullModeNone];
-	else if ( psoDesc.cullMode == 2 ) [enc setCullMode:MTLCullModeFront];
-	else                              [enc setCullMode:MTLCullModeBack];
-	[enc setFrontFacingWinding:MTLWindingClockwise];
-	[enc setTriangleFillMode:( psoDesc.fillMode == 2 ) ? MTLTriangleFillModeLines : MTLTriangleFillModeFill];
-	[enc setDepthBias:psoDesc.depthBias slopeScale:psoDesc.slopeScaledDepthBias clamp:0.0f];
+	uint32_t effCull = ( psoDesc.cullMode == 1 || psoDesc.cullMode == 2 ) ? psoDesc.cullMode : 3u;
+	if ( effCull != dev->encBoundCull )
+	{
+		if ( effCull == 1 )      [enc setCullMode:MTLCullModeNone];
+		else if ( effCull == 2 ) [enc setCullMode:MTLCullModeFront];
+		else                     [enc setCullMode:MTLCullModeBack];
+		dev->encBoundCull = effCull;
+	}
+	uint32_t effFill = ( psoDesc.fillMode == 2 ) ? 2u : 3u;
+	if ( effFill != dev->encBoundFill )
+	{
+		[enc setTriangleFillMode:( effFill == 2 ) ? MTLTriangleFillModeLines : MTLTriangleFillModeFill];
+		dev->encBoundFill = effFill;
+	}
+	if ( !dev->encHasDepthBias || psoDesc.depthBias != dev->encBoundDepthBias || psoDesc.slopeScaledDepthBias != dev->encBoundSlopeBias )
+	{
+		[enc setDepthBias:psoDesc.depthBias slopeScale:psoDesc.slopeScaledDepthBias clamp:0.0f];
+		dev->encHasDepthBias = true;
+		dev->encBoundDepthBias = psoDesc.depthBias;
+		dev->encBoundSlopeBias = psoDesc.slopeScaledDepthBias;
+	}
 
-	uint32_t vsOff = 0, psOff = 0;
-	id<MTLBuffer> vsBuf = AllocUpload( dev, sizeof( BackendVSUniforms ), vsOff );
-	std::memcpy( (uint8_t *)vsBuf.contents + vsOff, &vsU, sizeof( BackendVSUniforms ) );
-	[enc setVertexBuffer:vsBuf offset:vsOff atIndex:8];
+	if ( !dev->encHasLastVS || std::memcmp( &dev->encLastVS, &vsU, sizeof( BackendVSUniforms ) ) != 0 )
+	{
+		uint32_t vsOff = 0;
+		id<MTLBuffer> vsBuf = AllocUpload( dev, sizeof( BackendVSUniforms ), vsOff );
+		std::memcpy( (uint8_t *)vsBuf.contents + vsOff, &vsU, sizeof( BackendVSUniforms ) );
+		[enc setVertexBuffer:vsBuf offset:vsOff atIndex:8];
+		dev->encLastVS = vsU;
+		dev->encHasLastVS = true;
+	}
 
-	id<MTLBuffer> psBuf = AllocUpload( dev, sizeof( BackendPSUniforms ), psOff );
-	std::memcpy( (uint8_t *)psBuf.contents + psOff, &psU, sizeof( BackendPSUniforms ) );
+	BackendPSUniforms effPS = psU;
 	const bool effectiveATOC = psoDesc.alphaToCoverage
 		&& psoDesc.rt[0] && psoDesc.rt[0]->mtlTex
 		&& ( psoDesc.rt[0]->sampleCount > 1 );
 	if ( effectiveATOC )
 	{
-		reinterpret_cast<BackendPSUniforms *>( (uint8_t *)psBuf.contents + psOff )->alphaTestEnable = 0u;
+		effPS.alphaTestEnable = 0u;
 	}
-	[enc setFragmentBuffer:psBuf offset:psOff atIndex:8];
-
-	[enc setVertexBuffer:dev->dummyZeroVB offset:0 atIndex:4];
+	const bool isMod2xBlend = psoDesc.blendEnable
+		&& ( ( psoDesc.srcBlend == 9u && psoDesc.dstBlend == 3u )
+		  || ( psoDesc.srcBlend == 3u && psoDesc.dstBlend == 9u ) );
+	const bool rtIsSrgb = ( dev->boundRT[0] && dev->boundRT[0]->isSrgbPrimary );
+	if ( rtIsSrgb )
+	{
+		// Hardware sRGB RT handles linear->sRGB and linear blending when enabled.
+		// When D3DRS_SRGBWRITEENABLE is disabled, mode 2 (sRGB->linear) cancels hardware
+		// sRGB encode for opaque/alpha/1x-modulate draws, except for MOD2X blending
+		// (DST_COLOR, SRC_COLOR) where neutral 0.5 must stay 0.5 to avoid dark halos.
+		effPS.srgbWriteEnable = ( psoDesc.srgbWriteEnable || isMod2xBlend ) ? 0u : 2u;
+	}
+	else
+	{
+		// 1x linear 8-bit RT falls back to shader sRGB encode; float/non-sRGB RTs ignore
+		// D3DRS_SRGBWRITEENABLE, and MOD2X blending keeps neutral 0.5 unencoded.
+		const bool canSrgb = ( dev->boundRT[0] && dev->boundRT[0]->srgbTex != nil );
+		effPS.srgbWriteEnable = ( psoDesc.srgbWriteEnable && canSrgb && !isMod2xBlend ) ? 1u : 0u;
+	}
+	if ( !dev->encHasLastPS || std::memcmp( &dev->encLastPS, &effPS, sizeof( BackendPSUniforms ) ) != 0 )
+	{
+		uint32_t psOff = 0;
+		id<MTLBuffer> psBuf = AllocUpload( dev, sizeof( BackendPSUniforms ), psOff );
+		std::memcpy( (uint8_t *)psBuf.contents + psOff, &effPS, sizeof( BackendPSUniforms ) );
+		[enc setFragmentBuffer:psBuf offset:psOff atIndex:8];
+		dev->encLastPS = effPS;
+		dev->encHasLastPS = true;
+	}
 
 	if ( bindStreamBuffers )
 	{
 		for ( int s = 0; s < 4; ++s )
 		{
 			BackendBuffer *b = vbs[s];
-			if ( b && b->buffers[b->currentSlot] )
-				[enc setVertexBuffer:b->buffers[b->currentSlot] offset:vbOffsets[s] atIndex:(NSUInteger)s];
+			id<MTLBuffer> mtlVB = ( b && b->buffers[b->currentSlot] ) ? b->buffers[b->currentSlot] : nil;
+			if ( mtlVB && ( mtlVB != dev->encBoundVB[s] || vbOffsets[s] != dev->encBoundVBOff[s] ) )
+			{
+				[enc setVertexBuffer:mtlVB offset:vbOffsets[s] atIndex:(NSUInteger)s];
+				dev->encBoundVB[s] = mtlVB;
+				dev->encBoundVBOff[s] = vbOffsets[s];
+			}
 		}
+	}
+
+	uint32_t vsMask = psoDesc.vs->meta.samplerMask;
+	for ( int i = 0; i < 4; ++i )
+	{
+		if ( !( vsMask & ( 1u << i ) ) )
+			continue;
+		BindStageTextureAndSampler(
+			dev, enc, true, (uint32_t)i, psoDesc.vs->meta.samplerTypes[i],
+			vertexTextures ? vertexTextures[i] : nullptr,
+			vertexSamplers[i] );
 	}
 
 	uint32_t sMask = psoDesc.ps->meta.samplerMask;
@@ -1623,37 +2019,9 @@ static bool BindCommonDrawState(
 	{
 		if ( !( sMask & ( 1u << i ) ) )
 			continue;
-
-		BackendTexture *t = textures[i];
-		id<MTLTexture> mtlTex = nil;
-		if ( t )
-		{
-			if ( t->sampleCount > 1 && t->resolveTex )
-				mtlTex = t->resolveTex;
-			else
-				mtlTex = ( samplers[i].srgb && t->srgbTex ) ? t->srgbTex : t->mtlTex;
-			t->lastGpuCmdSeq = dev->currentCmdSeq;
-		}
-		else
-		{
-			uint8_t stype = psoDesc.ps->meta.samplerTypes[i];
-			if ( stype == 1 ) mtlTex = dev->dummyTexCube;
-			else if ( stype == 2 ) mtlTex = dev->dummyTex3D;
-			else mtlTex = dev->dummyTex2D;
-		}
-		[enc setFragmentTexture:mtlTex atIndex:(NSUInteger)i];
-		if ( t && t->isDS )
-		{
-			SamplerBindingDesc dsSamp = samplers[i];
-			dsSamp.minFilter = 1;
-			dsSamp.magFilter = 1;
-			dsSamp.mipFilter = 0;
-			[enc setFragmentSamplerState:GetOrCreateSampler( dev, dsSamp ) atIndex:(NSUInteger)i];
-		}
-		else
-		{
-			[enc setFragmentSamplerState:GetOrCreateSampler( dev, samplers[i] ) atIndex:(NSUInteger)i];
-		}
+		BindStageTextureAndSampler(
+			dev, enc, false, (uint32_t)i, psoDesc.ps->meta.samplerTypes[i],
+			textures[i], samplers[i] );
 	}
 
 	return true;
@@ -1841,6 +2209,8 @@ BackendDevice *CreateBackendDevice( void *sdlWindow, uint32_t width, uint32_t he
 		dev->completedCmdSeq = std::make_shared<std::atomic<uint64_t>>( 0 );
 		const char *statsEnv = std::getenv( "TOGL_METAL_STATS" );
 		dev->statsEnabled = ( statsEnv && statsEnv[0] == '1' );
+		const char *dumpEnv = std::getenv( "TOGL_METAL_DUMP_PASSES" );
+		dev->dumpPassesEnabled = ( dumpEnv && dumpEnv[0] == '1' );
 		dev->statsGpuNs = std::make_shared<std::atomic<uint64_t>>( 0 );
 		dev->statsGpuSamples = std::make_shared<std::atomic<uint64_t>>( 0 );
 		dev->statsWindowStartNs = NowNs();
@@ -1957,6 +2327,10 @@ void DestroyBackendDevice( BackendDevice *dev )
 
 	@autoreleasepool
 	{
+		dev->hasLastPSOKey = false;
+		dev->lastPSO = nil;
+		dev->hasLastDSSKey = false;
+		dev->lastDSS = nil;
 		for ( auto &kv : dev->psoCache ) { id<MTLRenderPipelineState> p = kv.second; MTL_RELEASE( p ); }
 		dev->psoCache.clear();
 		for ( auto &kv : dev->dsCache ) { id<MTLDepthStencilState> d = kv.second; MTL_RELEASE( d ); }
@@ -1971,12 +2345,16 @@ void DestroyBackendDevice( BackendDevice *dev )
 
 		for ( int i = 0; i < 2; ++i ) if ( dev->stretchSamplers[i] ) MTL_RELEASE( dev->stretchSamplers[i] );
 		if ( dev->gammaTex ) MTL_RELEASE( dev->gammaTex );
+		if ( dev->clearColorPS ) MTL_RELEASE( dev->clearColorPS );
 		if ( dev->clearDSVS ) MTL_RELEASE( dev->clearDSVS );
 		if ( dev->stretchVS ) MTL_RELEASE( dev->stretchVS );
 		if ( dev->stretchPS ) MTL_RELEASE( dev->stretchPS );
 		if ( dev->stretchMSPS ) MTL_RELEASE( dev->stretchMSPS );
 		if ( dev->presentPS ) MTL_RELEASE( dev->presentPS );
 		if ( dev->presentMSPS ) MTL_RELEASE( dev->presentMSPS );
+		if ( dev->presentSrgbPS ) MTL_RELEASE( dev->presentSrgbPS );
+		if ( dev->presentSrgbIdPS ) MTL_RELEASE( dev->presentSrgbIdPS );
+		if ( dev->presentIdPS ) MTL_RELEASE( dev->presentIdPS );
 		if ( dev->stretchLib ) MTL_RELEASE( dev->stretchLib );
 
 		for ( uint32_t i = 0; i < kMaxFramesInFlight; ++i )
@@ -2082,14 +2460,19 @@ void SetBackendGammaRamp( BackendDevice *dev, const uint16_t r[256], const uint1
 {
 	if ( !dev || !dev->gammaTex || !r || !g || !b )
 		return;
+	bool isId = true;
 	uint16_t lut[256 * 4];
 	for ( uint32_t i = 0; i < 256; ++i )
 	{
+		uint16_t idVal = (uint16_t)( ( i * 65535u + 127u ) / 255u );
+		if ( r[i] != idVal || g[i] != idVal || b[i] != idVal )
+			isId = false;
 		lut[i * 4 + 0] = r[i];
 		lut[i * 4 + 1] = g[i];
 		lut[i * 4 + 2] = b[i];
 		lut[i * 4 + 3] = 65535u;
 	}
+	dev->gammaIsIdentity = isId;
 	bool gpuActive = dev->cmdBuf != nil ||
 		( dev->lastSubmittedCmdBuf != nil &&
 		  [dev->lastSubmittedCmdBuf status] < MTLCommandBufferStatusCompleted );
@@ -2144,6 +2527,10 @@ BackendTexture *CreateBackendTexture( BackendDevice *dev, int kind, uint32_t w, 
 				actualSamples = 2;
 		}
 
+		const bool isBackBuf = ( label && std::strcmp( label, "DefaultBackBuffer" ) == 0 );
+		const bool useSrgbPrimary = isRT && !depthTex && ( srgbFmt != MTLPixelFormatInvalid ) && ( actualSamples > 1 || isBackBuf );
+		const MTLPixelFormat primaryFmt = useSrgbPrimary ? srgbFmt : linFmt;
+
 		MTLTextureDescriptor *td = [[[MTLTextureDescriptor alloc] init] autorelease];
 		if ( actualSamples > 1 )
 		{
@@ -2158,7 +2545,7 @@ BackendTexture *CreateBackendTexture( BackendDevice *dev, int kind, uint32_t w, 
 		else
 			td.textureType = MTLTextureType2D;
 
-		td.pixelFormat = linFmt;
+		td.pixelFormat = primaryFmt;
 		td.width = w;
 		td.height = h;
 		td.depth = ( kind == 2 && actualSamples == 1 ) ? d : 1;
@@ -2169,6 +2556,7 @@ BackendTexture *CreateBackendTexture( BackendDevice *dev, int kind, uint32_t w, 
 		MTLTextureUsage usage = 0;
 		if ( actualSamples > 1 )
 		{
+			// Keep MSAA textures free of MTLTextureUsagePixelFormatView to preserve hardware lossless compression.
 			usage = MTLTextureUsageRenderTarget;
 		}
 		else
@@ -2190,8 +2578,9 @@ BackendTexture *CreateBackendTexture( BackendDevice *dev, int kind, uint32_t w, 
 		id<MTLTexture> resolveTex = nil;
 		if ( isRT && !depthTex && actualSamples > 1 )
 		{
-			MTLTextureDescriptor *rd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:linFmt width:w height:h mipmapped:NO];
+			MTLTextureDescriptor *rd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:primaryFmt width:w height:h mipmapped:NO];
 			rd.storageMode = MTLStorageModePrivate;
+			// Keep resolveTex free of MTLTextureUsagePixelFormatView to preserve Apple GPU lossless compression.
 			rd.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
 			resolveTex = [dev->device newTextureWithDescriptor:rd];
 			if ( resolveTex && label && label[0] )
@@ -2200,9 +2589,12 @@ BackendTexture *CreateBackendTexture( BackendDevice *dev, int kind, uint32_t w, 
 
 		BackendTexture *bt = new BackendTexture();
 		bt->dev = dev;
+		bt->texId = dev->nextTexId++;
 		bt->mtlTex = tex; // owns +1
 		bt->resolveTex = resolveTex; // owns +1 if non-nil
 		bt->resolveTexValid = false;
+		if ( label && label[0] )
+			std::snprintf( bt->debugLabel, sizeof( bt->debugLabel ), "%s", label );
 		bt->lastGpuCmdSeq = 0;
 		bt->kind = kind;
 		bt->width = w;
@@ -2211,11 +2603,17 @@ BackendTexture *CreateBackendTexture( BackendDevice *dev, int kind, uint32_t w, 
 		bt->levels = levels;
 		bt->sampleCount = actualSamples;
 		bt->fmt = fmt;
-		bt->mtlFormat = linFmt;
+		bt->mtlFormat = primaryFmt;
 		bt->isRT = isRT;
 		bt->isDS = depthTex;
+		bt->isSrgbPrimary = useSrgbPrimary;
 
-		if ( srgbFmt != MTLPixelFormatInvalid && !depthTex && actualSamples == 1 )
+		if ( useSrgbPrimary )
+		{
+			if ( actualSamples == 1 )
+				bt->linearTex = [tex newTextureViewWithPixelFormat:linFmt];
+		}
+		else if ( srgbFmt != MTLPixelFormatInvalid && !depthTex && actualSamples == 1 )
 		{
 			bt->srgbTex = [tex newTextureViewWithPixelFormat:srgbFmt];
 		}
@@ -2241,6 +2639,7 @@ void DestroyBackendTexture( BackendTexture *tex )
 	}
 	@autoreleasepool
 	{
+		if ( tex->linearTex ) MTL_RELEASE( tex->linearTex );
 		if ( tex->resolveTex ) MTL_RELEASE( tex->resolveTex );
 		if ( tex->srgbTex ) MTL_RELEASE( tex->srgbTex );
 		if ( tex->mtlTex ) MTL_RELEASE( tex->mtlTex );
@@ -2254,6 +2653,9 @@ void UploadBackendTexture( BackendTexture *tex, uint32_t face, uint32_t mip, uin
 		return;
 	if ( mip >= tex->levels )
 		return;
+
+	tex->writeSeq++;
+	tex->copiedFromTexId = 0;
 
 	d = std::max( 1u, d );
 	uint32_t slice = ( tex->kind == 1 ) ? ( face % 6 ) : 0;
@@ -2592,7 +2994,7 @@ void IssueBackendQuery( BackendDevice *dev, BackendQuery *q, bool begin, bool en
 			q->visSlot = dev->frameVisSlot++;
 			q->visBufIndex = dev->frameIndex;
 			dev->activeOcclusionSlot = (int32_t)q->visSlot;
-			if ( dev->renderEnc )
+			if ( dev->renderEnc && RenderEncoderMatchesBoundTargets( dev ) )
 			{
 				[dev->renderEnc setVisibilityResultMode:MTLVisibilityResultModeCounting
 				                                 offset:(NSUInteger)q->visSlot * sizeof( uint64_t )];
@@ -2691,16 +3093,6 @@ void SetBackendRenderTargets( BackendDevice *dev, BackendTexture *const rt[4], c
 {
 	if ( !dev ) return;
 
-	bool changed = ( dev->boundDS != ds );
-	for ( int i = 0; i < 4; ++i )
-	{
-		if ( dev->boundRT[i] != rt[i] || dev->boundRTFace[i] != face[i] || dev->boundRTMip[i] != mip[i] )
-			changed = true;
-	}
-
-	if ( changed )
-		EndRenderEncoder( dev, false, false, false, BRK_SETRT );
-
 	for ( int i = 0; i < 4; ++i )
 	{
 		dev->boundRT[i] = rt[i];
@@ -2719,6 +3111,7 @@ void SetBackendViewport( BackendDevice *dev, uint32_t x, uint32_t y, uint32_t w,
 	dev->vpH = std::max( 1u, h );
 	dev->vpMinZ = minZ;
 	dev->vpMaxZ = maxZ;
+	dev->vpScissorDirty = true;
 	ApplyViewportAndScissor( dev );
 }
 
@@ -2730,10 +3123,11 @@ void SetBackendScissor( BackendDevice *dev, bool enabled, int left, int top, int
 	dev->scTop = top;
 	dev->scRight = right;
 	dev->scBottom = bottom;
+	dev->vpScissorDirty = true;
 	ApplyViewportAndScissor( dev );
 }
 
-static void EnsureResolved( BackendDevice *dev, BackendTexture *tex )
+static void EnsureResolved( BackendDevice *dev, BackendTexture *tex, bool discardSource )
 {
 	if ( !dev || !tex || !tex->mtlTex || tex->sampleCount <= 1 || !tex->resolveTex || tex->resolveTexValid )
 		return;
@@ -2744,7 +3138,7 @@ static void EnsureResolved( BackendDevice *dev, BackendTexture *tex )
 		rpd.colorAttachments[0].texture = tex->mtlTex;
 		rpd.colorAttachments[0].loadAction = MTLLoadActionLoad;
 		rpd.colorAttachments[0].resolveTexture = tex->resolveTex;
-		rpd.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+		rpd.colorAttachments[0].storeAction = discardSource ? MTLStoreActionMultisampleResolve : MTLStoreActionStoreAndMultisampleResolve;
 		id<MTLRenderCommandEncoder> enc = [dev->cmdBuf renderCommandEncoderWithDescriptor:rpd];
 		if ( enc )
 			[enc endEncoding];
@@ -2759,34 +3153,87 @@ void ClearBackend( BackendDevice *dev, bool color, float r, float g, float b, fl
 {
 	if ( !dev ) return;
 
-	// Fast path: inline depth/stencil clear inside active render pass (avoids spilling MSAA color to DRAM)
-	if ( !color && ( depth || stencil ) && dev->renderEnc != nil && dev->encHasDepth )
+	if ( dev->renderEnc && !RenderEncoderMatchesBoundTargets( dev ) )
+		EndRenderEncoder( dev, false, false, false, BRK_SETRT );
+
+	uint32_t targetW = dev->boundRT[0] ? std::max( 1u, dev->boundRT[0]->width >> std::min( dev->boundRTMip[0], dev->boundRT[0]->levels - 1 ) )
+		: ( dev->boundDS ? dev->boundDS->width : 0 );
+	uint32_t targetH = dev->boundRT[0] ? std::max( 1u, dev->boundRT[0]->height >> std::min( dev->boundRTMip[0], dev->boundRT[0]->levels - 1 ) )
+		: ( dev->boundDS ? dev->boundDS->height : 0 );
+
+	bool isPartialClear = ( targetW > 0 && targetH > 0 ) &&
+		( dev->scissorEnabled || dev->vpX != 0 || dev->vpY != 0 ||
+		  dev->vpW < targetW || dev->vpH < targetH );
+
+	// Inline quad clear path: handles partial-viewport/scissor clears (e.g. shadow atlas tiles)
+	// and inline depth/stencil clears inside an active render pass without spilling MSAA color.
+	if ( isPartialClear || ( !color && ( depth || stencil ) && dev->renderEnc != nil && dev->encHasDepth ) )
 	{
-		bool doStencil = stencil && dev->encHasStencil;
-		if ( !depth && !doStencil )
+		EnsureRenderEncoder( dev );
+		if ( dev->renderEnc == nil )
 			return;
 
-		id<MTLRenderPipelineState> pso = GetClearDSPSO( dev );
-		id<MTLDepthStencilState> dss = GetClearDSS( dev, depth, doStencil );
-		if ( pso && dss )
+		bool doColor = color && ( dev->encHasColor[0] || dev->encHasColor[1] || dev->encHasColor[2] || dev->encHasColor[3] );
+		bool doDepth = depth && dev->encHasDepth;
+		bool doStencil = stencil && dev->encHasDepth && dev->encHasStencil;
+		if ( !doColor && !doDepth && !doStencil )
+			return;
+
+		id<MTLRenderPipelineState> pso = GetClearDSPSO( dev, doColor );
+		id<MTLDepthStencilState> dss = dev->encHasDepth ? GetClearDSS( dev, doDepth, doStencil ) : nil;
+		if ( pso && ( !dev->encHasDepth || dss ) )
 		{
 			if ( dev->activeOcclusionSlot >= 0 )
 				[dev->renderEnc setVisibilityResultMode:MTLVisibilityResultModeDisabled offset:0];
 			[dev->renderEnc setRenderPipelineState:pso];
-			[dev->renderEnc setDepthStencilState:dss];
-			[dev->renderEnc setStencilReferenceValue:( s & 0xFFu )];
+			if ( dev->encHasDepth )
+			{
+				[dev->renderEnc setDepthStencilState:dss];
+				[dev->renderEnc setStencilReferenceValue:( s & 0xFFu )];
+			}
 			[dev->renderEnc setCullMode:MTLCullModeNone];
 			[dev->renderEnc setTriangleFillMode:MTLTriangleFillModeFill];
 			[dev->renderEnc setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
 			float cz = std::max( 0.0f, std::min( 1.0f, z ) );
 			[dev->renderEnc setVertexBytes:&cz length:sizeof( cz ) atIndex:0];
+			if ( doColor )
+			{
+				float clearCol[4] = { r, g, b, a };
+				if ( dev->encSRGBWrite )
+				{
+					clearCol[0] = SrgbToLinearScalar( r );
+					clearCol[1] = SrgbToLinearScalar( g );
+					clearCol[2] = SrgbToLinearScalar( b );
+				}
+				[dev->renderEnc setFragmentBytes:clearCol length:sizeof( clearCol ) atIndex:0];
+			}
 			[dev->renderEnc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+			dev->encDrawCount++;
+			dev->encBoundPSO = nil;
+			dev->encBoundDSS = nil;
+			dev->encBoundStencilRef = 0xFFFFFFFFu;
+			dev->encBoundCull = 0;
+			dev->encBoundFill = 0;
+			dev->encHasDepthBias = false;
+			dev->encBoundVB[0] = nil;
+			if ( doColor )
+			{
+				for ( int i = 0; i < 4; ++i )
+				{
+					if ( dev->encHasColor[i] && dev->encRT[i] )
+					{
+						dev->encRT[i]->writeSeq++;
+						dev->encRT[i]->copiedFromTexId = 0;
+						dev->encRT[i]->resolveTexValid = false;
+					}
+				}
+			}
 			if ( dev->activeOcclusionSlot >= 0 )
 			{
 				[dev->renderEnc setVisibilityResultMode:MTLVisibilityResultModeCounting
 				                                 offset:(NSUInteger)dev->activeOcclusionSlot * sizeof( uint64_t )];
 			}
-			if ( dev->statsEnabled )
+			if ( dev->statsEnabled && !doColor )
 				dev->statsInlineDepthClears++;
 			return;
 		}
@@ -2794,11 +3241,21 @@ void ClearBackend( BackendDevice *dev, bool color, float r, float g, float b, fl
 
 	if ( dev->renderEnc != nil )
 	{
-		bool fullClear = ( dev->encRTW > 0 && dev->encRTH > 0 && !dev->scissorEnabled &&
-			dev->vpX == 0 && dev->vpY == 0 && dev->vpW >= dev->encRTW && dev->vpH >= dev->encRTH );
-		EndRenderEncoder( dev, fullClear && color, fullClear && depth, fullClear && stencil, BRK_CLEAR );
+		EndRenderEncoder( dev, color, depth, stencil, BRK_CLEAR );
 	}
 	BeginRenderEncoder( dev, color, r, g, b, a, depth, z, stencil, s );
+}
+
+static inline void MarkStretchCopied( BackendTexture *src, uint32_t srcFace, uint32_t srcMip, BackendTexture *dst, uint32_t dstFace, uint32_t dstMip, const int rect[8] )
+{
+	dst->writeSeq++;
+	dst->copiedFromTexId = src->texId;
+	dst->copiedFromWriteSeq = src->writeSeq;
+	dst->copiedSrcFace = srcFace;
+	dst->copiedSrcMip = srcMip;
+	dst->copiedDstFace = dstFace;
+	dst->copiedDstMip = dstMip;
+	std::memcpy( dst->copiedRect, rect, sizeof( dst->copiedRect ) );
 }
 
 void StretchRectBackend( BackendDevice *dev, BackendTexture *src, uint32_t srcFace, uint32_t srcMip, int sx0, int sy0, int sx1, int sy1, BackendTexture *dst, uint32_t dstFace, uint32_t dstMip, int dx0, int dy0, int dx1, int dy1, bool linear )
@@ -2816,10 +3273,42 @@ void StretchRectBackend( BackendDevice *dev, BackendTexture *src, uint32_t srcFa
 	if ( sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 )
 		return;
 
+	const int rect[8] = { sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1 };
+	bool srcActiveInEnc = ( dev->renderEnc != nil ) &&
+		( dev->encRT[0] == src || dev->encRT[1] == src || dev->encRT[2] == src || dev->encRT[3] == src );
+	if ( !srcActiveInEnc &&
+		 dst->copiedFromTexId == src->texId &&
+		 dst->copiedFromWriteSeq == src->writeSeq &&
+		 dst->copiedSrcFace == srcFace &&
+		 dst->copiedSrcMip == srcMip &&
+		 dst->copiedDstFace == dstFace &&
+		 dst->copiedDstMip == dstMip &&
+		 std::memcmp( dst->copiedRect, rect, sizeof( rect ) ) == 0 )
+	{
+		if ( dev->dumpPassesActive )
+		{
+			std::fprintf( stderr,
+				"[TOGL_METAL_PASSES]   stretch SKIP %s(%ux%u %ux) -> %s(%ux%u %ux)\n",
+				src->debugLabel[0] ? src->debugLabel : "(tex)", src->width, src->height, src->sampleCount,
+				dst->debugLabel[0] ? dst->debugLabel : "(tex)", dst->width, dst->height, dst->sampleCount );
+		}
+		return;
+	}
+
 	EndRenderEncoder( dev, false, false, false, BRK_STRETCH );
+	if ( dev->dumpPassesActive )
+	{
+		std::fprintf( stderr,
+			"[TOGL_METAL_PASSES]   stretch %s(%ux%u %ux) -> %s(%ux%u %ux) [%d,%d..%d,%d]->[%d,%d..%d,%d]\n",
+			src->debugLabel[0] ? src->debugLabel : "(tex)", src->width, src->height, src->sampleCount,
+			dst->debugLabel[0] ? dst->debugLabel : "(tex)", dst->width, dst->height, dst->sampleCount,
+			sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1 );
+	}
 	EnsureCommandBuffer( dev );
 	src->lastGpuCmdSeq = dev->currentCmdSeq;
 	dst->lastGpuCmdSeq = dev->currentCmdSeq;
+	dst->writeSeq++;
+	dst->copiedFromTexId = 0;
 
 	if ( dst->sampleCount > 1 )
 		dst->resolveTexValid = false;
@@ -2827,35 +3316,24 @@ void StretchRectBackend( BackendDevice *dev, BackendTexture *src, uint32_t srcFa
 	// Fast path 1: Hardware MSAA resolve (MSAA src -> 1x dst)
 	if ( src->sampleCount > 1 && dst->sampleCount == 1 && !src->isDS && !dst->isDS )
 	{
-		bool fullExact = !src->resolveTexValid && srcMip == 0 && dstMip == 0 && dst->kind == 0 &&
-			sx0 == 0 && sy0 == 0 && sx1 == (int)src->width && sy1 == (int)src->height &&
-			dx0 == 0 && dy0 == 0 && dx1 == (int)dst->width && dy1 == (int)dst->height &&
-			src->width == dst->width && src->height == dst->height && src->mtlFormat == dst->mtlFormat;
-		if ( fullExact )
-		{
-			@autoreleasepool
-			{
-				MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
-				rpd.colorAttachments[0].texture = src->mtlTex;
-				rpd.colorAttachments[0].loadAction = MTLLoadActionLoad;
-				rpd.colorAttachments[0].resolveTexture = dst->mtlTex;
-				rpd.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
-				id<MTLRenderCommandEncoder> enc = [dev->cmdBuf renderCommandEncoderWithDescriptor:rpd];
-				if ( enc )
-					[enc endEncoding];
-			}
-			if ( dev->statsEnabled )
-				dev->statsHwStandaloneResolves++;
-			return;
-		}
-
 		if ( src->resolveTex )
 		{
-			EnsureResolved( dev, src );
+			EnsureResolved( dev, src, false );
 
+			id<MTLTexture> srcRes = src->resolveTex;
+			id<MTLTexture> dstBlit = dst->mtlTex;
+			if ( src->isSrgbPrimary )
+			{
+				if ( !dst->isSrgbPrimary && dst->srgbTex )
+					dstBlit = dst->srgbTex;
+			}
+			else if ( dst->isSrgbPrimary && dst->linearTex )
+			{
+				dstBlit = dst->linearTex;
+			}
 			uint32_t dstW = std::max( 1u, dst->width >> dstMip );
 			uint32_t dstH = std::max( 1u, dst->height >> dstMip );
-			if ( src->mtlFormat == dst->mtlFormat && sw == dw && sh == dh &&
+			if ( dstBlit && srcRes.pixelFormat == dstBlit.pixelFormat && sw == dw && sh == dh &&
 				sx0 >= 0 && sy0 >= 0 && dx0 >= 0 && dy0 >= 0 &&
 				(uint32_t)sx1 <= src->width && (uint32_t)sy1 <= src->height &&
 				(uint32_t)dx1 <= dstW && (uint32_t)dy1 <= dstH )
@@ -2863,28 +3341,32 @@ void StretchRectBackend( BackendDevice *dev, BackendTexture *src, uint32_t srcFa
 				@autoreleasepool
 				{
 					id<MTLBlitCommandEncoder> blit = [dev->cmdBuf blitCommandEncoder];
-					[blit copyFromTexture:src->resolveTex
+					[blit copyFromTexture:srcRes
 					          sourceSlice:0
 					          sourceLevel:0
 					         sourceOrigin:MTLOriginMake( (NSUInteger)sx0, (NSUInteger)sy0, 0 )
 					           sourceSize:MTLSizeMake( (NSUInteger)sw, (NSUInteger)sh, 1 )
-					            toTexture:dst->mtlTex
+					            toTexture:dstBlit
 					     destinationSlice:( dst->kind == 1 ? ( dstFace % 6 ) : 0 )
 					     destinationLevel:dstMip
 					    destinationOrigin:MTLOriginMake( (NSUInteger)dx0, (NSUInteger)dy0, 0 )];
 					[blit endEncoding];
 				}
+				MarkStretchCopied( src, srcFace, srcMip, dst, dstFace, dstMip, rect );
 				return;
 			}
 
-			// Scaled / format-converted stretch reading from 1x resolveTex instead of 8x MSAA
+			// Scaled / format-converted stretch reading from 1x resolveTex instead of MSAA
 			@autoreleasepool
 			{
-				id<MTLRenderPipelineState> pso = GetStretchPSO( dev, dst->mtlFormat, dst->sampleCount, 0u );
+				id<MTLTexture> dstTarget = ( src->isSrgbPrimary && !dst->isSrgbPrimary && dst->srgbTex )
+					? dst->srgbTex
+					: ( ( dst->isSrgbPrimary && dst->linearTex ) ? dst->linearTex : dst->mtlTex );
+				id<MTLRenderPipelineState> pso = GetStretchPSO( dev, dstTarget.pixelFormat, dst->sampleCount, 0u );
 				if ( !pso ) return;
 
 				MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
-				rpd.colorAttachments[0].texture = dst->mtlTex;
+				rpd.colorAttachments[0].texture = dstTarget;
 				rpd.colorAttachments[0].level = dstMip;
 				rpd.colorAttachments[0].slice = ( dst->kind == 1 ) ? ( dstFace % 6 ) : 0;
 				bool fullDst = ( dx0 == 0 && dy0 == 0 && dx1 == (int)dstW && dy1 == (int)dstH );
@@ -2904,37 +3386,66 @@ void StretchRectBackend( BackendDevice *dev, BackendTexture *src, uint32_t srcFa
 					(float)sy1 / (float)src->height
 				};
 				[enc setVertexBytes:uvRect length:sizeof( uvRect ) atIndex:0];
-				[enc setFragmentTexture:src->resolveTex atIndex:0];
+				[enc setFragmentTexture:srcRes atIndex:0];
 				[enc setFragmentSamplerState:dev->stretchSamplers[linear ? 1 : 0] atIndex:0];
 				[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 				[enc endEncoding];
 			}
+			MarkStretchCopied( src, srcFace, srcMip, dst, dstFace, dstMip, rect );
+			return;
+		}
+
+		id<MTLTexture> dstResolve = src->isSrgbPrimary ? dst->srgbTex : dst->mtlTex;
+		bool fullExact = srcMip == 0 && dstMip == 0 && dst->kind == 0 &&
+			dstResolve != nil &&
+			sx0 == 0 && sy0 == 0 && sx1 == (int)src->width && sy1 == (int)src->height &&
+			dx0 == 0 && dy0 == 0 && dx1 == (int)dst->width && dy1 == (int)dst->height &&
+			src->width == dst->width && src->height == dst->height && src->mtlFormat == dstResolve.pixelFormat;
+		if ( fullExact )
+		{
+			@autoreleasepool
+			{
+				MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
+				rpd.colorAttachments[0].texture = src->mtlTex;
+				rpd.colorAttachments[0].loadAction = MTLLoadActionLoad;
+				rpd.colorAttachments[0].resolveTexture = dstResolve;
+				rpd.colorAttachments[0].storeAction = MTLStoreActionStoreAndMultisampleResolve;
+				id<MTLRenderCommandEncoder> enc = [dev->cmdBuf renderCommandEncoderWithDescriptor:rpd];
+				if ( enc )
+					[enc endEncoding];
+			}
+			if ( dev->statsEnabled )
+				dev->statsHwStandaloneResolves++;
+			MarkStretchCopied( src, srcFace, srcMip, dst, dstFace, dstMip, rect );
 			return;
 		}
 	}
 
-	if ( src->sampleCount == dst->sampleCount && !src->isDS && !dst->isDS && src->mtlFormat == dst->mtlFormat && sw == dw && sh == dh && sx0 >= 0 && sy0 >= 0 && dx0 >= 0 && dy0 >= 0 )
+	if ( src->sampleCount == dst->sampleCount && !src->isDS && !dst->isDS && sw == dw && sh == dh && sx0 >= 0 && sy0 >= 0 && dx0 >= 0 && dy0 >= 0 )
 	{
+		id<MTLTexture> srcRaw = ( src->isSrgbPrimary && src->linearTex ) ? src->linearTex : src->mtlTex;
+		id<MTLTexture> dstRaw = ( dst->isSrgbPrimary && dst->linearTex ) ? dst->linearTex : dst->mtlTex;
 		uint32_t srcW = std::max( 1u, src->width >> srcMip );
 		uint32_t srcH = std::max( 1u, src->height >> srcMip );
 		uint32_t dstW = std::max( 1u, dst->width >> dstMip );
 		uint32_t dstH = std::max( 1u, dst->height >> dstMip );
-		if ( (uint32_t)sx1 <= srcW && (uint32_t)sy1 <= srcH && (uint32_t)dx1 <= dstW && (uint32_t)dy1 <= dstH )
+		if ( srcRaw.pixelFormat == dstRaw.pixelFormat && (uint32_t)sx1 <= srcW && (uint32_t)sy1 <= srcH && (uint32_t)dx1 <= dstW && (uint32_t)dy1 <= dstH )
 		{
 			@autoreleasepool
 			{
 				id<MTLBlitCommandEncoder> blit = [dev->cmdBuf blitCommandEncoder];
-				[blit copyFromTexture:src->mtlTex
+				[blit copyFromTexture:srcRaw
 				          sourceSlice:( src->kind == 1 ? ( srcFace % 6 ) : 0 )
 				          sourceLevel:srcMip
 				         sourceOrigin:MTLOriginMake( (NSUInteger)sx0, (NSUInteger)sy0, 0 )
 				           sourceSize:MTLSizeMake( (NSUInteger)sw, (NSUInteger)sh, 1 )
-				            toTexture:dst->mtlTex
+				            toTexture:dstRaw
 				     destinationSlice:( dst->kind == 1 ? ( dstFace % 6 ) : 0 )
 				     destinationLevel:dstMip
 				    destinationOrigin:MTLOriginMake( (NSUInteger)dx0, (NSUInteger)dy0, 0 )];
 				[blit endEncoding];
 			}
+			MarkStretchCopied( src, srcFace, srcMip, dst, dstFace, dstMip, rect );
 			return;
 		}
 	}
@@ -2945,19 +3456,24 @@ void StretchRectBackend( BackendDevice *dev, BackendTexture *src, uint32_t srcFa
 	@autoreleasepool
 	{
 		if ( src->sampleCount > 1 && src->resolveTex )
-			EnsureResolved( dev, src );
+			EnsureResolved( dev, src, false );
 		bool use1xResolved = ( src->sampleCount > 1 && src->resolveTex != nil );
 		uint32_t mode = ( src->sampleCount > 1 && !use1xResolved ) ? 1u : 0u;
-		id<MTLRenderPipelineState> pso = GetStretchPSO( dev, dst->mtlFormat, dst->sampleCount, mode );
+		id<MTLTexture> srcView = use1xResolved
+			? src->resolveTex
+			: ( ( src->isSrgbPrimary && src->linearTex ) ? src->linearTex : src->mtlTex );
+		id<MTLTexture> dstRaw = ( use1xResolved && src->isSrgbPrimary && !dst->isSrgbPrimary && dst->srgbTex )
+			? dst->srgbTex
+			: ( ( dst->isSrgbPrimary && dst->linearTex ) ? dst->linearTex : dst->mtlTex );
+		id<MTLRenderPipelineState> pso = GetStretchPSO( dev, dstRaw.pixelFormat, dst->sampleCount, mode );
 		if ( !pso ) return;
 
-		id<MTLTexture> srcView = use1xResolved ? src->resolveTex : src->mtlTex;
 		if ( src->sampleCount == 1 && ( src->kind == 1 || srcMip != 0 ) )
 		{
-			srcView = [src->mtlTex newTextureViewWithPixelFormat:src->mtlFormat
-			                                         textureType:MTLTextureType2D
-			                                              levels:NSMakeRange( srcMip, 1 )
-			                                              slices:NSMakeRange( src->kind == 1 ? ( srcFace % 6 ) : 0, 1 )];
+			srcView = [srcView newTextureViewWithPixelFormat:srcView.pixelFormat
+			                                     textureType:MTLTextureType2D
+			                                          levels:NSMakeRange( srcMip, 1 )
+			                                          slices:NSMakeRange( src->kind == 1 ? ( srcFace % 6 ) : 0, 1 )];
 			[srcView autorelease];
 		}
 
@@ -2967,7 +3483,7 @@ void StretchRectBackend( BackendDevice *dev, BackendTexture *src, uint32_t srcFa
 		uint32_t dstMipH = std::max( 1u, dst->height >> dstMip );
 
 		MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
-		rpd.colorAttachments[0].texture = dst->mtlTex;
+		rpd.colorAttachments[0].texture = dstRaw;
 		rpd.colorAttachments[0].level = dstMip;
 		rpd.colorAttachments[0].slice = ( dst->kind == 1 ) ? ( dstFace % 6 ) : 0;
 		bool fullDst = ( dx0 == 0 && dy0 == 0 && dx1 == (int)dstMipW && dy1 == (int)dstMipH );
@@ -2991,6 +3507,7 @@ void StretchRectBackend( BackendDevice *dev, BackendTexture *src, uint32_t srcFa
 		[enc setFragmentSamplerState:dev->stretchSamplers[linear ? 1 : 0] atIndex:0];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 		[enc endEncoding];
+		MarkStretchCopied( src, srcFace, srcMip, dst, dstFace, dstMip, rect );
 		if ( dev->statsEnabled && mode == 1u )
 			dev->statsSwMSResolves++;
 	}
@@ -3005,6 +3522,8 @@ void DrawBackendPrimitive(
 	const uint32_t vbOffsets[4],
 	BackendTexture *const textures[16],
 	const SamplerBindingDesc samplers[16],
+	BackendTexture *const vertexTextures[4],
+	const SamplerBindingDesc vertexSamplers[4],
 	uint32_t primType,
 	uint32_t startVertex,
 	uint32_t primCount )
@@ -3015,10 +3534,12 @@ void DrawBackendPrimitive(
 	if ( !PrimCountToVerts( primType, primCount, mtlType, vertCount ) )
 		return;
 
-	if ( !BindCommonDrawState( dev, psoDesc, vsU, psU, vbs, vbOffsets, textures, samplers, true ) )
+	if ( !BindCommonDrawState( dev, psoDesc, vsU, psU, vbs, vbOffsets, textures, samplers, vertexTextures, vertexSamplers, true ) )
 		return;
 
 	[dev->renderEnc drawPrimitives:mtlType vertexStart:startVertex vertexCount:vertCount];
+	dev->encDrawCount++;
+	dev->frameDrawCount++;
 	if ( dev->statsEnabled ) dev->statsDraws++;
 }
 
@@ -3033,6 +3554,8 @@ void DrawBackendIndexedPrimitive(
 	bool index32,
 	BackendTexture *const textures[16],
 	const SamplerBindingDesc samplers[16],
+	BackendTexture *const vertexTextures[4],
+	const SamplerBindingDesc vertexSamplers[4],
 	uint32_t primType,
 	int32_t baseVertex,
 	uint32_t startIndex,
@@ -3047,7 +3570,7 @@ void DrawBackendIndexedPrimitive(
 	if ( !PrimCountToVerts( primType, primCount, mtlType, idxCount ) )
 		return;
 
-	if ( !BindCommonDrawState( dev, psoDesc, vsU, psU, vbs, vbOffsets, textures, samplers, true ) )
+	if ( !BindCommonDrawState( dev, psoDesc, vsU, psU, vbs, vbOffsets, textures, samplers, vertexTextures, vertexSamplers, true ) )
 		return;
 
 	MTLIndexType idxType = index32 ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16;
@@ -3061,6 +3584,8 @@ void DrawBackendIndexedPrimitive(
 	                         instanceCount:1
 	                            baseVertex:(NSInteger)baseVertex
 	                          baseInstance:0];
+	dev->encDrawCount++;
+	dev->frameDrawCount++;
 	if ( dev->statsEnabled ) dev->statsDraws++;
 }
 
@@ -3076,6 +3601,8 @@ void DrawBackendIndexedPrimitiveUP(
 	bool index32,
 	BackendTexture *const textures[16],
 	const SamplerBindingDesc samplers[16],
+	BackendTexture *const vertexTextures[4],
+	const SamplerBindingDesc vertexSamplers[4],
 	uint32_t primType,
 	uint32_t primCount )
 {
@@ -3089,7 +3616,7 @@ void DrawBackendIndexedPrimitiveUP(
 
 	BackendBuffer *nullVBs[4] = { nullptr, nullptr, nullptr, nullptr };
 	uint32_t zeroOffs[4] = { 0, 0, 0, 0 };
-	if ( !BindCommonDrawState( dev, psoDesc, vsU, psU, nullVBs, zeroOffs, textures, samplers, false ) )
+	if ( !BindCommonDrawState( dev, psoDesc, vsU, psU, nullVBs, zeroOffs, textures, samplers, vertexTextures, vertexSamplers, false ) )
 		return;
 
 	uint32_t vbSize = numVerts * stride;
@@ -3097,6 +3624,8 @@ void DrawBackendIndexedPrimitiveUP(
 	id<MTLBuffer> vbBuf = AllocUpload( dev, vbSize, vbOff );
 	std::memcpy( (uint8_t *)vbBuf.contents + vbOff, verts, vbSize );
 	[dev->renderEnc setVertexBuffer:vbBuf offset:vbOff atIndex:0];
+	dev->encBoundVB[0] = vbBuf;
+	dev->encBoundVBOff[0] = vbOff;
 
 	uint32_t ibSize = (uint32_t)idxCount * ( index32 ? 4u : 2u );
 	uint32_t ibOff = 0;
@@ -3108,6 +3637,8 @@ void DrawBackendIndexedPrimitiveUP(
 	                             indexType:( index32 ? MTLIndexTypeUInt32 : MTLIndexTypeUInt16 )
 	                           indexBuffer:ibBuf
 	                     indexBufferOffset:ibOff];
+	dev->encDrawCount++;
+	dev->frameDrawCount++;
 	if ( dev->statsEnabled ) dev->statsDraws++;
 }
 
@@ -3117,7 +3648,7 @@ void PresentBackend( BackendDevice *dev, BackendTexture *backbuffer )
 	if ( dev->renderEnc != nil )
 	{
 		bool isBackbufferOnly = ( backbuffer && dev->encRT[0] == backbuffer && !dev->encHasColor[1] && !dev->encHasColor[2] && !dev->encHasColor[3] );
-		bool discardColor = ( isBackbufferOnly && backbuffer->sampleCount > 1 && backbuffer->resolveTex != nil );
+		bool discardColor = ( isBackbufferOnly && dev->encHasResolve[0] );
 		bool discardDepth = ( backbuffer && dev->encRT[0] == backbuffer );
 		EndRenderEncoder( dev, discardColor, discardDepth, discardDepth, BRK_PRESENT );
 	}
@@ -3161,13 +3692,15 @@ void PresentBackend( BackendDevice *dev, BackendTexture *backbuffer )
 			{
 				EnsureCommandBuffer( dev );
 				id<MTLTexture> dstTex = drawable.texture;
-				id<MTLTexture> srcTex = backbuffer->mtlTex;
-				uint32_t mode = 2u;
+				id<MTLTexture> srcTex = ( backbuffer->isSrgbPrimary && backbuffer->linearTex ) ? backbuffer->linearTex : backbuffer->mtlTex;
+				uint32_t mode = dev->gammaIsIdentity ? 6u : 2u;
 				if ( backbuffer->sampleCount > 1 && backbuffer->resolveTex != nil )
 				{
-					EnsureResolved( dev, backbuffer );
+					EnsureResolved( dev, backbuffer, true );
 					srcTex = backbuffer->resolveTex;
-					mode = 2u;
+					mode = backbuffer->isSrgbPrimary
+						? ( dev->gammaIsIdentity ? 5u : 4u )
+						: ( dev->gammaIsIdentity ? 6u : 2u );
 				}
 				else if ( backbuffer->sampleCount > 1 )
 				{
@@ -3191,10 +3724,13 @@ void PresentBackend( BackendDevice *dev, BackendTexture *backbuffer )
 						float uvRect[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
 						[enc setVertexBytes:uvRect length:sizeof( uvRect ) atIndex:0];
 						[enc setFragmentTexture:srcTex atIndex:0];
-						if ( mode == 2u )
+						if ( mode != 3u )
 							[enc setFragmentSamplerState:dev->stretchSamplers[1] atIndex:0];
-						[enc setFragmentTexture:dev->gammaTex atIndex:1];
-						[enc setFragmentSamplerState:dev->stretchSamplers[1] atIndex:1];
+						if ( mode == 2u || mode == 3u || mode == 4u )
+						{
+							[enc setFragmentTexture:dev->gammaTex atIndex:1];
+							[enc setFragmentSamplerState:dev->stretchSamplers[1] atIndex:1];
+						}
 						[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 						[enc endEncoding];
 						if ( dev->statsEnabled && mode == 3u )
@@ -3207,6 +3743,22 @@ void PresentBackend( BackendDevice *dev, BackendTexture *backbuffer )
 
 		CommitCommandBuffer( dev, false );
 		dev->frameSeq++;
+
+		if ( dev->dumpPassesActive )
+		{
+			std::fprintf( stderr, "[TOGL_METAL_PASSES] === End Frame %llu (draws=%u) ===\n",
+				(unsigned long long)( dev->frameSeq - 1 ), dev->frameDrawCount );
+			std::fflush( stderr );
+			dev->dumpPassesActive = false;
+			dev->dumpPassesDone = true;
+		}
+		else if ( dev->dumpPassesEnabled && !dev->dumpPassesDone && dev->frameSeq >= 200 && dev->frameDrawCount >= 150 )
+		{
+			dev->dumpPassesActive = true;
+			dev->dumpPassIdx = 0;
+			std::fprintf( stderr, "[TOGL_METAL_PASSES] === Begin Frame %llu ===\n", (unsigned long long)dev->frameSeq );
+		}
+		dev->frameDrawCount = 0;
 
 		if ( dev->statsEnabled )
 		{

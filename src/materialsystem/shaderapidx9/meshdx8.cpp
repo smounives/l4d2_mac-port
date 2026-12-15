@@ -5069,7 +5069,9 @@ void CMeshMgr::Init()
 	m_DynamicFlexMesh.Init( 1 );
 
 	// The dynamic index buffer
-	m_pDynamicIndexBuffer = new CIndexBuffer( Dx9Device(), INDEX_BUFFER_SIZE, ShaderAPI()->UsingSoftwareVertexProcessing(), true );
+	const int nCfgMaxIndices = GetMaxIndicesToRender();
+	const int nDynIndexCount = ( nCfgMaxIndices > (int)INDEX_BUFFER_SIZE ) ? nCfgMaxIndices : (int)INDEX_BUFFER_SIZE;
+	m_pDynamicIndexBuffer = new CIndexBuffer( Dx9Device(), nDynIndexCount, ShaderAPI()->UsingSoftwareVertexProcessing(), true );
 
 	// If we're running in vs3.0, allocate a vertexID buffer
 	CreateVertexIDBuffer();
