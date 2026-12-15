@@ -239,7 +239,7 @@ bool MIX_InitAllPaintbuffers(void)
 
 double MIX_GetMaxRate( double rate, int sampleCount )
 {
-	if (rate >= 1.0)
+	if (rate <= 1.0)
 		return rate;
 
 	// copybuf_bytes = rate_max * samples_max * samplesize_max
@@ -250,7 +250,7 @@ double MIX_GetMaxRate( double rate, int sampleCount )
 	double copybuf_bytes   = (double)(TEMP_COPY_BUFFER_SIZE * sizeof(portable_samplepair_t));
 	double samples_max     = (double)(PAINTBUFFER_SIZE);
 
-	double rate_max = copybuf_bytes / (samples_max * samplesize_max);
+	double rate_max = ( copybuf_bytes / (samples_max * samplesize_max) ) - 0.05;
 
 	// make sure sampleCount is never greater than paintbuffer samples
 	// (this should have been set up in MIX_PaintChannels)
@@ -493,8 +493,11 @@ void MIX_MixChannelsToPaintbuffer( CChannelList &list, int endtime, int flags, i
 		{
 		case SOUND_11k:
 		case SOUND_22k:
-		case SOUND_44k:
 			if ( rate != ch->sfx->pSource->SampleRate() )
+				continue;
+			break;
+		case SOUND_44k:
+			if ( ch->sfx->pSource->SampleRate() == SOUND_11k || ch->sfx->pSource->SampleRate() == SOUND_22k )
 				continue;
 			break;
 		default:
@@ -2099,7 +2102,7 @@ void MIX_BuildChannelList( CChannelList &list )
 		{
 			list.m_has22kChannels = true;
 		}
-		else if ( rate == SOUND_44k )
+		else if ( rate > 0 )
 		{
 			list.m_has44kChannels = true;
 		}

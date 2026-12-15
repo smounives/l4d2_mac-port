@@ -1341,7 +1341,15 @@ void CMatQueuedRenderContext::CallQueued( bool bTermAfterCall )
 #endif
 	}
 
+	if ( m_pMaterialSystem )
+	{
+		m_pMaterialSystem->OnBeginCallQueued();
+	}
 	m_queue.CallQueued();
+	if ( m_pMaterialSystem )
+	{
+		m_pMaterialSystem->OnEndCallQueued();
+	}
 
 #ifdef MS_NO_DYNAMIC_BUFFER_COPY
 #if 0
@@ -1988,9 +1996,29 @@ bool CMatQueuedRenderContext::OnSetColorMesh( IMesh *pStaticMesh, IMesh *pMesh, 
 //-----------------------------------------------------------------------------
 // 
 //-----------------------------------------------------------------------------
+void CMatQueuedRenderContext::DestroyStaticMesh( IMesh *pMesh )
+{
+	if ( !pMesh )
+	{
+		return;
+	}
+	if ( m_pMaterialSystem )
+	{
+		m_queue.QueueCall( m_pMaterialSystem, &CMaterialSystem::DestroyStaticMeshImmediate, pMesh );
+	}
+	else
+	{
+		m_queue.QueueCall( m_pHardwareContext, (void (IMatRenderContext::*)(IMesh *))&IMatRenderContext::DestroyStaticMesh, pMesh );
+	}
+}
+
 bool CMatQueuedRenderContext::OnSetPrimitiveType( IMesh *pMesh, MaterialPrimitiveType_t type )
 {
 	Assert( pMesh != m_pQueuedMesh && pMesh != m_pQueuedFlexMesh );
+	if ( !pMesh )
+	{
+		return false;
+	}
 	m_queue.QueueCall( pMesh, &IMesh::SetPrimitiveType, type );
 	return false;
 }

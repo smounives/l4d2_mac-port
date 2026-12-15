@@ -582,6 +582,7 @@ CMaterialSystem::CMaterialSystem()
 	m_nAllocatingRenderTargets = false;
 	m_pRenderContext = &m_HardwareRenderContext;
 	m_iCurQueuedContext = 0;
+	m_nCallQueuedDepth = 0;
 	m_bThreadingNotAvailable =  false;
 	m_bGeneratedConfig = false;
 	m_pActiveAsyncJob = NULL;
@@ -1004,7 +1005,12 @@ CreateInterfaceFn CMaterialSystem::Init( char const* pShaderAPIDLL,
 
 void CMaterialSystem::Shutdown( )
 {
+	if ( ThreadInMainThread() )
+	{
+		ForceSingleThreaded();
+	}
 	DestroyMatQueueThreadPool();
+	FlushDeferredDestroyStaticMeshes( NULL );
 
 	m_HardwareRenderContext.Shutdown();
 
@@ -1370,6 +1376,8 @@ void CMaterialSystem::ForceSingleThreaded()
 
 		m_bForcedSingleThreaded = true;
 	}
+
+	FlushDeferredDestroyStaticMeshes( NULL );
 }
 //-----------------------------------------------------------------------------
 // Sets the mode...
@@ -3397,6 +3405,7 @@ void CMaterialSystem::EndFrame( void )
 			SafeRelease( m_pActiveAsyncJob );
 
 			CMatQueuedRenderContext *pPrevContext = &m_QueuedRenderContexts[m_iCurQueuedContext];
+			FlushDeferredDestroyStaticMeshes( pPrevContext );
 
 			m_iCurQueuedContext = ( ( m_iCurQueuedContext + 1 ) % ARRAYSIZE( m_QueuedRenderContexts) );
 			m_QueuedRenderContexts[m_iCurQueuedContext].BeginQueue( pPrevContext );
@@ -3532,6 +3541,11 @@ void CMaterialSystem::EndFrame( void )
 				}
 			}
 			break;
+		}
+
+		if ( m_ThreadMode == MATERIAL_SINGLE_THREADED )
+		{
+			FlushDeferredDestroyStaticMeshes( NULL );
 		}
 	}
 
@@ -4580,6 +4594,58 @@ void CMaterialSystem::UnbindMaterial( IMaterial *pMaterial )
 	if ( m_HardwareRenderContext.GetCurrentMaterial() == pMaterial )
 	{
 		m_HardwareRenderContext.Bind( g_pErrorMaterial, NULL );
+	}
+}
+
+void CMaterialSystem::DestroyStaticMesh( IMesh *pMesh )
+{
+	if ( !pMesh )
+	{
+		return;
+	}
+
+	// Never delete a static IMesh immediately while queued rendering is active,
+	// while a queued call list is executing (e.g. CacheUnlock -> DataCache eviction),
+	// or from a background thread where queued contexts may still hold raw IMesh* functors.
+	if ( m_ThreadMode != MATERIAL_SINGLE_THREADED || m_nCallQueuedDepth > 0 || !ThreadInMainThread() )
+	{
+		AUTO_LOCK( m_DeferredDestroyMeshesMutex );
+		if ( m_DeferredDestroyStaticMeshes.Find( pMesh ) == -1 )
+		{
+			m_DeferredDestroyStaticMeshes.AddToTail( pMesh );
+		}
+		return;
+	}
+
+	g_pShaderDevice->DestroyStaticMesh( pMesh );
+}
+
+void CMaterialSystem::DestroyStaticMeshImmediate( IMesh *pMesh )
+{
+	if ( pMesh )
+	{
+		g_pShaderDevice->DestroyStaticMesh( pMesh );
+	}
+}
+
+void CMaterialSystem::FlushDeferredDestroyStaticMeshes( CMatQueuedRenderContext *pTargetContext )
+{
+	CUtlVector< IMesh * > pending;
+	{
+		AUTO_LOCK( m_DeferredDestroyMeshesMutex );
+		pending.Swap( m_DeferredDestroyStaticMeshes );
+	}
+
+	for ( int i = 0; i < pending.Count(); ++i )
+	{
+		if ( pTargetContext )
+		{
+			pTargetContext->DestroyStaticMesh( pending[i] );
+		}
+		else
+		{
+			g_pShaderDevice->DestroyStaticMesh( pending[i] );
+		}
 	}
 }
 

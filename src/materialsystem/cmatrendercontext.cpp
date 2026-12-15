@@ -2906,6 +2906,26 @@ void CMatRenderContext::EndBatch()
 	m_pBatchMesh = NULL;
 }
 
+void CMatRenderContext::DestroyStaticMesh( IMesh *pMesh )
+{
+	if ( m_pMaterialSystem )
+	{
+		m_pMaterialSystem->DestroyStaticMesh( pMesh );
+	}
+	else if ( pMesh )
+	{
+		g_pShaderDevice->DestroyStaticMesh( pMesh );
+	}
+}
+
+void CMatRenderContext::DestroyStaticMeshImmediate( IMesh *pMesh )
+{
+	if ( pMesh )
+	{
+		g_pShaderDevice->DestroyStaticMesh( pMesh );
+	}
+}
+
 bool CMatRenderContext::OnDrawMesh( IMesh *pMesh, int firstIndex, int numIndices )
 {
 	SyncMatrices();

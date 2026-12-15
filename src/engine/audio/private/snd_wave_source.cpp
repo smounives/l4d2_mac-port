@@ -9,6 +9,7 @@
 #include "audio_pch.h"
 #include "snd_mp3_source.h"
 #include "utlsymbol.h"
+#include "tier1/utldict.h"
 #include "checksum_crc.h"
 #include "../../host.h"
 #include "xwvfile.h"
@@ -19,12 +20,20 @@
 #include "modelloader.h"
 #include "sys.h"
 #include "../../server.h"
+#include "tier0/threadtools.h"
 #if !defined( _X360 )
 #include "cl_steamauth.h"
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
+
+#ifndef WAVE_FORMAT_IEEE_FLOAT
+#define WAVE_FORMAT_IEEE_FLOAT 0x0003
+#endif
+#ifndef WAVE_FORMAT_EXTENSIBLE
+#define WAVE_FORMAT_EXTENSIBLE 0xFFFE
+#endif
 
 // This determines how much data to pre-cache (will invalidate per-map caches if changed).
 #define SOUND_CACHE_NAME				"sound.cache"
@@ -158,6 +167,15 @@ CAudioSourceWave::CAudioSourceWave( CSfxTable *pSfx, CAudioSourceCachedInfo *inf
 	m_channels = info->Channels();
 	m_sampleSize = info->SampleSize();
 	m_format = info->Format();
+	if ( m_bits == 0 && ( m_format == WAVE_FORMAT_PCM || m_format == WAVE_FORMAT_IEEE_FLOAT ) )
+	{
+		m_bits = 32;
+		m_sampleSize = ( m_bits * m_channels ) / 8;
+		if ( m_sampleSize <= 0 )
+		{
+			m_sampleSize = 1;
+		}
+	}
 	m_dataStart = info->DataStart();
 	m_dataSize = info->DataSize();
 	m_rate = info->SampleRate();
@@ -204,9 +222,9 @@ void CAudioSourceWave::GetCacheData( CAudioSourceCachedInfo *info )
 
 	GetStartupData();
 
-	info->SetBits( m_bits );
+	info->SetBits( m_bits == 32 ? 0 : m_bits );
 	info->SetChannels( m_channels );
-	info->SetSampleSize( m_sampleSize );
+	info->SetSampleSize( m_bits == 32 ? 0 : m_sampleSize );
 	info->SetFormat( m_format );
 	info->SetDataStart( m_dataStart );	// offset of wave data chunk
 	info->SetDataSize( m_dataSize );		// size of wave data chunk
@@ -297,6 +315,14 @@ void CAudioSourceWave::Init( const char *pHeaderBuffer, int headerSize )
 
 	// copy the relevant header data
 	m_format = LittleWord( pHeader->wFormatTag );
+	if ( m_format == WAVE_FORMAT_EXTENSIBLE && headerSize >= 40 )
+	{
+		unsigned int subFormat = LittleDWord( *(const unsigned int *)( pHeaderBuffer + 24 ) );
+		if ( subFormat == WAVE_FORMAT_PCM || subFormat == WAVE_FORMAT_IEEE_FLOAT )
+		{
+			m_format = (int)subFormat;
+		}
+	}
 	m_bits = LittleWord( pHeader->wBitsPerSample );
 	m_rate = LittleDWord( pHeader->nSamplesPerSec );
 	m_channels = LittleWord( pHeader->nChannels );
@@ -768,10 +794,18 @@ bool CAudioSourceWave::GetStartupData()
 				{
 					walk.ChunkRead( formatBuffer );
 					formatSize = walk.ChunkSize();
-					format = ((WAVEFORMATEX *)formatBuffer)->wFormatTag;
-					if( ((WAVEFORMATEX *)formatBuffer)->wBitsPerSample > 16)
+					format = LittleWord( ((WAVEFORMATEX *)formatBuffer)->wFormatTag );
+					if ( format == WAVE_FORMAT_EXTENSIBLE && formatSize >= 40 )
 					{
-						Warning("Unsupported %d-bit wave file %s\n", (int)((WAVEFORMATEX *)formatBuffer)->wBitsPerSample, pName);
+						unsigned int subFormat = LittleDWord( *(const unsigned int *)( formatBuffer + 24 ) );
+						if ( subFormat == WAVE_FORMAT_PCM || subFormat == WAVE_FORMAT_IEEE_FLOAT )
+						{
+							format = (int)subFormat;
+						}
+					}
+					if( LittleWord( ((WAVEFORMATEX *)formatBuffer)->wBitsPerSample ) > 32 )
+					{
+						Warning("Unsupported %d-bit wave file %s\n", (int)LittleWord( ((WAVEFORMATEX *)formatBuffer)->wBitsPerSample ), pName);
 					}
 				}
 			}
@@ -1226,7 +1260,7 @@ int	CAudioSourceMemWave::ZeroCrossingBefore( int sample )
 				}
 			}
 		}
-		else
+		else if ( m_bits == 16 )
 		{
 			short *pData = (short *)(pWaveData + sample * m_sampleSize);
 			bool zero = false;
@@ -1309,7 +1343,7 @@ int	CAudioSourceMemWave::ZeroCrossingAfter( int sample )
 				}
 			}
 		}
-		else
+		else if ( m_bits == 16 )
 		{
 			short *pData = (short *)(pWaveData + sample * m_sampleSize);
 			bool zero = false;
@@ -2500,6 +2534,16 @@ private:
 	bool LoadSoundCaches();
 	void ShutdownSoundCaches();
 
+	struct RuntimeWavEntry_t
+	{
+		RuntimeWavEntry_t() : m_pInfo( NULL ), m_pBaseInfo( NULL ), m_bUseBaseCache( false ) {}
+		CAudioSourceCachedInfo *m_pInfo;
+		CAudioSourceCachedInfo *m_pBaseInfo;
+		bool m_bUseBaseCache;
+	};
+
+	CAudioSourceCachedInfo *ResolveWavInfo( const char *cleanFn, CacheType_t *pBaseCache, CAudioSourceCachedInfo *pBaseInfo );
+
 	void RecursiveBuildSoundList( CUtlRBTree< FileNameHandle_t, int >& soundFileList, const char *pCurrentDir );
 	CacheType_t *BuildCacheFromList( char const *cachename, CUtlRBTree< FileNameHandle_t, int >& list, bool showprogress = false, float flProgressStart = 0.0f, float flProgressEnd = 1.0f );
 	bool IsValidCache( char const *cachename );
@@ -2517,6 +2561,8 @@ private:
 
 	// All sounds (no startup data) referenced anywhere in game
 	CUtlVector< CacheType_t * > m_soundCacheVec;
+	CUtlDict< RuntimeWavEntry_t, int > m_RuntimeAudioCache;
+	CThreadFastMutex		m_RuntimeCacheMutex;
 	CacheType_t				*m_pBuildingCache;
 
 	int						m_nServerCount;
@@ -2653,6 +2699,14 @@ void CAudioSourceCachedInfoHandle_t::InvalidateCache()
 void CAudioSourceCache::ShutdownSoundCaches()
 {
 	CAudioSourceCachedInfoHandle_t::InvalidateCache();
+	{
+		AUTO_LOCK( m_RuntimeCacheMutex );
+		for ( int i = m_RuntimeAudioCache.First(); i != m_RuntimeAudioCache.InvalidIndex(); i = m_RuntimeAudioCache.Next( i ) )
+		{
+			delete m_RuntimeAudioCache[i].m_pInfo;
+		}
+		m_RuntimeAudioCache.Purge();
+	}
 	FOR_EACH_VEC( m_soundCacheVec, i )
 	{
 		m_soundCacheVec[i]->Shutdown();
@@ -2937,6 +2991,312 @@ CAudioSourceCache::CacheType_t *CAudioSourceCache::LookUpCacheEntry( const char 
 }
 
 
+struct ParsedWavMeta_t
+{
+	ParsedWavMeta_t()
+		: valid( false )
+		, format( 0 )
+		, channels( 0 )
+		, bits( 0 )
+		, sampleSize( 1 )
+		, rate( 0 )
+		, dataStart( 0 )
+		, dataSize( 0 )
+		, loopStart( -1 )
+		, sampleCount( 0 )
+		, headerSize( 0 )
+		, pHeader( NULL )
+		, pSentence( NULL )
+	{}
+
+	bool valid;
+	int format;
+	int channels;
+	int bits;
+	int sampleSize;
+	int rate;
+	int dataStart;
+	int dataSize;
+	int loopStart;
+	int sampleCount;
+	int headerSize;
+	byte *pHeader;
+	CSentence *pSentence;
+};
+
+static bool ParseWavHeaderFromFile( FileHandle_t fh, unsigned int fileSize, ParsedWavMeta_t &out )
+{
+	if ( fh == FILESYSTEM_INVALID_HANDLE || fileSize < 12 )
+		return false;
+
+	unsigned int riffHeader[3] = {};
+	g_pFullFileSystem->Seek( fh, 0, FILESYSTEM_SEEK_HEAD );
+	if ( g_pFullFileSystem->Read( riffHeader, sizeof(riffHeader), fh ) != sizeof(riffHeader) )
+		return false;
+
+	if ( riffHeader[0] != RIFF_ID || riffHeader[2] != RIFF_WAVE )
+		return false;
+
+	bool hasFmt = false;
+	bool hasData = false;
+	unsigned int offset = 12;
+
+	while ( offset + 8 <= fileSize )
+	{
+		unsigned int chunkHdr[2] = {};
+		g_pFullFileSystem->Seek( fh, (int)offset, FILESYSTEM_SEEK_HEAD );
+		if ( g_pFullFileSystem->Read( chunkHdr, sizeof(chunkHdr), fh ) != sizeof(chunkHdr) )
+			break;
+
+		const unsigned int chunkId = chunkHdr[0];
+		const unsigned int chunkSize = LittleDWord( chunkHdr[1] );
+		const unsigned int chunkDataPos = offset + 8;
+		if ( chunkDataPos > fileSize )
+			break;
+
+		const unsigned int availBytes = fileSize - chunkDataPos;
+		const unsigned int readMax = MIN( chunkSize, availBytes );
+
+		if ( chunkId == WAVE_FMT && readMax >= sizeof(WAVEFORMAT) )
+		{
+			byte fmtBuf[1024];
+			const unsigned int toRead = MIN( readMax, (unsigned int)sizeof(fmtBuf) );
+			if ( g_pFullFileSystem->Read( fmtBuf, (int)toRead, fh ) == (int)toRead )
+			{
+				const WAVEFORMATEX *wf = (const WAVEFORMATEX *)fmtBuf;
+				unsigned short fmtTag = LittleWord( wf->wFormatTag );
+				unsigned short ch = LittleWord( wf->nChannels );
+				unsigned int sampleRate = LittleDWord( wf->nSamplesPerSec );
+				unsigned short bitsPerSample = ( toRead >= 16 ) ? LittleWord( wf->wBitsPerSample ) : 16;
+
+				if ( fmtTag == WAVE_FORMAT_EXTENSIBLE && toRead >= 40 )
+				{
+					unsigned int subFormat = LittleDWord( *(const unsigned int *)( fmtBuf + 24 ) );
+					if ( subFormat == WAVE_FORMAT_PCM || subFormat == WAVE_FORMAT_IEEE_FLOAT )
+					{
+						fmtTag = (unsigned short)subFormat;
+					}
+				}
+
+				if ( fmtTag == WAVE_FORMAT_PCM || fmtTag == WAVE_FORMAT_ADPCM || fmtTag == WAVE_FORMAT_IEEE_FLOAT )
+				{
+					out.format = fmtTag;
+					out.channels = ch;
+					out.bits = bitsPerSample;
+					out.rate = (int)sampleRate;
+					out.sampleSize = ( out.bits * out.channels ) / 8;
+					if ( out.sampleSize <= 0 )
+						out.sampleSize = 1;
+
+					if ( fmtTag == WAVE_FORMAT_ADPCM && readMax <= 32767 )
+					{
+						out.pHeader = new byte[readMax];
+						if ( readMax <= sizeof(fmtBuf) )
+						{
+							Q_memcpy( out.pHeader, fmtBuf, readMax );
+						}
+						else
+						{
+							g_pFullFileSystem->Seek( fh, (int)chunkDataPos, FILESYSTEM_SEEK_HEAD );
+							g_pFullFileSystem->Read( out.pHeader, (int)readMax, fh );
+						}
+						out.headerSize = (int)readMax;
+						out.sampleSize = 1;
+					}
+					hasFmt = ( out.channels > 0 && out.rate > 0 );
+				}
+			}
+		}
+		else if ( chunkId == WAVE_DATA )
+		{
+			out.dataStart = (int)chunkDataPos;
+			out.dataSize = (int)readMax;
+			hasData = ( out.dataSize > 0 );
+		}
+		else if ( chunkId == WAVE_CUE && readMax >= 28 )
+		{
+			struct CueEntry_t
+			{
+				unsigned int dwName;
+				unsigned int dwPosition;
+				unsigned int fccChunk;
+				unsigned int dwChunkStart;
+				unsigned int dwBlockStart;
+				unsigned int dwSampleOffset;
+			} cueChunk;
+			int cueCount = 0;
+			g_pFullFileSystem->Read( &cueCount, sizeof(cueCount), fh );
+			if ( LittleLong( cueCount ) > 0 && g_pFullFileSystem->Read( &cueChunk, sizeof(cueChunk), fh ) == sizeof(cueChunk) )
+			{
+				out.loopStart = LittleLong( cueChunk.dwSampleOffset );
+			}
+		}
+		else if ( chunkId == WAVE_SAMPLER && readMax >= 60 )
+		{
+			struct SampleLoop_t
+			{
+				unsigned int dwIdentifier;
+				unsigned int dwType;
+				unsigned int dwStart;
+				unsigned int dwEnd;
+				unsigned int dwFraction;
+				unsigned int dwPlayCount;
+			};
+			struct SamplerChunk_t
+			{
+				unsigned int dwManufacturer;
+				unsigned int dwProduct;
+				unsigned int dwSamplePeriod;
+				unsigned int dwMIDIUnityNote;
+				unsigned int dwMIDIPitchFraction;
+				unsigned int dwSMPTEFormat;
+				unsigned int dwSMPTEOffset;
+				unsigned int cSampleLoops;
+				unsigned int cbSamplerData;
+				SampleLoop_t Loops[1];
+			} samplerChunk;
+			if ( g_pFullFileSystem->Read( &samplerChunk, sizeof(samplerChunk), fh ) == sizeof(samplerChunk) )
+			{
+				if ( LittleLong( samplerChunk.cSampleLoops ) > 0 && LittleLong( samplerChunk.Loops[0].dwType ) == 0 )
+				{
+					out.loopStart = LittleLong( samplerChunk.Loops[0].dwStart );
+				}
+			}
+		}
+		else if ( chunkId == WAVE_VALVEDATA && readMax > 0 && readMax < (1024u * 1024u) )
+		{
+			CUtlBuffer vdatBuf( 0, (int)readMax, CUtlBuffer::TEXT_BUFFER );
+			vdatBuf.EnsureCapacity( (int)readMax );
+			if ( g_pFullFileSystem->Read( vdatBuf.Base(), (int)readMax, fh ) == (int)readMax )
+			{
+				vdatBuf.SeekPut( CUtlBuffer::SEEK_HEAD, (int)readMax );
+				out.pSentence = new CSentence();
+				out.pSentence->InitFromDataChunk( vdatBuf.Base(), vdatBuf.TellPut() );
+				out.pSentence->MakeRuntimeOnly();
+			}
+		}
+
+		if ( chunkSize > availBytes )
+			break;
+		const unsigned int paddedSize = ( chunkSize + 1u ) & ~1u;
+		const unsigned int nextOffset = chunkDataPos + paddedSize;
+		if ( nextOffset <= offset )
+			break;
+		offset = nextOffset;
+	}
+
+	if ( !hasFmt || !hasData )
+		return false;
+
+	if ( out.format == WAVE_FORMAT_ADPCM )
+	{
+		out.sampleCount = out.dataSize;
+		out.sampleSize = 1;
+	}
+	else
+	{
+		out.sampleCount = out.dataSize / MAX( 1, out.sampleSize );
+	}
+	out.valid = ( out.sampleCount > 0 );
+	return out.valid;
+}
+
+static void NormalizeSoundCacheKey( const char *inFn, char *outFn, int outLen )
+{
+	Q_strncpy( outFn, inFn ? inFn : "", outLen );
+	V_FixSlashes( outFn, '/' );
+	V_FixDoubleSlashes( outFn );
+}
+
+CAudioSourceCachedInfo *CAudioSourceCache::ResolveWavInfo( const char *cleanFn, CacheType_t *pBaseCache, CAudioSourceCachedInfo *pBaseInfo )
+{
+	AUTO_LOCK( m_RuntimeCacheMutex );
+
+	int rIdx = m_RuntimeAudioCache.Find( cleanFn );
+	if ( rIdx != m_RuntimeAudioCache.InvalidIndex() )
+	{
+		RuntimeWavEntry_t &cached = m_RuntimeAudioCache[rIdx];
+		if ( cached.m_bUseBaseCache )
+			return cached.m_pBaseInfo ? cached.m_pBaseInfo : pBaseInfo;
+		return cached.m_pInfo;
+	}
+
+	FileHandle_t fh = g_pFullFileSystem->Open( cleanFn, "rb", AUDIO_PATHID );
+	if ( fh == FILESYSTEM_INVALID_HANDLE )
+	{
+		fh = g_pFullFileSystem->Open( cleanFn, "rb", "GAME" );
+	}
+	if ( fh == FILESYSTEM_INVALID_HANDLE )
+	{
+		return pBaseInfo;
+	}
+
+	unsigned int diskSize = g_pFullFileSystem->Size( fh );
+	ParsedWavMeta_t parsed;
+	bool parsedOk = ParseWavHeaderFromFile( fh, diskSize, parsed );
+	g_pFullFileSystem->Close( fh );
+
+	if ( !parsedOk )
+	{
+		delete[] parsed.pHeader;
+		delete parsed.pSentence;
+		return pBaseInfo;
+	}
+
+	const int storedBits = ( parsed.bits == 32 ) ? 0 : parsed.bits;
+	const int storedSampleSize = ( parsed.bits == 32 ) ? 0 : parsed.sampleSize;
+	const bool baseMatches =
+		( pBaseCache != NULL && pBaseInfo != NULL ) &&
+		( (unsigned int)pBaseCache->GetFileInfo( cleanFn ) == diskSize ) &&
+		( pBaseInfo->Format() == parsed.format ) &&
+		( pBaseInfo->Channels() == parsed.channels ) &&
+		( pBaseInfo->Bits() == storedBits ) &&
+		( pBaseInfo->SampleRate() == parsed.rate ) &&
+		( pBaseInfo->DataStart() == parsed.dataStart ) &&
+		( pBaseInfo->DataSize() == parsed.dataSize ) &&
+		( pBaseInfo->LoopStart() == parsed.loopStart );
+
+	RuntimeWavEntry_t entry;
+	if ( baseMatches )
+	{
+		delete[] parsed.pHeader;
+		delete parsed.pSentence;
+		entry.m_bUseBaseCache = true;
+		entry.m_pBaseInfo = pBaseInfo;
+		m_RuntimeAudioCache.Insert( cleanFn, entry );
+		return pBaseInfo;
+	}
+
+	// Build fresh metadata from active VFS file with no preloaded vanilla sample bytes.
+	CAudioSourceCachedInfo *pOverride = new CAudioSourceCachedInfo();
+	pOverride->SetType( CAudioSource::AUDIO_SOURCE_WAV );
+	pOverride->SetBits( storedBits );
+	pOverride->SetChannels( parsed.channels );
+	pOverride->SetSampleSize( storedSampleSize );
+	pOverride->SetFormat( parsed.format );
+	pOverride->SetDataStart( parsed.dataStart );
+	pOverride->SetDataSize( parsed.dataSize );
+	pOverride->SetSampleRate( parsed.rate );
+	pOverride->SetLoopStart( parsed.loopStart );
+	pOverride->SetSampleCount( parsed.sampleCount );
+	pOverride->SetSentence( parsed.pSentence );
+	if ( parsed.pHeader && parsed.headerSize > 0 )
+	{
+		pOverride->SetHeaderSize( parsed.headerSize );
+		pOverride->SetHeaderData( parsed.pHeader );
+	}
+	else
+	{
+		delete[] parsed.pHeader;
+	}
+	pOverride->RemoveData();
+
+	entry.m_bUseBaseCache = false;
+	entry.m_pInfo = pOverride;
+	m_RuntimeAudioCache.Insert( cleanFn, entry );
+	return pOverride;
+}
+
 CAudioSourceCachedInfo *CAudioSourceCache::GetInfoByName( const char *soundName )
 {
 
@@ -2948,6 +3308,11 @@ CAudioSourceCachedInfo *CAudioSourceCache::GetInfoByName( const char *soundName 
 		return NULL;
 	}
 
+	char cleanFn[ MAX_PATH ];
+	NormalizeSoundCacheKey( soundName, cleanFn, sizeof( cleanFn ) );
+
+	CacheType_t *pMatchedCache = NULL;
+	CAudioSourceCachedInfo *pBaseInfo = NULL;
 	PathTypeFilter_t audioPathFilter = GetAudioPathFilter();
 
 	FOR_EACH_VEC( m_soundCacheVec, i )
@@ -2957,13 +3322,20 @@ CAudioSourceCachedInfo *CAudioSourceCache::GetInfoByName( const char *soundName 
 			continue;
 		}
 
-		if ( m_soundCacheVec[i]->EntryExists( soundName ) )
+		if ( m_soundCacheVec[i]->EntryExists( cleanFn ) )
 		{
-			return m_soundCacheVec[i]->Get( soundName );
+			pMatchedCache = m_soundCacheVec[i];
+			pBaseInfo = pMatchedCache->Get( cleanFn );
+			break;
 		}
 	}
 
-	return NULL;
+	if ( Q_stristr( cleanFn, ".mp3" ) )
+	{
+		return pBaseInfo;
+	}
+
+	return ResolveWavInfo( cleanFn, pMatchedCache, pBaseInfo );
 }
 //-----------------------------------------------------------------------------
 // Purpose: 
@@ -2983,21 +3355,46 @@ CAudioSourceCachedInfo *CAudioSourceCache::GetInfo( int audiosourcetype, bool so
 	char fn[ MAX_PATH ];
 	char nameBuf[MAX_PATH];
 	Q_snprintf( fn, sizeof( fn ), "sound/%s", sfx->GetFileName( nameBuf, sizeof(nameBuf) ) );
+	char cleanFn[ MAX_PATH ];
+	NormalizeSoundCacheKey( fn, cleanFn, sizeof( cleanFn ) );
 
 	CAudioSourceCachedInfo *info = NULL;
-	CacheType_t *pCache = LookUpCacheEntry( fn, audiosourcetype, soundisprecached, sfx );
-	if ( !pCache )
-		return NULL;
-
-	info = pCache->Get( fn );
-
-	if ( info && info->Format() == 0 )
+	CacheType_t *pCache = LookUpCacheEntry( cleanFn, audiosourcetype, soundisprecached, sfx );
+	if ( pCache )
 	{
-		if ( g_pFullFileSystem->FileExists( fn, "BSP" ) )
+		info = pCache->Get( cleanFn );
+
+		if ( info && info->Format() == 0 )
 		{
-			DevMsg( 1, "Forced rebuild of bsp cache sound '%s'\n", fn );
-			info = pCache->RebuildItem( fn );
-			Assert( info->Format() != 0 );
+			if ( g_pFullFileSystem->FileExists( cleanFn, "BSP" ) )
+			{
+				DevMsg( 1, "Forced rebuild of bsp cache sound '%s'\n", cleanFn );
+				info = pCache->RebuildItem( cleanFn );
+				Assert( info->Format() != 0 );
+			}
+		}
+	}
+
+	if ( m_pBuildingCache )
+	{
+		return info;
+	}
+
+	if ( audiosourcetype == CAudioSource::AUDIO_SOURCE_WAV )
+	{
+		return ResolveWavInfo( cleanFn, pCache, info );
+	}
+
+	if ( audiosourcetype == CAudioSource::AUDIO_SOURCE_MP3 && pCache && info )
+	{
+		int diskSize = g_pFullFileSystem->Size( cleanFn, AUDIO_PATHID );
+		if ( diskSize <= 0 )
+		{
+			diskSize = g_pFullFileSystem->Size( cleanFn, "GAME" );
+		}
+		if ( diskSize > 0 && diskSize != pCache->GetFileInfo( cleanFn ) )
+		{
+			return NULL;
 		}
 	}
 

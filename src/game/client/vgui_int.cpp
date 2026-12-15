@@ -848,14 +848,9 @@ void VGui_OnSplitScreenStateChanged()
 		cl_viewmodelfovsurvivor.SetValue( flViewModelFOVSurvivor );
 	}
 
-	static SplitScreenConVarRef fov_desired( "fov_desired" );
-
+	// Splitscreen FOV is driven by cl_fov; do not overwrite archived non-splitscreen fov_desired.
 	FOR_EACH_VALID_SPLITSCREEN_PLAYER( i )
 	{
-		if ( fov_desired.IsValid() )
-		{
-			fov_desired.SetValue( i, flFOV );
-		}
 
 		// The actual viewport panels are all at the top left of the screen, but sized appropriately
 		int x, y, w, h;

@@ -213,7 +213,7 @@ public:
 	void SetNumBoneWeights( int nBoneCount );
 
 	DELEGATE_TO_OBJECT_4( IMesh *,			CreateStaticMesh, VertexFormat_t, const char *, IMaterial *, VertexStreamSpec_t *, m_pHardwareContext );
-	DEFINE_QUEUED_CALL_1(					DestroyStaticMesh, IMesh *, IMatRenderContext, m_pHardwareContext );
+	void									DestroyStaticMesh( IMesh *pMesh );
 
 	IMesh *									GetDynamicMesh(bool, IMesh *, IMesh *, IMaterial * );
 	IMesh*									GetDynamicMeshEx( VertexFormat_t, bool, IMesh*, IMesh*, IMaterial* );

@@ -543,6 +543,11 @@ public:
 	uint									GetRenderThreadId() const { return m_nRenderThreadID; }
 	void									UnbindMaterial( IMaterial *pMaterial );
 
+	void									DestroyStaticMesh( IMesh *pMesh );
+	void									DestroyStaticMeshImmediate( IMesh *pMesh );
+	void									OnBeginCallQueued() { ++m_nCallQueuedDepth; }
+	void									OnEndCallQueued() { --m_nCallQueuedDepth; }
+
 	virtual void							CompactMemory();
 #if defined( _X360 )
 	// Compact the physical buffers used to alloc VBs/IBs (to be called after unloading one map, prior to loading the next)
@@ -569,6 +574,7 @@ private:
 
 	IThreadPool * CreateMatQueueThreadPool();
 	void DestroyMatQueueThreadPool();
+	void FlushDeferredDestroyStaticMeshes( CMatQueuedRenderContext *pTargetContext );
 
 #ifdef DX_TO_GL_ABSTRACTION
 	void									DoStartupShaderPreloading( void );
@@ -583,6 +589,9 @@ private:
 
 	CMatQueuedRenderContext					m_QueuedRenderContexts[2];
 	int										m_iCurQueuedContext;
+	CInterlockedInt							m_nCallQueuedDepth;
+	CThreadFastMutex						m_DeferredDestroyMeshesMutex;
+	CUtlVector< IMesh * >					m_DeferredDestroyStaticMeshes;
 
 	MaterialThreadMode_t					m_ThreadMode;
 	MaterialThreadMode_t					m_IdealThreadMode;

@@ -700,7 +700,7 @@ static ConCommand soundinfo( "soundinfo", S_SoundInfo_f, "Describe the current s
 
 bool IsValidSampleRate( int rate )
 {
-	return rate == SOUND_11k || rate == SOUND_22k || rate == SOUND_44k;
+	return rate >= 8000 && rate <= 192000;
 }
 
 

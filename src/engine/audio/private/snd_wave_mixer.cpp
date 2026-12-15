@@ -76,6 +76,108 @@ public:
 };
 
 
+#ifndef WAVE_FORMAT_IEEE_FLOAT
+#define WAVE_FORMAT_IEEE_FLOAT 0x0003
+#endif
+
+//-----------------------------------------------------------------------------
+// Purpose: converts 24-bit/32-bit PCM or 32-bit IEEE float audio to 16-bit PCM on the fly
+//-----------------------------------------------------------------------------
+class CAudioMixerWavePCMConvert : public CAudioMixerWave
+{
+public:
+	CAudioMixerWavePCMConvert( IWaveData *data, int channels, int format, int bits )
+		: CAudioMixerWave( data ), m_channels( channels ), m_format( format ), m_bits( bits )
+	{
+	}
+
+	virtual int GetMixSampleSize() { return CalcSampleSize( 16, m_channels ); }
+
+	virtual void Mix( IAudioDevice *pDevice, channel_t *pChannel, void *pData, int outputOffset, int inputOffset, fixedint fracRate, int outCount, int timecompress )
+	{
+		if ( m_channels > 1 )
+		{
+			pDevice->Mix16Stereo( pChannel, (short *)pData, outputOffset, inputOffset, fracRate, outCount, timecompress );
+		}
+		else
+		{
+			pDevice->Mix16Mono( pChannel, (short *)pData, outputOffset, inputOffset, fracRate, outCount, timecompress );
+		}
+	}
+
+	virtual int GetOutputData( void **pData, int sampleCount, char copyBuf[AUDIOSOURCE_COPYBUF_SIZE] )
+	{
+		*pData = NULL;
+		const int srcBytesPerSample = m_bits / 8;
+		const int srcFrameBytes = srcBytesPerSample * m_channels;
+		const int outFrameBytes = 2 * m_channels;
+		const int maxBytesPerFrame = MAX( srcFrameBytes, outFrameBytes );
+		if ( maxBytesPerFrame <= 0 || sampleCount <= 0 )
+			return 0;
+
+		const int maxSamples = AUDIOSOURCE_COPYBUF_SIZE / maxBytesPerFrame;
+		const int reqSamples = MIN( sampleCount, maxSamples );
+		if ( reqSamples <= 0 )
+			return 0;
+
+		void *pSrcVoid = NULL;
+		const int samplesLoaded = m_pData->ReadSourceData( &pSrcVoid, m_sample_max_loaded, reqSamples, copyBuf );
+		if ( samplesLoaded <= 0 || !pSrcVoid )
+			return 0;
+
+		const unsigned char *pSrc = (const unsigned char *)pSrcVoid;
+		short *pDst = (short *)copyBuf;
+		const int totalScalars = samplesLoaded * m_channels;
+
+		// Safe even when pSrc == copyBuf because input scalar size (3 or 4) > 2 bytes.
+		if ( m_format == WAVE_FORMAT_IEEE_FLOAT && m_bits == 32 )
+		{
+			for ( int i = 0; i < totalScalars; ++i )
+			{
+				float f = 0.0f;
+				Q_memcpy( &f, pSrc + i * 4, sizeof(float) );
+				if ( !( f >= -1.0f && f <= 1.0f ) )
+				{
+					f = ( f > 1.0f ) ? 1.0f : ( ( f < -1.0f ) ? -1.0f : 0.0f );
+				}
+				int v = (int)( f * 32767.0f );
+				pDst[i] = (short)clamp( v, -32768, 32767 );
+			}
+		}
+		else if ( m_bits == 32 )
+		{
+			for ( int i = 0; i < totalScalars; ++i )
+			{
+				const unsigned char *s = pSrc + i * 4;
+				int32 val = (int32)( (uint32)s[0] | ((uint32)s[1] << 8) | ((uint32)s[2] << 16) | ((uint32)s[3] << 24) );
+				pDst[i] = (short)( val >> 16 );
+			}
+		}
+		else if ( m_bits == 24 )
+		{
+			for ( int i = 0; i < totalScalars; ++i )
+			{
+				const unsigned char *s = pSrc + i * 3;
+				pDst[i] = (short)( ( (int)(signed char)s[2] << 8 ) | s[1] );
+			}
+		}
+		else
+		{
+			return 0;
+		}
+
+		m_sample_max_loaded += samplesLoaded;
+		m_sample_loaded_index += samplesLoaded;
+		*pData = copyBuf;
+		return samplesLoaded;
+	}
+
+private:
+	int m_channels;
+	int m_format;
+	int m_bits;
+};
+
 //-----------------------------------------------------------------------------
 // Purpose: Create an approprite mixer type given the data format
 // Input  : *data - data access abstraction
@@ -90,6 +192,13 @@ CAudioMixer *CreateWaveMixer( IWaveData *data, int format, int channels, int bit
 
 	if ( format == WAVE_FORMAT_PCM )
 	{
+		if ( bits == 24 || bits == 32 )
+		{
+			if ( channels == 1 || channels == 2 )
+				return new CAudioMixerWavePCMConvert( data, channels, format, bits );
+			return NULL;
+		}
+
 		if ( channels > 1 )
 		{
 			if ( bits == 8 )
@@ -104,6 +213,12 @@ CAudioMixer *CreateWaveMixer( IWaveData *data, int format, int channels, int bit
 			else
 				pMixer = new CAudioMixerWave16Mono( data );
 		}
+	}
+	else if ( format == WAVE_FORMAT_IEEE_FLOAT )
+	{
+		if ( bits == 32 && ( channels == 1 || channels == 2 ) )
+			return new CAudioMixerWavePCMConvert( data, channels, format, bits );
+		return NULL;
 	}
 	else if ( format == WAVE_FORMAT_ADPCM )
 	{

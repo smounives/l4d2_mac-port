@@ -977,6 +977,7 @@ private:
 	void DestroyStaticPropColorData( ModelInstanceHandle_t handle );
 	bool UpdateStaticPropColorData( IHandleEntity *pEnt, ModelInstanceHandle_t handle );
 	void ProtectColorDataIfQueued( DataCacheHandle_t );
+	class CColorMeshScopedLock;
 	void ComputeAmbientBoost( int nCount, const LightingQuery_t *pQuery, MaterialLightingState_t *pState );
 
 	void ValidateStaticPropColorData( ModelInstanceHandle_t handle );
@@ -2072,19 +2073,21 @@ void CModelRender::ComputeStaticLightingState( int nCount, const StaticLightingQ
 			// have static lighting, get from cache
 			if ( !ppColorMeshData[i] || ppColorMeshData[i]->m_bNeedsRetry )
 			{
+				const bool bWasLocked = ( ppColorMeshData[i] != NULL );
+
 				// color meshes are not present, try to re-establish
 				if ( UpdateStaticPropColorData( pRenderable->GetIClientUnknown(), hInstance ) )
 				{
-					ppColorMeshData[i] = CacheGet( pColorMeshHandles[i] );
+					pColorMeshHandles[i] = m_ModelInstances[ hInstance ].m_ColorMeshHandle;
 
 					// CacheCreate above will call functions that won't take place until later.
 					// If color mesh isn't used right away, it could get dumped
-					if ( !CacheLock( pColorMeshHandles[i] ) ) 
+					ppColorMeshData[i] = bWasLocked ? CacheGet( pColorMeshHandles[i] ) : CacheLock( pColorMeshHandles[i] );
+					if ( !ppColorMeshData[i] )
 					{
 						// No lock occured, ensure the handle is invalid, this prevents an unpaired unlock
 						// from occuring in CleanupStaticLightingState
 						pColorMeshHandles[i] = DC_INVALID_HANDLE;
-						ppColorMeshData[i] = NULL;
 					}
 				}
 				else if ( !ppColorMeshData[i] || !ppColorMeshData[i]->m_bNeedsRetry )
@@ -4306,6 +4309,34 @@ bool CModelRender::LoadStaticPropColorData( IHandleEntity *pProp, DataCacheHandl
 // Returns FALSE if data not available or error. For retry polling pattern.
 // Resturns TRUE if operation succesful or in progress (succeeds later).
 //-----------------------------------------------------------------------------
+class CModelRender::CColorMeshScopedLock
+{
+public:
+	CColorMeshScopedLock( CModelRender *pOwner, DataCacheHandle_t hColorMesh )
+		: m_pOwner( pOwner ), m_hColorMesh( hColorMesh ), m_pData( NULL )
+	{
+		if ( m_hColorMesh != DC_INVALID_HANDLE )
+		{
+			m_pData = m_pOwner->CacheLock( m_hColorMesh );
+		}
+	}
+
+	~CColorMeshScopedLock()
+	{
+		if ( m_pData )
+		{
+			m_pOwner->CacheUnlock( m_hColorMesh );
+		}
+	}
+
+	CColorMeshData *Get() const { return m_pData; }
+
+private:
+	CModelRender		*m_pOwner;
+	DataCacheHandle_t	m_hColorMesh;
+	CColorMeshData		*m_pData;
+};
+
 bool CModelRender::UpdateStaticPropColorData( IHandleEntity *pProp, ModelInstanceHandle_t handle )
 {
 	MDLCACHE_CRITICAL_SECTION_( g_pMDLCache );
@@ -4313,6 +4344,16 @@ bool CModelRender::UpdateStaticPropColorData( IHandleEntity *pProp, ModelInstanc
 #ifndef DEDICATED
 	// find or allocate color meshes
 	CColorMeshData *pColorMeshData = FindOrCreateStaticPropColorData( handle );
+	if ( !pColorMeshData )
+	{
+		return false;
+	}
+
+	// Pin the color mesh in DataCache across GetVertexData() / ComputeModelVertexLighting()
+	// so shared cache eviction cannot free pColorMeshData mid-update.
+	DataCacheHandle_t hColorMesh = m_ModelInstances[handle].m_ColorMeshHandle;
+	CColorMeshScopedLock colorMeshLock( this, hColorMesh );
+	pColorMeshData = colorMeshLock.Get();
 	if ( !pColorMeshData )
 	{
 		return false;
@@ -4491,7 +4532,15 @@ bool CModelRender::UpdateStaticPropColorData( IHandleEntity *pProp, ModelInstanc
 					for ( int stripGroupID = 0; stripGroupID < pStudioMeshData[pMesh->meshid].m_NumGroup; ++stripGroupID )
 					{
 						studiomeshgroup_t* pMeshGroup = &pStudioMeshData[pMesh->meshid].m_pMeshGroup[stripGroupID];
+						if ( pMeshGroup->m_ColorMeshID < 0 || pMeshGroup->m_ColorMeshID >= pColorMeshData->m_nMeshes )
+						{
+							continue;
+						}
 						ColorMeshInfo_t* pColorMeshInfo = &pColorMeshData->m_pMeshInfos[pMeshGroup->m_ColorMeshID];
+						if ( !pColorMeshInfo->m_pMesh )
+						{
+							continue;
+						}
 
 #if COMPRESS_COLOUR_VERTS
 						int nAllocatedVerts = ( pMeshGroup->m_NumVertices + 1 ) / 2;
@@ -4544,6 +4593,7 @@ bool CModelRender::UpdateStaticPropColorData( IHandleEntity *pProp, ModelInstanc
 	
 	pColorMeshData->m_bColorMeshValid = true;
 	pColorMeshData->m_bNeedsRetry = false;
+	ProtectColorDataIfQueued( hColorMesh );
 #endif
 	
 	return true;

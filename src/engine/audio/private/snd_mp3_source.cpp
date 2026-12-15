@@ -22,7 +22,7 @@ CAudioSourceMP3::CAudioSourceMP3( CSfxTable *pSfx )
 
 	char nameBuf[MAX_PATH];
 	int file = g_pSndIO->open( pSfx->GetFileName( nameBuf, sizeof(nameBuf) ) );
-	if ( file != -1 )
+	if ( file )
 	{
 		m_dataSize = g_pSndIO->size( file );
 		g_pSndIO->close( file );
