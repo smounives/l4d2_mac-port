@@ -22,50 +22,41 @@ int FileSelect(const struct dirent *ent)
 	
 	if(!strcmp(selectBuf,"*.*")) return 1;
 	
-	while( *mask && *name )
+	const char *starMask = NULL;
+	const char *starName = NULL;
+
+	while ( *name )
 	{
-		if(*mask=='*')
+		if ( *mask == '*' )
 		{
-			mask++; // move to the next char in the mask
-			if(!*mask) // if this is the end of the mask its a match 
-			{
-				return 1;
-			}
-			while(*name && toupper(*name)!=toupper(*mask)) 
-			{ // while the two don't meet up again
-				name++;
-			}
-			if(!*name) 
-			{ // end of the name
-				break; 
-			}
-		}
-		else if (*mask!='?')
-		{
-			if( toupper(*mask) != toupper(*name) )
-			{	// mismatched!
-				return 0;
-			}
-			else
-			{	
+			while ( *mask == '*' )
 				mask++;
-				name++;
-				if( !*mask && !*name) 
-				{ // if its at the end of the buffer
-					return 1;
-				}
-				
-			}
-			
+			if ( !*mask )
+				return 1;
+			starMask = mask;
+			starName = name;
 		}
-		else /* mask is "?", we don't care*/
+		else if ( *mask == '?' || toupper( (unsigned char)*mask ) == toupper( (unsigned char)*name ) )
 		{
 			mask++;
 			name++;
 		}
-	}	
-	
-	return( !*mask && !*name ); // both of the strings are at the end
+		else if ( starMask )
+		{
+			// Backtrack to the last '*' and consume one more character from name.
+			mask = starMask;
+			name = ++starName;
+		}
+		else
+		{
+			return 0;
+		}
+	}
+
+	while ( *mask == '*' )
+		mask++;
+
+	return ( !*mask );
 }
 
 int FillDataStruct(FIND_DATA *dat)
