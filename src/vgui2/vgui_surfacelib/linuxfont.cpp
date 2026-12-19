@@ -60,6 +60,7 @@ CLinuxFont::CLinuxFont() :
 	m_face = NULL;
 #ifdef OSX
 	m_cjkFallbackFace = NULL;
+	m_wingdingsFace = NULL;
 #endif
 	m_faceValid = false;
 	m_iTall = 0;
@@ -87,6 +88,11 @@ CLinuxFont::CLinuxFont() :
 CLinuxFont::~CLinuxFont()
 {
 #ifdef OSX
+	if ( m_wingdingsFace )
+	{
+		FT_Done_Face( m_wingdingsFace );
+		m_wingdingsFace = NULL;
+	}
 	if ( m_cjkFallbackFace )
 	{
 		FT_Done_Face( m_cjkFallbackFace );
@@ -203,10 +209,55 @@ static bool MacIsWindowsCJKFontName( const char *name )
 	       Q_stristr( name, "STHeiti" );
 }
 
+static inline FT_ULong MapCharForFace( FT_Face face, wchar_t ch )
+{
+	if ( face && face->charmap && face->charmap->encoding == FT_ENCODING_MS_SYMBOL && ch >= 0 && ch <= 0xFF )
+		return (FT_ULong)( 0xF000 | (unsigned int)ch );
+	return (FT_ULong)ch;
+}
+
+static inline bool IsMarlettScrollArrow( const char *fontName, int flags, wchar_t ch )
+{
+	return ( ( flags & vgui::ISurface::FONTFLAG_SYMBOL ) != 0 )
+		&& fontName && !Q_stricmp( fontName, "Marlett" )
+		&& ( ch == L't' || ch == L'u' );
+}
+
 FT_Face CLinuxFont::ResolveFaceForChar( wchar_t ch )
 {
 	if ( !m_face )
 		return NULL;
+
+	if ( ( m_iFlags & vgui::ISurface::FONTFLAG_SYMBOL ) && !Q_stricmp( m_szName.String(), "Marlett" ) )
+	{
+		if ( ch == L'b' )
+		{
+			if ( !m_wingdingsFace )
+			{
+				const char *wdPath = "/System/Library/Fonts/Supplemental/Wingdings.ttf";
+				if ( access( wdPath, R_OK ) == 0 )
+				{
+					FT_Error err = FT_New_Face( FontManager().GetFontLibraryHandle(), wdPath, 0, &m_wingdingsFace );
+					if ( !err && m_wingdingsFace )
+					{
+						if ( FT_Select_Charmap( m_wingdingsFace, FT_ENCODING_MS_SYMBOL ) != 0 )
+							FT_Select_Charmap( m_wingdingsFace, FT_ENCODING_APPLE_ROMAN );
+						int basePx = ( m_iHeightRequested > 0 ) ? m_iHeightRequested : ( ( m_iTall > 0 ) ? m_iTall : 14 );
+						int px = MAX( 1, ( basePx * 85 ) / 100 );
+						FT_Set_Pixel_Sizes( m_wingdingsFace, 0, px );
+					}
+					else
+					{
+						m_wingdingsFace = NULL;
+					}
+				}
+			}
+			if ( m_wingdingsFace )
+				return m_wingdingsFace;
+		}
+		return m_face;
+	}
+
 	if ( ch <= 0x00FF || FT_Get_Char_Index( m_face, ch ) != 0 )
 		return m_face;
 
@@ -406,8 +457,16 @@ bool CLinuxFont::CreateFromMemory(const char *windowsFontName, void *data, int d
 
 	if ( m_face->charmap == NULL )
 	{
-		FT_Error error = FT_Select_Charmap( m_face, FT_ENCODING_APPLE_ROMAN );
-		if ( error )
+		FT_Error charmapErr = ( m_iFlags & vgui::ISurface::FONTFLAG_SYMBOL )
+			? FT_Select_Charmap( m_face, FT_ENCODING_MS_SYMBOL )
+			: FT_Select_Charmap( m_face, FT_ENCODING_APPLE_ROMAN );
+		if ( charmapErr )
+		{
+			charmapErr = ( m_iFlags & vgui::ISurface::FONTFLAG_SYMBOL )
+				? FT_Select_Charmap( m_face, FT_ENCODING_APPLE_ROMAN )
+				: FT_Select_Charmap( m_face, FT_ENCODING_MS_SYMBOL );
+		}
+		if ( charmapErr )
 		{
 			FT_Done_Face( m_face );
 			m_face = NULL;
@@ -504,25 +563,32 @@ bool CLinuxFont::CreateFromMemory(const char *windowsFontName, void *data, int d
 			// the top of the O and the accent is skipped.  Complete hack here, but we
 			// check for the tallest character we know about (O') and bump up the ascender
 			// value if it is greater than what we've currently got.
-			wchar_t ch = 0xd3;
-			error = FT_Load_Char( m_face, ch, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL); 
-			if ( !error )
+			if ( m_face->charmap && m_face->charmap->encoding == FT_ENCODING_MS_SYMBOL )
 			{
-				int glyph_index = FT_Get_Char_Index( m_face, ch );
-				error = FT_Load_Glyph( m_face, glyph_index, FT_LOAD_RENDER );
+				ascender = FT_MulFix( m_face->bbox.yMax, m_face->size->metrics.y_scale );
+			}
+			else
+			{
+				wchar_t ch = 0xd3;
+				error = FT_Load_Char( m_face, ch, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL); 
 				if ( !error )
 				{
-					FT_GlyphSlot slot = m_face->glyph;
-					FT_Pos ascenderTop = INT_2FIXED6( slot->bitmap_top );
+					int glyph_index = FT_Get_Char_Index( m_face, ch );
+					error = FT_Load_Glyph( m_face, glyph_index, FT_LOAD_RENDER );
+					if ( !error )
+					{
+						FT_GlyphSlot slot = m_face->glyph;
+						FT_Pos ascenderTop = INT_2FIXED6( slot->bitmap_top );
 
-					if( ascenderTop > ascender )
-					{
-						ascender = ascenderTop;
-					}
-					else if ( !slot->bitmap.rows || !slot->bitmap.width )
-					{
-						// We didn't find an O' character in this font: use the full BBox.
-						ascender = FT_MulFix( m_face->bbox.yMax, m_face->size->metrics.y_scale );
+						if( ascenderTop > ascender )
+						{
+							ascender = ascenderTop;
+						}
+						else if ( !slot->bitmap.rows || !slot->bitmap.width )
+						{
+							// We didn't find an O' character in this font: use the full BBox.
+							ascender = FT_MulFix( m_face->bbox.yMax, m_face->size->metrics.y_scale );
+						}
 					}
 				}
 			}
@@ -572,6 +638,19 @@ bool CLinuxFont::CreateFromMemory(const char *windowsFontName, void *data, int d
 char *CLinuxFont::GetFontFileName( const char *windowsFontName, int flags )
 {
 #ifdef OSX
+	if ( !Q_stricmp( windowsFontName, "Marlett" ) )
+	{
+		char szPath[MAX_PATH];
+		if ( FontManager().FileSystem() )
+		{
+			if ( FontManager().FileSystem()->GetLocalPath( "platform/vgui/fonts/marlett.ttf", szPath, sizeof( szPath ) ) )
+				return strdup( szPath );
+			if ( FontManager().FileSystem()->GetLocalPath( "vgui/fonts/marlett.ttf", szPath, sizeof( szPath ) ) )
+				return strdup( szPath );
+		}
+		if ( access( "platform/vgui/fonts/marlett.ttf", R_OK ) == 0 )
+			return strdup( "platform/vgui/fonts/marlett.ttf" );
+	}
 	if ( MacIsWindowsCJKFontName( windowsFontName ) )
 	{
 		const char *cjkPath = NULL;
@@ -638,20 +717,22 @@ void CLinuxFont::GetCharRGBA( wchar_t ch, int rgbaWide, int rgbaTall, unsigned c
 
 #ifdef OSX
 	FT_Face activeFace = ResolveFaceForChar( ch );
+	FT_ULong ftCh = MapCharForFace( activeFace, ch );
 #else
 	FT_Face activeFace = m_face;
+	FT_ULong ftCh = (FT_ULong)ch;
 #endif
 	if ( !activeFace )
 		return;
 
-	FT_Error error = FT_Load_Char( activeFace, ch, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL ); 
+	FT_Error error = FT_Load_Char( activeFace, ftCh, FT_LOAD_RENDER | FT_LOAD_TARGET_NORMAL ); 
 	if ( error )
 	{
 		Msg( "Error in FT_Load_Char: ch:%x error:%x\n", ch, error );
 		return;
 	}
 
-	int glyph_index = FT_Get_Char_Index( activeFace, ch );
+	int glyph_index = FT_Get_Char_Index( activeFace, ftCh );
 	error = FT_Load_Glyph( activeFace, glyph_index, FT_LOAD_RENDER | FT_LOAD_FLAGS );
 	if ( error )
 	{
@@ -662,6 +743,17 @@ void CLinuxFont::GetCharRGBA( wchar_t ch, int rgbaWide, int rgbaTall, unsigned c
 	int yBitmapStart = 0;
 	FT_GlyphSlot slot = activeFace->glyph;
 	int nSkipRows = ( m_iAscent - slot->bitmap_top );
+#ifdef OSX
+	if ( IsMarlettScrollArrow( m_szName.String(), m_iFlags, ch ) )
+	{
+		// Center the arrow bitmap inside the cell and counter ScrollBarButton's +/-1 Y text inset.
+		nSkipRows = ( rgbaTall - (int)slot->bitmap.rows ) / 2 + ( ch == L't' ? -1 : 1 );
+	}
+	else if ( activeFace == m_wingdingsFace && nSkipRows > 0 && nSkipRows + (int)slot->bitmap.rows > rgbaTall )
+	{
+		nSkipRows = MAX( 0, rgbaTall - (int)slot->bitmap.rows );
+	}
+#endif
 
 	if( nSkipRows < 0 )
 	{
@@ -743,7 +835,7 @@ bool CLinuxFont::HasChar( wchar_t wch )
 {
 #ifdef OSX
 	FT_Face activeFace = ResolveFaceForChar( wch );
-	return activeFace && ( FT_Get_Char_Index( activeFace, wch ) != 0 );
+	return activeFace && ( FT_Get_Char_Index( activeFace, MapCharForFace( activeFace, wch ) ) != 0 );
 #else
 	return FT_Get_Char_Index( m_face, wch ) != 0;
 #endif
@@ -785,14 +877,20 @@ void CLinuxFont::GetKernedCharWidth( wchar_t ch, wchar_t chBefore, wchar_t chAft
 	previous    = chBefore;
 	
 	/* convert character code to glyph index */
+#ifdef OSX
+	glyph_index = FT_Get_Char_Index( activeFace, MapCharForFace( activeFace, ch ) );
+	FT_UInt prev_glyph = previous ? FT_Get_Char_Index( activeFace, MapCharForFace( activeFace, chBefore ) ) : 0;
+#else
 	glyph_index = FT_Get_Char_Index( activeFace, ch );
+	FT_UInt prev_glyph = previous;
+#endif
 	
 	/* retrieve kerning distance and move pen position */
-	if ( use_kerning && previous && glyph_index )
+	if ( use_kerning && prev_glyph && glyph_index )
 	{
 		FT_Vector  delta;
 		 
-		FT_Get_Kerning( activeFace, previous, glyph_index,
+		FT_Get_Kerning( activeFace, prev_glyph, glyph_index,
 						FT_KERNING_DEFAULT, &delta );
 		 
 		iFxpPenX += delta.x;
@@ -810,6 +908,15 @@ void CLinuxFont::GetKernedCharWidth( wchar_t ch, wchar_t chBefore, wchar_t chAft
 	 
 	if ( FIXED6_2INT(iFxpPenX) > wide )
 		wide = FIXED6_2INT(iFxpPenX);
+
+#ifdef OSX
+	if ( IsMarlettScrollArrow( m_szName.String(), m_iFlags, ch ) )
+	{
+		// Counter TextImage::GetContentSize's +5 OSX padding so single-glyph scroll arrows center horizontally.
+		int inkWidth = ( slot->metrics.width / 64 ) + ( ( m_iBlur + m_iOutlineSize ) * 2 ) + m_iDropShadowOffset;
+		wide = (float)MAX( 0, inkWidth - 5 );
+	}
+#endif
 
 	//$ NYI: finder.abc.abcA = abcA;
 	//$ NYI: finder.abc.abcC = abcC;
@@ -840,13 +947,15 @@ void CLinuxFont::GetCharABCWidths(int ch, int &a, int &b, int &c)
 
 #ifdef OSX
 	FT_Face activeFace = ResolveFaceForChar( (wchar_t)ch );
+	FT_ULong ftCh = MapCharForFace( activeFace, (wchar_t)ch );
 #else
 	FT_Face activeFace = m_face;
+	FT_ULong ftCh = (FT_ULong)ch;
 #endif
 	if ( !activeFace )
 		return;
 
-	FT_Error error = FT_Load_Char( activeFace, ch, 0 ); 
+	FT_Error error = FT_Load_Char( activeFace, ftCh, 0 ); 
 	if ( error )
 	{
 		Msg( "Error in FT_Load_Char: ch:%x error:%x\n", ch, error );
@@ -858,6 +967,12 @@ void CLinuxFont::GetCharABCWidths(int ch, int &a, int &b, int &c)
 	finder.abc.a = metrics.horiBearingX/64 - m_iBlur - m_iOutlineSize;
 	finder.abc.b = metrics.width/64 + ((m_iBlur + m_iOutlineSize) * 2) + m_iDropShadowOffset;
 	finder.abc.c = (metrics.horiAdvance-metrics.horiBearingX-metrics.width)/64 - m_iBlur - m_iDropShadowOffset - m_iOutlineSize;
+#ifdef OSX
+	if ( IsMarlettScrollArrow( m_szName.String(), m_iFlags, (wchar_t)ch ) )
+	{
+		finder.abc.a = 0;
+	}
+#endif
 
 	m_ExtendedABCWidthsCache.Insert(finder);
 

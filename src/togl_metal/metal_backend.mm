@@ -355,6 +355,14 @@ struct SpaceObserverState
 	std::atomic<bool> isKeyWindow{ true };
 	std::atomic<bool> isOnActiveSpace{ true };
 	std::atomic<bool> isVisible{ true };
+	std::atomic<bool> isFullscreen{ false };
+	std::atomic<bool> wantVSync{ false };
+	std::atomic<bool> lastSyncedVSync{ false };
+	std::atomic<bool> layerStateDirty{ false };
+	std::atomic<bool> pendingLayerSync{ false };
+	std::atomic<uint32_t> desiredDrawableW{ 0 };
+	std::atomic<uint32_t> desiredDrawableH{ 0 };
+	std::atomic<uint32_t> driftCounter{ 0 };
 	NSView *metalView = nil;
 	CAMetalLayer *metalLayer = nil;
 };
@@ -2243,6 +2251,75 @@ void EnumerateDisplayModes( int displayIndex, std::vector<DisplayModeInfo> *outM
 	} );
 }
 
+static bool ApplyMetalLayerSync( CAMetalLayer *layer, bool isFullscreen, uint32_t targetW, uint32_t targetH, bool wantSync, bool forceKick )
+{
+	if ( !layer )
+		return false;
+	if ( isFullscreen && targetW > 0 && targetH > 0 )
+	{
+		CGSize cur = layer.drawableSize;
+		if ( (uint32_t)cur.width != targetW || (uint32_t)cur.height != targetH )
+			layer.drawableSize = CGSizeMake( targetW, targetH );
+	}
+	bool layerSyncDrifted = ( ( layer.displaySyncEnabled != NO ) != wantSync );
+	if ( !forceKick && !layerSyncDrifted )
+		return false;
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	layer.opaque = YES;
+	layer.framebufferOnly = YES;
+	if ( !wantSync )
+	{
+		layer.displaySyncEnabled = YES;
+		layer.displaySyncEnabled = NO;
+	}
+	else
+	{
+		layer.displaySyncEnabled = YES;
+	}
+	[CATransaction commit];
+	return true;
+}
+
+static void SyncSpaceObserverDesiredState( BackendDevice *dev )
+{
+	if ( !dev || !dev->spaceState )
+		return;
+	dev->spaceState->isFullscreen.store( dev->isFullscreen, std::memory_order_release );
+	dev->spaceState->wantVSync.store( dev->currentVSync, std::memory_order_release );
+	dev->spaceState->lastSyncedVSync.store( dev->currentVSync, std::memory_order_release );
+	dev->spaceState->desiredDrawableW.store( dev->desiredDrawableW, std::memory_order_release );
+	dev->spaceState->desiredDrawableH.store( dev->desiredDrawableH, std::memory_order_release );
+}
+
+static void ScheduleLayerSyncOnMain( const std::shared_ptr<SpaceObserverState> &st, bool forceKick )
+{
+	if ( !st || !st->alive.load( std::memory_order_acquire ) )
+		return;
+	if ( forceKick )
+		st->layerStateDirty.store( true, std::memory_order_release );
+	if ( st->pendingLayerSync.exchange( true, std::memory_order_acq_rel ) )
+		return;
+	std::shared_ptr<SpaceObserverState> stCopy = st;
+	dispatch_async( dispatch_get_main_queue(), ^{
+		stCopy->pendingLayerSync.store( false, std::memory_order_release );
+		if ( !stCopy->alive.load( std::memory_order_acquire ) || !stCopy->metalLayer )
+			return;
+		bool wantSync = stCopy->wantVSync.load( std::memory_order_acquire );
+		bool dirty = stCopy->layerStateDirty.exchange( false, std::memory_order_acq_rel );
+		if ( ApplyMetalLayerSync(
+			stCopy->metalLayer,
+			stCopy->isFullscreen.load( std::memory_order_acquire ),
+			stCopy->desiredDrawableW.load( std::memory_order_acquire ),
+			stCopy->desiredDrawableH.load( std::memory_order_acquire ),
+			wantSync,
+			dirty ) )
+		{
+			stCopy->lastSyncedVSync.store( wantSync, std::memory_order_release );
+		}
+	} );
+}
+
 BackendDevice *CreateBackendDevice( void *sdlWindow, uint32_t width, uint32_t height, bool vsync )
 {
 	@autoreleasepool
@@ -2372,6 +2449,7 @@ BackendDevice *CreateBackendDevice( void *sdlWindow, uint32_t width, uint32_t he
 		dev->vpW = std::max( 1u, width );
 		dev->vpH = std::max( 1u, height );
 		InstallSpaceObservers( dev );
+		SyncSpaceObserverDesiredState( dev );
 		return dev;
 	}
 }
@@ -2512,6 +2590,7 @@ void ResizeBackendDevice( BackendDevice *dev, void *sdlWindow, uint32_t width, u
 			dev->metalLayer.drawableSize = CGSizeMake( dev->desiredDrawableW, dev->desiredDrawableH );
 		}
 		InstallSpaceObservers( dev );
+		SyncSpaceObserverDesiredState( dev );
 	}
 }
 
@@ -2520,7 +2599,18 @@ void SetBackendVSync( BackendDevice *dev, bool vsync )
 	if ( !dev || !dev->metalLayer || dev->currentVSync == vsync )
 		return;
 	dev->currentVSync = vsync;
-	dev->metalLayer.displaySyncEnabled = vsync ? YES : NO;
+	if ( dev->spaceState )
+		dev->spaceState->wantVSync.store( vsync, std::memory_order_release );
+	if ( [NSThread isMainThread] )
+	{
+		if ( dev->spaceState )
+			dev->spaceState->lastSyncedVSync.store( vsync, std::memory_order_release );
+		dev->metalLayer.displaySyncEnabled = vsync ? YES : NO;
+	}
+	else if ( dev->spaceState )
+	{
+		ScheduleLayerSyncOnMain( dev->spaceState, true );
+	}
 }
 
 void SetBackendGammaRamp( BackendDevice *dev, const uint16_t r[256], const uint16_t g[256], const uint16_t b[256] )
@@ -3767,35 +3857,33 @@ void PresentBackend( BackendDevice *dev, BackendTexture *backbuffer )
 	{
 		if ( dev->metalLayer && backbuffer && backbuffer->mtlTex )
 		{
-			if ( dev->isFullscreen && dev->desiredDrawableW > 0 && dev->desiredDrawableH > 0 )
-			{
-				CGSize cur = dev->metalLayer.drawableSize;
-				if ( (uint32_t)cur.width != dev->desiredDrawableW || (uint32_t)cur.height != dev->desiredDrawableH )
-				{
-					dev->metalLayer.drawableSize = CGSizeMake( dev->desiredDrawableW, dev->desiredDrawableH );
-				}
-			}
-			uint32_t curKick = dev->spaceState ? dev->spaceState->displaySyncKickGen.load( std::memory_order_acquire ) : 0u;
+			std::shared_ptr<SpaceObserverState> st = dev->spaceState;
+			uint32_t curKick = st ? st->displaySyncKickGen.load( std::memory_order_acquire ) : 0u;
 			bool wantSync = dev->currentVSync;
-			bool layerSyncDrifted = ( ( dev->metalLayer.displaySyncEnabled != NO ) != wantSync );
-			if ( curKick != dev->lastAppliedKickGen || layerSyncDrifted )
-			{
+			bool kickChanged = ( curKick != dev->lastAppliedKickGen );
+			if ( kickChanged )
 				dev->lastAppliedKickGen = curKick;
-				[CATransaction begin];
-				[CATransaction setDisableActions:YES];
-				dev->metalLayer.opaque = YES;
-				dev->metalLayer.framebufferOnly = YES;
-				if ( !wantSync )
+			if ( [NSThread isMainThread] )
+			{
+				bool applied = ApplyMetalLayerSync( dev->metalLayer, dev->isFullscreen,
+					dev->desiredDrawableW, dev->desiredDrawableH, wantSync, kickChanged );
+				if ( st )
+					st->lastSyncedVSync.store( wantSync, std::memory_order_release );
+				if ( applied && dev->statsEnabled ) dev->statsKicks++;
+			}
+			else if ( st )
+			{
+				st->isFullscreen.store( dev->isFullscreen, std::memory_order_release );
+				st->wantVSync.store( wantSync, std::memory_order_release );
+				st->desiredDrawableW.store( dev->desiredDrawableW, std::memory_order_release );
+				st->desiredDrawableH.store( dev->desiredDrawableH, std::memory_order_release );
+				bool syncMismatch = ( st->lastSyncedVSync.load( std::memory_order_acquire ) != wantSync );
+				bool periodicCheck = ( dev->isFullscreen && ( ( st->driftCounter.fetch_add( 1, std::memory_order_relaxed ) & 63u ) == 0u ) );
+				if ( kickChanged || syncMismatch || periodicCheck )
 				{
-					dev->metalLayer.displaySyncEnabled = YES;
-					dev->metalLayer.displaySyncEnabled = NO;
+					if ( kickChanged && dev->statsEnabled ) dev->statsKicks++;
+					ScheduleLayerSyncOnMain( st, kickChanged || syncMismatch );
 				}
-				else
-				{
-					dev->metalLayer.displaySyncEnabled = YES;
-				}
-				[CATransaction commit];
-				if ( dev->statsEnabled ) dev->statsKicks++;
 			}
 			id<CAMetalDrawable> drawable = [dev->metalLayer nextDrawable];
 			if ( drawable )

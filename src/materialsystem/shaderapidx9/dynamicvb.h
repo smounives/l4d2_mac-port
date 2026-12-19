@@ -873,6 +873,12 @@ inline unsigned char* CVertexBuffer::Lock( int numVerts, int& baseVertexIndex )
 
 	if ( m_pSysmemBuffer != NULL )
 	{
+		// If the buffer wrapped or flushed before HandleLateCreation() ran (e.g. a skipped draw),
+		// reset the start offset to match the discarded lock position so dataToWriteBytes never goes negative.
+		if ( !m_bDynamic || ( dwFlags == LOCKFLAGS_FLUSH ) || ( nLockOffset < m_nSysmemBufferStartBytes ) )
+		{
+			m_nSysmemBufferStartBytes = nLockOffset;
+		}
 		// Ensure that we're never moving backwards in a buffer--this code would need to be rewritten if so. 
 		// We theorize this can happen if you hit the end of a buffer and then wrap before drawing--but
 		// this would probably break in other places as well.
@@ -1056,8 +1062,16 @@ inline void CVertexBuffer::HandleLateCreation( )
 		}
 	}
 
-	void* pWritePtr = NULL;
 	const int dataToWriteBytes = m_bDynamic ? ( m_Position - m_nSysmemBufferStartBytes ) : ( m_nLockCount * m_VertexSize );
+	if ( !m_pVB || dataToWriteBytes <= 0 || m_nSysmemBufferStartBytes < 0 || ( m_nSysmemBufferStartBytes + dataToWriteBytes ) > m_nBufferSize )
+	{
+		m_bLateCreateShouldDiscard = false;
+		free( m_pSysmemBuffer );
+		m_pSysmemBuffer = NULL;
+		return;
+	}
+
+	void* pWritePtr = NULL;
 	DWORD dwFlags = D3DLOCK_NOSYSLOCK;
 	if ( m_bDynamic )
 	{
@@ -1076,8 +1090,11 @@ inline void CVertexBuffer::HandleLateCreation( )
 	// If this fails we're about to crash. Consider skipping the update and leaving 
 	// m_pSysmemBuffer around to try again later. (For example in case of device loss)
 	Assert( SUCCEEDED( hr ) ); hr; 
-	memcpy( pWritePtr, m_pSysmemBuffer + m_nSysmemBufferStartBytes, dataToWriteBytes );
-	ReallyUnlock( dataToWriteBytes );
+	if ( SUCCEEDED( hr ) && pWritePtr )
+	{
+		memcpy( pWritePtr, m_pSysmemBuffer + m_nSysmemBufferStartBytes, dataToWriteBytes );
+		ReallyUnlock( dataToWriteBytes );
+	}
 
 	free( m_pSysmemBuffer );
 	m_pSysmemBuffer = NULL;

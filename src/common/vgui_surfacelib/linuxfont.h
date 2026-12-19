@@ -147,6 +147,7 @@ private:
 	FT_Face m_face;
 #ifdef OSX
 	FT_Face m_cjkFallbackFace;
+	FT_Face m_wingdingsFace;
 	FT_Face ResolveFaceForChar( wchar_t ch );
 #endif
 

@@ -191,7 +191,11 @@ bool CFontManager::SetFontGlyphSet(HFont font, const char *windowsFontName, int 
 		//      the vertical resolution < 720. This will probably be the next check-in, but we need to evaluate
 		//      this further tomorrow.
 
-		if ( !V_stricmp( windowsFontName, "toolbox" ) || !V_stricmp( windowsFontName, "courier new" ) )
+		if ( !V_stricmp( windowsFontName, "toolbox" ) || !V_stricmp( windowsFontName, "courier new" )
+#ifdef OSX
+			 || ( flags & vgui::ISurface::FONTFLAG_SYMBOL )
+#endif
+		   )
 		{
 			// toolbox stays as-is
 			// courier new is an internal debug font, not part of customer UI, need it stay as is

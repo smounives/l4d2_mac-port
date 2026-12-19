@@ -1749,7 +1749,7 @@ HRESULT IDirect3DVertexBuffer9::Lock( UINT OffsetToLock, UINT SizeToLock, void *
 	if ( !impl || !impl->backendBuf ) return D3DERR_INVALIDCALL;
 	if ( OffsetToLock > impl->size ) return D3DERR_INVALIDCALL;
 	if ( SizeToLock == 0 ) SizeToLock = impl->size - OffsetToLock;
-	if ( OffsetToLock + SizeToLock > impl->size ) return D3DERR_INVALIDCALL;
+	if ( SizeToLock > impl->size - OffsetToLock ) return D3DERR_INVALIDCALL;
 
 	void *ptr = togl_metal::LockBackendBuffer( impl->backendBuf, OffsetToLock, ( Flags & D3DLOCK_DISCARD ) != 0 );
 	if ( !ptr ) return E_OUTOFMEMORY;
@@ -1790,7 +1790,7 @@ HRESULT IDirect3DIndexBuffer9::Lock( UINT OffsetToLock, UINT SizeToLock, void **
 	if ( !impl || !impl->backendBuf ) return D3DERR_INVALIDCALL;
 	if ( OffsetToLock > impl->size ) return D3DERR_INVALIDCALL;
 	if ( SizeToLock == 0 ) SizeToLock = impl->size - OffsetToLock;
-	if ( OffsetToLock + SizeToLock > impl->size ) return D3DERR_INVALIDCALL;
+	if ( SizeToLock > impl->size - OffsetToLock ) return D3DERR_INVALIDCALL;
 
 	void *ptr = togl_metal::LockBackendBuffer( impl->backendBuf, OffsetToLock, ( Flags & D3DLOCK_DISCARD ) != 0 );
 	if ( !ptr ) return E_OUTOFMEMORY;
