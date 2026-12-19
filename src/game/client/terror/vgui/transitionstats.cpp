@@ -299,10 +299,14 @@ void CTransitionStatsPanel::UpdateMaps( void )
 
 	wchar_t const *pUnicodeMissionTitle = NULL;
 	wchar_t const *pUnicodeChapterTitle = NULL;
+	// Keep conversion buffers in function scope so pointers remain valid for ConstructString().
+	wchar_t wszMissionBuf[128];
+	wchar_t wszChapterBuf[128];
+	wszMissionBuf[0] = L'\0';
+	wszChapterBuf[0] = L'\0';
 
 	if ( pMissionInfo )
 	{
-		wchar_t wszMissionBuf[128];
 		const char *pMissionTitle = pMissionInfo->GetString( "DisplayTitle" );
 		wchar_t const *ws = g_pVGuiLocalize->Find( pMissionTitle );
 		if ( !ws )
@@ -316,7 +320,6 @@ void CTransitionStatsPanel::UpdateMaps( void )
 
 	if ( pNextChapterInfo )
 	{
-		wchar_t wszChapterBuf[128];
 		const char *pChapterName = pNextChapterInfo->GetString( "DisplayName" );
 		wchar_t const *ws = g_pVGuiLocalize->Find( pChapterName );
 		if ( !ws )
